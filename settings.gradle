@@ -11,7 +11,3 @@ include("core")
 include("core:spring-lib")
 include("core:react-lib")
 include("core:pulumi")
-
-// Island: test-island
-include('test-island')
-include('test-island:test-island-react-lib')

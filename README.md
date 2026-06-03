@@ -88,3 +88,5 @@ sampleConfig {
 ## Gradle Version
 
 This project uses Gradle 8.14 via the Gradle Wrapper.
+
+<!-- Test line added by Perplexity AI assistant -->

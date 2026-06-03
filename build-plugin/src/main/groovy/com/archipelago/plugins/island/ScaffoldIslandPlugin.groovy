@@ -101,15 +101,24 @@ class ScaffoldIslandPlugin implements Plugin<Project> {
             def pnpmExecProvider = vc.computePnpmExec(nodeExt, pnpmDirProvider)
             def pnpmExec = pnpmExecProvider.get()
             
-            // If the exec is not already absolute, combine with bin directory
+            // The pnpmExec might be returned as an absolute path from pnpmDir (bug in VariantComputer),
+            // or just the executable name ("pnpm"). We need the full path ending in bin/pnpm.
             def execFile = new File(pnpmExec)
-            if (!execFile.isAbsolute()) {
-                execFile = new File(pnpmBinDir, pnpmExec)
-            }
             
-            // FIX: Ensure we're using the bin directory explicitly (workaround for VariantComputer bug)
-            // The bug resolved pnpm-latest/pnpm instead of pnpm-latest/bin/pnpm
-            if (!execFile.absolutePath.contains('/bin/') && !execFile.absolutePath.endsWith('/bin')) {
+            if (execFile.isAbsolute()) {
+                // Bug in VariantComputer: computePnpmExec sometimes returns an absolute path like
+                // ".../pnpm-latest/pnpm" instead of just "pnpm" or the correct ".../pnpm-latest/bin/pnpm".
+                // Detect if the path already ends correctly with /bin/pnpm
+                if (execFile.absolutePath.endsWith('/bin/pnpm') || execFile.absolutePath.endsWith('/bin/pnpm.cmd') || execFile.absolutePath.endsWith('/bin/pnpm.ps1')) {
+                    // Path is already correct
+                    project.logger.debug("scaffoldIsland: pnpm exec already correct: ${execFile.absolutePath}")
+                } else {
+                    // Bug detected - path is absolute but wrong. Need to append /bin
+                    project.logger.debug("scaffoldIsland: VariantComputer bug - fixing absolute path: ${execFile.absolutePath}")
+                    execFile = new File(pnpmBinDir, 'pnpm')
+                }
+            } else {
+                // pnpmExec is just "pnpm" - combine with bin directory
                 execFile = new File(pnpmBinDir, pnpmExec)
             }
             
