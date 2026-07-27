@@ -49,6 +49,14 @@ dependencies {
     api 'com.symplegit:symplegit:1.0'
 //    api ("com.amazonaws:aws-java-sdk:1.12.792")
     api("software.amazon.awssdk:aws-sdk-java:2.36.1")
+
+    // Required so SpringServicePlugin can `plugins.apply('org.springframework.boot')` and
+    // `plugins.apply('io.spring.dependency-management')` on consumer modules. These must
+    // be `api` (not `implementation`) so the plugin artifacts end up on the consumer's
+    // plugin classpath, not just on build-plugin's compile classpath. Surfaced by
+    // atoll-spring-service, the first real consumer of archipelago.spring-service.
+    api 'org.springframework.boot:spring-boot-gradle-plugin:3.4.5'
+    api 'io.spring.gradle:dependency-management-plugin:1.1.7'
 }
 
 gradlePlugin {

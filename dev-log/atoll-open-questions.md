@@ -1,0 +1,263 @@
+# Atoll Open Questions
+
+Open questions raised during the atoll scaffolding session that need decisions
+before (or soon after) the next session starts. Each question includes context,
+options, and what depends on the answer.
+
+## 1. Bundler for the shell — **DECIDED**
+
+**Answer:** Vite + `@module-federation/vite` (Option C).
+
+**Why decided:** Matches `ScaffoldIslandPlugin.scaffoldReactUi` output, fastest
+inner loop (sub-second HMR vs 5–15s Webpack cold start), MF 2.0 features
+(hot remote reload, runtime plugins, type-safe contracts) are most valuable
+in the host, modern browser floor (chrome 89+) is acceptable for 2026.
+
+**Resolved in:** this session — frontend-architecture.md corrected, atoll
+scaffolds with Vite. No follow-up needed.
+
+---
+
+## 2. Cross-island remote discovery
+
+**Question:** When the shell loads, how does it know each island's
+`remoteEntry.js` URL? Two reasonable strategies:
+
+- **A. Pulumi-exported SSM Parameter Store.** Each island's Pulumi stack
+  publishes its `remoteEntry.js` URL under
+  `/archipelago/${environment}/islands/${islandName}/remoteEntryUrl`. The
+  shell reads these at deploy time (or at startup via a refresh task) and
+  populates its `federation({ remotes })` config. This is the model
+  `atoll/README.md` currently describes.
+- **B. Static, manifest-driven config.** A `remotes.json` file checked into
+  `atoll/atoll-react-ui/` lists `{ name, url, scope }` for each island.
+  Updated as part of the island-onboarding process. Simpler, but couples
+  the shell to the full list of islands at build time, which conflicts
+  with the "operational independence" principle.
+
+**Why it matters now:** the `atoll-react-ui/vite.config.ts` currently has an
+empty `remotes: {}` block. Whichever path we pick determines whether the
+shell's build needs every island registered or can resolve them dynamically
+at runtime.
+
+**What's pending:** a concrete mechanism for (A) — needs the Pulumi stack
+implementation in `atoll-pulumi/` to actually write to SSM, plus a
+Gradle/task in `atoll-react-ui` to read those values into the build. (B)
+just needs the `remotes.json` file and a Vite plugin that turns it into
+`federation({ remotes })`.
+
+**Owner:** TBD. Probably a joint atoll + new-island-onboarding effort.
+
+---
+
+## 3. Nx workspace location
+
+**Question:** Where does the Nx workspace for the frontend monorepo live?
+Two options from the frontend doc:
+
+- **A. Standalone Nx workspace rooted at `atoll/atoll-react-ui`.** Each
+  island's `react-ui` could become a sibling Nx app, but the workspace root
+  lives in the atoll submodule. Simpler to bootstrap; couples the Nx
+  workspace to the shell island.
+- **B. Top-level `nx/` directory** at the repo root, containing all
+  islands' UIs (and the shell). Recommended by the frontend doc. Cleaner
+  separation, but a larger structural change. Each island's `react-ui` would
+  be an Nx app under `nx/apps/atoll-react-ui/`, `nx/apps/inventory-react-ui/`,
+  etc.
+
+**Why it matters now:** atoll currently doesn't have an Nx workspace. The
+`federation-shared-config` library, the shared `ui-primitives` Radix
+library, the shared `ui-tokens` design library, and Storybook are all
+referenced by the frontend doc but not implemented. Where they live
+determines where the atoll shell's dependencies get installed.
+
+**Decision needed before:** any non-trivial shared frontend library work
+(adding `@radix-ui/*` wrappers, design tokens, etc.). For now, atoll's
+`package.json` declares `@archipelago/core-react-lib` as a workspace
+dependency — that assumes `core/core-react-lib` (or some equivalent)
+exists and hosts shared frontend code.
+
+**Owner:** TBD. Probably needs input from whoever owns core.
+
+---
+
+## 4. Auth source for the shell BFF
+
+**Question:** Where does `getCurrentUser` / `getPermissions` resolve
+identity from?
+
+- **A. JWT forwarded by the shell.** Shell receives an access token (from
+  an external IdP via OAuth/OIDC), includes it as `Authorization: Bearer …`
+  on calls to the BFF, BFF validates the signature and extracts claims.
+  Cleanest separation; BFF has no session state.
+- **B. Session cookie read by the BFF.** Browser sends a session cookie,
+  BFF resolves it to a user via a session store. Simpler if islands also
+  need server-rendered pages, but couples shell and BFF to cookie semantics.
+- **C. Delegated to a future auth island.** A separate `auth` island
+  exposes `getCurrentUser` as a remote, and `atoll-spring-service`
+  proxies to it. Most decoupled, but introduces a runtime dependency on
+  auth-island availability, which conflicts with operational independence.
+
+**Current state:** `CurrentUserController.me()` returns a hard-coded
+`CurrentUserDto("placeholder", "Placeholder User", null)`. Same for
+`PermissionsController` and `AlertsController`. Nothing is wired to a real
+auth source.
+
+**Why it matters:** the BFF is illustrative today but needs to become
+real before the shell can render anything user-specific. (A) is the
+best fit for a stateless BFF (consistent with `archipelago-architecture`
+principles of operational independence), but requires picking an IdP.
+
+**Owner:** TBD. Defer until a real consumer island needs user context.
+
+---
+
+## 5. Should `archipelago.shell` be a dedicated convention plugin?
+
+**Question:** Today, `atoll-react-ui/build.gradle` just applies
+`archipelago.react-container`. The shell-specific concerns — MF host
+configuration, the chrome-only React component conventions, the SSM-driven
+remote resolution — are either inline in the `vite.config.ts` or not yet
+implemented.
+
+A dedicated `archipelago.shell` convention plugin would centralize these
+concerns, mirror the pattern set by `ScaffoldIslandPlugin` /
+`ReactContainerPlugin`, and make the shell's role explicit in the
+plugin taxonomy.
+
+**Pros:** clearer separation between generic react-container and the
+shell role; future shells (e.g. admin shell, marketing shell) can
+scaffold with the same plugin; one place to evolve the chrome
+conventions.
+
+**Cons:** yet another plugin to maintain; needs at least one other
+shell consumer to justify; overlaps somewhat with the
+`federation-shared-config` library work.
+
+**Recommendation:** defer until either (a) a second shell is needed, or
+(b) the shell-specific config grows past what fits cleanly in
+`vite.config.ts`.
+
+---
+
+## 6. Missing `archipelago/pulumi-lib` plugin
+
+**Question:** `PulumiPlugin.groovy` (the only file under
+`build-plugin/src/main/groovy/com/archipelago/plugins/pulumi/`) is used
+for both the `pulumi` and the `pulumi-lib` plugin IDs, because there's
+no separate `PulumiLibPlugin.groovy`. Both `atoll-pulumi` and
+`atoll-pulumi-lib` apply `id 'archipelago.pulumi'`.
+
+The architecture doc (`fundamentals.md` line 43–44) and the patterns
+doc (`patterns.md` line 37) both call out `archipelago/pulumi-lib` as
+a distinct tier, but no plugin code exists for it.
+
+**Recommendation:** add a `PulumiLibPlugin` that mirrors
+`ReactLibPlugin` / `SpringLibPlugin` — `plugins.apply('java-library')`,
+version + artifact name configuration, no `plugins.apply('com.pulumi:pulumi')`
+unless the lib actually defines Pulumi components. Then `atoll-pulumi-lib`
+can apply the proper ID.
+
+**Owner:** TBD. Small refactor, no behavior change for existing
+consumers.
+
+---
+
+## 7. NPM→pnpm task names in `ReactContainerPlugin`
+
+**Question:** Line 32 of `ReactContainerPlugin` still has
+`dependsOn 'npm_install', 'npm_run_build'`. The plugin now configures
+pnpm (after this session's fix), so the task names should be pnpm-aware:
+`pnpmInstall` and a pnpm-script-driven build invocation.
+
+This was flagged as a follow-up in this session but not changed.
+
+**Why it matters:** `./gradlew :atoll:atoll-react-ui:buildReact` will
+fail because the `npm_*` tasks don't exist on a pnpm-configured
+project. The Vite + pnpm toolchain needs a different wiring.
+
+**Recommendation:** either change to `pnpmInstall` + a `PnpmTask`
+calling `pnpm run build`, or add a `archipelago.shell` plugin (per
+question 5) that owns the shell-specific task wiring.
+
+---
+
+## 8. ProjectBuilder smoke tests for convention plugins
+
+**Question:** Both `ReactContainerPlugin` and `SpringServicePlugin`
+have no unit tests. Both had latent bugs (missing transitive plugin
+exposure, wrong plugin ID) that surfaced only when `atoll-react-ui` and
+`atoll-spring-service` actually applied them. This is the second
+plugin-class bug found in one session — there's clearly a gap.
+
+**Recommendation:** add a `ProjectBuilder`-based test in
+`build-plugin/src/test/groovy/com/archipelago/plugins/.../` for every
+convention plugin. Each test should:
+1. Apply the plugin to a `ProjectBuilder.builder().build()`.
+2. Assert that the expected `api`/`implementation` dependencies show
+   up on the project.
+3. Assert that the plugin's tasks (e.g. `buildReact`, `bootJar`,
+   `generateOpenApiSpec`) are registered.
+
+This catches the entire class of "missing transitive plugin" bugs at
+CI time instead of at first-consumer-apply time.
+
+**Owner:** TBD. Small task, high value.
+
+---
+
+## 9. `build-plugin/README.md` plugin table is stale
+
+**Question:** `build-plugin/README.md` line 33–40 lists only 5 plugin
+IDs (`archipelago.island`, `archipelago.react-lib`, `archipelago.spring-lib`,
+`archipelago.pulumi`, `archipelago.scaffold-island`) and misses
+`archipelago.react-container`, `archipelago.spring-service`. The
+`patterns.md` doc at line 30 has a longer list (8 entries) that also
+includes `archipelago.react-container` and `archipelago.spring-container`
+(the latter still doesn't exist as a class). The two markdown sources
+disagree, and both are out of sync with the actual Groovy classes
+under `build-plugin/src/main/groovy/com/archipelago/plugins/`.
+
+**Recommendation:** update `build-plugin/README.md`'s plugin table to
+match the actual `gradlePlugin { plugins { … } }` block in
+`build-plugin/build.gradle` (the source of truth). Note any
+documented-but-not-implemented IDs as aspirational.
+
+---
+
+## 10. Two latent bugs found, audit for more
+
+**Question:** This session found two latent bugs in convention plugins
+that had no real consumers:
+- `ReactContainerPlugin`: wrong plugin ID (`'node'` vs
+  `'com.github.node-gradle.node'`)
+- `SpringServicePlugin`: missing `api` exposure for Spring Boot plugin
+
+The pattern: a plugin that calls `project.plugins.apply(X)` for an
+external plugin ID requires either (a) `api` exposure of the artifact,
+or (b) the consumer to apply `X` directly. Every other plugin needs
+to be audited for the same pattern.
+
+**Audit checklist:**
+- [x] `ReactContainerPlugin` — fixed (plugin ID)
+- [x] `SpringServicePlugin` — fixed (`api` exposure)
+- [ ] `ReactLibPlugin` — uses `com.github.node-gradle.node`, which is
+  on the classpath via `api` in `build-plugin/build.gradle` line 44.
+  ✓ No fix needed.
+- [ ] `SpringLibPlugin` — only does `plugins.apply('java-library')`
+  (built-in). ✓ No fix needed.
+- [ ] `PulumiPlugin` — only does `plugins.apply('java-library')`.
+  ✓ No fix needed today, but if it grows to apply `com.pulumi:pulumi`
+  then the consumer will need that artifact (likely via the existing
+  `api 'com.pulumi:pulumi:1.17.0'` line in `build-plugin/build.gradle`
+  line 36).
+- [ ] `IslandPlugin` — only does `plugins.apply('base')`. ✓ No fix
+  needed.
+- [ ] `ScaffoldIslandPlugin` — applies `com.github.node-gradle.node`
+  at the root project. Same classpath story as `ReactLibPlugin`. ✓
+  No fix needed.
+- [ ] `SamplePlugin` — trivial, no external plugins. ✓
+
+**Recommendation:** run the full `ProjectBuilder` test suite
+(question 8) and the result will populate the audit checklist
+automatically.

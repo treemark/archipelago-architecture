@@ -6,24 +6,35 @@ A multi-module Gradle project using Groovy and Spring Boot.
 
 ```
 archipelago-architecture/
-├── core/                    # Spring Boot application module
-│   ├── build.gradle.kts
-│   └── src/
-│       ├── main/
-│       │   ├── kotlin/com/archipelago/core/
-│       │   │   └── ArchipelagoCoreApplication.kt
-│       │   └── resources/
-│       │       └── application.yml
-│       └── test/kotlin/com/archipelago/core/
-│           └── ArchipelagoCoreApplicationTests.kt
-├── build-plugin/             # Gradle plugin development module
-│   ├── build.gradle.kts
+├── core/                        # Foundational library island (no containers)
+│   ├── build.gradle
+│   ├── spring-lib/              # Shared Spring libraries          (archipelago.spring-lib)
+│   ├── react-lib/               # Shared React libraries           (archipelago.react-lib)
+│   └── pulumi/                  # Shared Pulumi patterns, VPC      (archipelago.pulumi)
+├── atoll/                       # Shell island: master SPA + BFF + IaC
+│   ├── build.gradle
+│   ├── atoll-react-ui/          # Master SPA, Module Federation host
+│   ├── atoll-react-lib/         # Shell-scoped React components
+│   ├── atoll-spring-service/    # Shell BFF (user, permissions, alerts)
+│   ├── atoll-spring-lib/        # Shell-scoped Java business logic
+│   ├── atoll-pulumi-lib/        # Shell-scoped Pulumi components
+│   └── atoll-pulumi/            # IaC stack: VPC, CloudFront, ALB, ECS, DNS
+├── build-plugin/                # Gradle plugins governing all islands
+│   ├── build.gradle
 │   └── src/main/groovy/com/archipelago/plugins/
-│       └── SamplePlugin.groovy
-├── build.gradle.kts          # Root build file
-├── settings.gradle.kts       # Multi-module configuration
-├── gradle.properties         # Version properties
-└── gradlew                   # Gradle wrapper script
+│       ├── island/              # archipelago.island, scaffoldIsland
+│       ├── react/               # archipelago.react-container, react-lib
+│       ├── spring/              # archipelago.spring-service, spring-lib
+│       ├── pulumi/              # archipelago.pulumi
+│       ├── publish/             # PublishUtils (versioning, naming)
+│       ├── git/                 # GitSupport
+│       └── shell/               # ShellUtils
+├── documentation/               # Architecture, development, module docs
+├── dev-log/                     # Session progress files (per AGENTS.md §5)
+├── build.gradle                 # Root build file
+├── settings.gradle              # Multi-module configuration
+├── gradle.properties            # Version properties
+└── gradlew                      # Gradle wrapper script
 ```
 
 ## Modules

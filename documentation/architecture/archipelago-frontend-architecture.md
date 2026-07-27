@@ -18,17 +18,17 @@ Archipelago's architectural philosophy applies directly to its frontend layer:
 
 ---
 
-## Architecture Decision: Webpack Module Federation
+## Architecture Decision: Module Federation (Vite)
 
 ### Why Module Federation
 
-After evaluating candidate approaches — Radix Primitives (component primitive layer), Minimals/MUI (full application framework), Ariakit (accessibility toolkit), Headless UI, and single-spa — the Archipelago frontend layer is built on **Webpack Module Federation** (Webpack 5) as its micro-frontend orchestration mechanism.[cite:93][cite:87]
+After evaluating candidate approaches — Radix Primitives (component primitive layer), Minimals/MUI (full application framework), Ariakit (accessibility toolkit), Headless UI, and single-spa — the Archipelago frontend layer is built on **Module Federation** (the modern `@module-federation/*` runtime family) as its micro-frontend orchestration mechanism. The shell and every island's `react-ui` module are built with **Vite + `@module-federation/vite`**; this matches the `ScaffoldIslandPlugin` output and the `atoll` reference island.
 
 Module Federation allows each Archipelago island to be:
 
-- A **separate Webpack build**, deployed independently to its own origin or CDN path[cite:93]
-- A **remote module provider**, exposing React components and utilities to the shell via a `remoteEntry.js` manifest[cite:93]
-- **Runtime composable**, meaning the shell SPA loads island code at runtime without rebuilding[cite:93][cite:109]
+- A **separate Vite build**, deployed independently to its own origin or CDN path
+- A **remote module provider**, exposing React components and utilities to the shell via a `remoteEntry.js` manifest
+- **Runtime composable**, meaning the shell SPA loads island code at runtime without rebuilding
 
 This maps directly to Archipelago's operational independence principle: an island can be updated, redeployed, or scaled independently without rebuilding or redeploying the master shell SPA.[cite:93][cite:92]
 
@@ -40,11 +40,11 @@ single-spa was considered as an alternative. While it provides framework-agnosti
 
 | Factor | Module Federation | single-spa |
 |---|---|---|
-| Integration model | Runtime module sharing via Webpack builds[cite:93] | Framework-agnostic lifecycle orchestration[cite:94] |
-| Independent deployment | Yes — each island deploys its own `remoteEntry.js`[cite:93] | Yes — each micro-app served separately[cite:94] |
-| React-first ergonomics | Natural fit[cite:93][cite:100] | Supported, higher ceremony[cite:88] |
-| Multi-framework support | Possible, not primary use case[cite:93] | First-class feature[cite:82] |
-| Shared dependency management | `shared` config in Webpack[cite:93] | SystemJS import maps[cite:94] |
+| Integration model | Runtime module sharing via Vite builds (`@module-federation/vite`) | Framework-agnostic lifecycle orchestration[cite:94] |
+| Independent deployment | Yes — each island deploys its own `remoteEntry.js` | Yes — each micro-app served separately[cite:94] |
+| React-first ergonomics | Natural fit | Supported, higher ceremony[cite:88] |
+| Multi-framework support | Possible, not primary use case | First-class feature[cite:82] |
+| Shared dependency management | `shared` config in `@module-federation/vite` | SystemJS import maps[cite:94] |
 | Storybook integration | Official `@module-federation/storybook-addon`[cite:99] | Manual wiring required[cite:97] |
 | Complexity (React-only stack) | Lower[cite:108] | Higher[cite:94] |
 
@@ -124,14 +124,14 @@ An Nx monorepo is recommended to host the shell, all islands, the shared Radix p
 archipelago/
 ├── apps/
 │   ├── shell/                    # Master SPA (Module Federation host)
-│   │   └── webpack.config.ts     # Declares remotes for each island
+│   │   └── vite.config.ts        # @module-federation/vite host config; declares remotes
 │   ├── island-[name]/            # One per Archipelago island (Module Federation remotes)
 │   │   ├── src/
 │   │   │   ├── components/       # Island-specific React components (Radix-based)
 │   │   │   ├── api/
 │   │   │   │   └── generated/    # OpenAPI-generated TypeScript stubs (BFF-specific)
 │   │   │   └── module-entry.ts   # Exposes components to shell via Module Federation
-│   │   └── webpack.config.ts     # Declares exposes and shared singletons
+│   │   └── vite.config.ts        # @module-federation/vite remote config; declares exposes
 ├── libs/
 │   ├── ui-primitives/            # Shared Radix wrapper components, tokens, theme
 │   │   └── .storybook/           # Storybook for shared primitive components
@@ -154,7 +154,7 @@ Storybook is used to develop and document all components in `ui-primitives` in i
 ### Setup
 
 - Storybook lives in `libs/ui-primitives/.storybook/`
-- Uses the same Webpack config as the primitive library to ensure parity between Storybook and production builds[cite:100][cite:98]
+- Uses the same Vite config as the primitive library to ensure parity between Storybook and production builds
 - Each island may optionally maintain its own Storybook instance for island-specific component stories
 
 ### Component Development Workflow
@@ -170,7 +170,7 @@ Storybook is used to develop and document all components in `ui-primitives` in i
 
 ### Shared Singleton Guard
 
-The single greatest operational risk in Module Federation is version mismatch on shared singletons. If two islands load different copies of React, the application will throw runtime errors. Every island's `webpack.config.ts` must include:
+The single greatest operational risk in Module Federation is version mismatch on shared singletons. If two islands load different copies of React, the application will throw runtime errors. Every island's `vite.config.ts` `federation()` config must spread `federationShared`:
 
 ```typescript
 shared: {
@@ -299,7 +299,7 @@ tasks.register<PnpmTask>("nxBuildAffected") {
 
 ---
 
-## Dependency Management Strategy: The `webpack-shared-config` Pattern
+## Dependency Management Strategy: The `federation-shared-config` Library
 
 ### Mental Model: Maven BOM Applied to Module Federation
 
@@ -325,7 +325,7 @@ Mitigation is a two-part convention enforced by this architecture:
 1. **pnpm workspace root pins the version** — `react`, `react-dom`, and all `@radix-ui/*` packages are declared in the workspace root `package.json`. No island `package.json` overrides these versions. pnpm's workspace protocol ensures all islands resolve to the same installed copy.
 2. **`singleton: true, requiredVersion`** in the `shared` config makes any mismatch throw loudly at load time rather than silently producing duplicate React instances.
 
-### The `libs/webpack-shared-config` Library
+### The `libs/federation-shared-config` Library
 
 The architectural convention for Archipelago is to centralise the Module Federation `shared` object in a dedicated library — analogous to how `core/spring-lib` acts as the single dependency authority in a Java multi-module project.
 
@@ -333,9 +333,9 @@ This library is added to the monorepo structure:
 
 ```
 libs/
-├── ui-primitives/            # Radix wrapper components, design tokens
-├── ui-tokens/                # CSS variables, spacing, color
-└── webpack-shared-config/    # NEW: authoritative Module Federation shared config
+├── ui-primitives/               # Radix wrapper components, design tokens
+├── ui-tokens/                   # CSS variables, spacing, color
+└── federation-shared-config/    # NEW: authoritative Module Federation shared config
     └── src/
         └── federation-shared.ts
 ```
@@ -343,7 +343,7 @@ libs/
 The library exports a single object derived from the workspace root `package.json`, ensuring version references are never duplicated or hand-maintained:
 
 ```typescript
-// libs/webpack-shared-config/src/federation-shared.ts
+// libs/federation-shared-config/src/federation-shared.ts
 import { dependencies } from '../../../package.json'; // workspace root
 
 export const federationShared = {
@@ -363,23 +363,24 @@ export const federationShared = {
 };
 ```
 
-Every island and the shell spread this object into their Module Federation `shared` config — never declaring shared dependencies inline:
+Every island and the shell spread this object into their `federation({ shared })` config — never declaring shared dependencies inline:
 
 ```typescript
-// apps/island-name/webpack.config.ts
-import { ModuleFederationPlugin } from '@module-federation/enhanced';
-import { federationShared } from '../../libs/webpack-shared-config/src/federation-shared';
+// apps/island-name/vite.config.ts
+import { defineConfig } from 'vite';
+import { federation } from '@module-federation/vite';
+import { federationShared } from '../../libs/federation-shared-config/src/federation-shared';
 
-export default {
+export default defineConfig({
   plugins: [
-    new ModuleFederationPlugin({
+    federation({
       name: 'islandName',
       filename: 'remoteEntry.js',
       exposes: { './Widget': './src/components/Widget' },
       shared: federationShared,  // ← single source of truth
     }),
   ],
-};
+});
 ```
 
 ### Conventions Agents and Island Authors Must Follow
@@ -387,7 +388,7 @@ export default {
 The following rules are non-negotiable for any agent or developer adding a new island or shared library to this monorepo:
 
 1. **Never pin a shared dependency version in an island's own `package.json`.** Use `"*"` or the workspace protocol (`"workspace:*"`) for any package that is declared in `federationShared`. The workspace root is the version authority.
-2. **Never add an entry to `shared` in an island's `webpack.config.ts` directly.** All additions to the shared singleton list must be made in `libs/webpack-shared-config/src/federation-shared.ts` and take effect for all islands simultaneously.
+2. **Never add an entry to `shared` in an island's `vite.config.ts` directly.** All additions to the shared singleton list must be made in `libs/federation-shared-config/src/federation-shared.ts` and take effect for all islands simultaneously.
 3. **When adding a new `@radix-ui/*` primitive**, add it to both `libs/ui-primitives` (wrapper component) and `federationShared` (singleton declaration). A primitive in `ui-primitives` that is absent from `federationShared` will be bundled independently by each island that imports it, defeating deduplication.
 4. **`react`, `react-dom`, and all `@radix-ui/*` packages must always be `singleton: true`.** This is not optional. A single duplicate React instance will cause the entire application to throw hooks violations.
 5. **The workspace root `package.json` is the BOM.** Treat version bumps there with the same discipline as bumping a Spring BOM version: test all islands, validate `federationShared` entries still resolve correctly, and release as a coordinated change.
@@ -396,7 +397,7 @@ The following rules are non-negotiable for any agent or developer adding a new i
 
 | Maven / Spring concept | Frontend equivalent |
 |---|---|
-| `spring-boot-starter-web` BOM | `libs/webpack-shared-config` exporting `federationShared` |
+| `spring-boot-starter-web` BOM | `libs/federation-shared-config` exporting `federationShared` |
 | `dependencyManagement` block | Workspace root `package.json` `dependencies` |
 | Transitive dependency resolution | pnpm workspace hoisting at install time |
 | Single JVM classpath | `singleton: true` runtime deduplication in Module Federation |
@@ -409,8 +410,8 @@ The following rules are non-negotiable for any agent or developer adding a new i
 
 | Layer | Technology | Role |
 |---|---|---|
-| Master SPA shell | React + Webpack Module Federation (host) | Orchestrates island mounting and routing[cite:93] |
-| Islands | React + Webpack Module Federation (remotes) | Independently deployed full-stack application slices[cite:93][cite:87] |
+| Master SPA shell | React + Vite + `@module-federation/vite` (host) | Orchestrates island mounting and routing |
+| Islands | React + Vite + `@module-federation/vite` (remotes) | Independently deployed full-stack application slices |
 | UI primitives | Radix Primitives (`@radix-ui/*`) | Accessible, unstyled behavior layer[cite:33][cite:78] |
 | Component development | Storybook + `@module-federation/storybook-addon` | Isolated component authoring and documentation[cite:99][cite:100] |
 | API contracts | OpenAPI 3.x (per BFF) | Machine-readable service contracts per island[cite:84] |

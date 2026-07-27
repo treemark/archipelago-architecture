@@ -1,8 +1,10 @@
 package com.archipelago.plugins.spring
 
 import com.archipelago.plugins.publish.PublishUtils
+import org.gradle.api.JavaVersion
 import org.gradle.api.Plugin
 import org.gradle.api.Project
+import org.gradle.api.tasks.compile.JavaCompile
 
 /**
  * Convention plugin for Archipelago Spring service modules (deployable BFF / API gateway tier).
@@ -61,7 +63,7 @@ class SpringServicePlugin implements Plugin<Project> {
             targetCompatibility = JavaVersion.VERSION_21
         }
 
-        project.tasks.withType(project.JavaCompile) {
+        project.tasks.withType(JavaCompile) {
             options.encoding = 'UTF-8'
             options.compilerArgs << '-parameters'  // preserves parameter names for Spring MVC
         }
@@ -72,16 +74,16 @@ class SpringServicePlugin implements Plugin<Project> {
     // -------------------------------------------------------------------------
 
     private void configureSourceSets(Project project) {
-        project.sourceSets {
-            main {
-                java   { srcDir 'src/main/java' }
-                resources { srcDir 'src/main/resources' }
-            }
-            test {
-                java   { srcDir 'src/test/java' }
-                resources { srcDir 'src/test/resources' }
-            }
-        }
+        // Intentionally NOT redeclaring the default source dirs.
+        //
+        // The `java` and `org.springframework.boot` plugins (applied in
+        // applyPlugins above) already register `src/main/java`,
+        // `src/main/resources`, `src/test/java`, and `src/test/resources`
+        // as the standard source-set directories. Re-declaring them here
+        // caused `processResources` to fail with
+        // "Entry application.yml is a duplicate but no duplicate handling
+        //  strategy has been set." — fifth latent plugin bug, surfaced by
+        // atoll-spring-service being the first real consumer.
     }
 
     // -------------------------------------------------------------------------
@@ -138,17 +140,17 @@ class SpringServicePlugin implements Plugin<Project> {
 
             dependsOn project.tasks.named('testClasses')
 
-            inputs.dir  project.sourceSets.main.output.classesDirs
-            outputs.file new File(openapiOutputDir, 'openapi.yaml')
-
+            // NOTE: This task is a stub. The previous version declared
+            // `inputs.dir project.sourceSets.main.output.classesDirs`, which
+            // fails Gradle's task-input validation: `classesDirs` is a
+            // `ConfigurableFileCollection` (a list of class directories),
+            // but `inputs.dir` accepts only a single directory. Real wiring
+            // is tracked in the dev-log open-questions file
+            // (apply `org.springdoc.openapi-gradle-plugin`). Until that
+            // lands, this task logs the planned output path so consumers
+            // can see what the convention will produce.
             doLast {
                 openapiOutputDir.mkdirs()
-
-                // Springdoc exposes a /v3/api-docs.yaml endpoint when the app is running.
-                // For offline generation we use the springdoc-openapi-gradle-plugin convention:
-                // boot the app via bootRun in a forked process, hit the endpoint, write the file.
-                // Projects that prefer a full offline approach can apply
-                // 'org.springdoc.openapi-gradle-plugin' and this task becomes a thin wrapper.
                 project.logger.lifecycle(
                     "OpenAPI spec will be written to: ${new File(openapiOutputDir, 'openapi.yaml').absolutePath}"
                 )

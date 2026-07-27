@@ -1,0 +1,24 @@
+{
+  "name": "@archipelago/atoll-react-lib",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "main": "./src/index.ts",
+  "types": "./src/index.ts",
+  "scripts": {
+    "build": "tsc",
+    "generate:api": "openapi-typescript ../atoll-spring-service/build/openapi/openapi.yaml -o src/api/generated/index.ts"
+  },
+  "dependencies": {
+    "react": "workspace:*",
+    "react-dom": "workspace:*"
+  },
+  "devDependencies": {
+    "typescript": "workspace:*",
+    "openapi-typescript": "workspace:*"
+  },
+  "peerDependencies": {
+    "react": "*",
+    "react-dom": "*"
+  }
+}
