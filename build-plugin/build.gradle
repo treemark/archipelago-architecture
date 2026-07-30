@@ -57,6 +57,19 @@ dependencies {
     // atoll-spring-service, the first real consumer of archipelago.spring-service.
     api 'org.springframework.boot:spring-boot-gradle-plugin:3.4.5'
     api 'io.spring.gradle:dependency-management-plugin:1.1.7'
+
+    // Required so SpringServicePlugin can `plugins.apply('org.springdoc.openapi-gradle-plugin')`
+    // on consumer modules. Same `api` (not `implementation`) rationale as the spring-boot
+    // dependency above — the gradle plugin artifact must be on the consumer's plugin
+    // classpath, not just on build-plugin's compile classpath. Pairs with
+    // springdoc-openapi-starter-webmvc-ui:2.8.8 already declared on the consumer's
+    // implementation classpath by SpringServicePlugin.configureDependencies.
+    // Note: the plugin ID is `org.springdoc.openapi-gradle-plugin` but the LIBRARY
+    // artifact (this dep) is `org.springdoc:springdoc-openapi-gradle-plugin` — the
+    // former is just a Gradle plugin-marker, the latter is the actual implementation
+    // jar that the marker points at. Pinned to 1.9.0, the gradle-plugin 1.9.x line
+    // that targets springdoc-openapi 2.x.
+    api 'org.springdoc:springdoc-openapi-gradle-plugin:1.9.0'
 }
 
 gradlePlugin {

@@ -1,0 +1,3 @@
+# Generated OpenAPI client
+generated/*.ts
+!generated/.gitkeep

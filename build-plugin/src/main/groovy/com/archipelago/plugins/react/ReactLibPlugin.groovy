@@ -6,52 +6,56 @@ import org.gradle.api.Project
 
 /**
  * Plugin for React library modules.
- * 
+ *
  * Standardizes shared React components and hooks following the archipelago pattern:
  * - Applies com.github.node-gradle.node for pnpm-based builds
  * - Configures Node.js and pnpm versions from properties
  * - Registers build tasks for TypeScript compilation and library packaging
- * - Sets up OpenAPI client generation as a build dependency
+ * - Sets up OpenAPI client generation as a build dependency (captures the
+ *   BFF→UI contract via ApiClientSupport, which depends on the sibling
+ *   BFF's `generateOpenApiDocs` task by name)
  * - Configures inputs/outputs for incremental builds
- * 
+ * - Registers a polyglot `assemble` task so `./gradlew assemble` from the
+ *   repo root picks up node modules alongside Java modules
+ *
  * Usage in react-lib build.gradle:
  *   plugins {
- *       id 'com.archipelago.react-lib'
+ *       id 'archipelago.react-lib'
  *   }
  */
 class ReactLibPlugin implements Plugin<Project> {
-    
+
     void apply(Project project) {
         // Apply and configure the node Gradle plugin for pnpm/npm builds
         project.plugins.apply('com.github.node-gradle.node')
-        
+
         // Version from PublishUtils
         project.version = PublishUtils.determineVersion(project)
-        
+
         // Determine artifact name for publishing
         def artifactName = PublishUtils.determineArtifactName(project)
-        
+
         // Node configuration - versions from gradle.properties with sensible defaults
         def nodeVersion = project.findProperty('node.version') ?: '22.13.0'
         def pnpmVersion = project.findProperty('pnpm.version') ?: '9.5.0'
-        
+
         project.node {
             version = nodeVersion
             pnpmVersion = pnpmVersion
             download = true
             distBaseUrl = 'https://nodejs.org/dist'
         }
-        
+
         // Register React library build tasks
         registerBuildTasks(project, artifactName)
-        
+
         // Configure library metadata extensions
         project.ext {
             reactLibVersion = project.version
             reactLibArtifactName = artifactName
         }
     }
-    
+
     /**
      * Registers build tasks for React library compilation and packaging.
      */
@@ -75,40 +79,50 @@ class ReactLibPlugin implements Plugin<Project> {
                 }
             }
         }
-        
-        // Generate API client from OpenAPI spec (optional, depends on BFF module)
-        project.tasks.register('generateApiClient') {
+
+        // Generate TypeScript client from the BFF's OpenAPI spec. This is a
+        // real task now (was a no-op stub before this session) — it takes
+        // the BFF's `build/openapi/openapi.json` as a Gradle input, declares
+        // the generated directory as its output, and depends on the BFF's
+        // `generateOpenApiDocs` task so Gradle guarantees the spec is
+        // current. See ApiClientSupport for the full wiring.
+        def generatedDir = project.file('src/api/generated')
+        ApiClientSupport.ensureApiClientGitignore(project, generatedDir)
+        ApiClientSupport.registerGenerateApiClientTask(
+            project,
+            ApiClientSupport.deriveBffSpecFile(project),
+            generatedDir
+        )
+
+        // Concrete `pnpmBuild` task that runs `pnpm run build` (the
+        // consumer's build script in package.json). We register this
+        // instead of depending on the pattern-based `pnpm_build` task
+        // directly, because pattern-based tasks are only registered at
+        // first invocation — referencing them at configuration time
+        // throws `Task with path 'pnpm_build' not found`. Same logic
+        // applies to the prebuild hook in package.json: a developer
+        // running `pnpm run build` from a terminal still gets spec
+        // regeneration via the npm `prebuild` hook, so the spec is
+        // always fresh regardless of the entry point.
+        def pnpmBuild = project.tasks.register('pnpmBuild') {
             group = 'build'
-            description = 'Generate TypeScript client from OpenAPI specification'
-            
-            // BFF project provides OpenAPI spec
-            def bffProjectName = deriveBffProjectName(project)
-            
+            description = "Run 'pnpm run build' for ${project.name} (the consumer's build script)."
+            dependsOn 'pnpmInstall', 'generateApiClient'
             doLast {
-                // This task expects a BFF (backend) project to provide openapi.yaml
-                // The actual generation happens via pnpm script or openapi-typescript
-                project.logger.lifecycle("Generating API client for ${artifactName}")
-                
-                // Check for BFF OpenAPI output
-                if (bffProjectName) {
-                    def bffProject = project.rootProject.findProject(bffProjectName)
-                    if (bffProject != null) {
-                        def openapiFile = bffProject.file('build/openapi.yaml')
-                        if (openapiFile.exists()) {
-                            project.logger.lifecycle("Found OpenAPI spec at: ${openapiFile.absolutePath}")
-                            // Generation would be handled by pnpm script configured in package.json
-                        }
-                    }
+                def pnpmExec = ApiClientSupport.resolvePnpmExec(project)
+                project.exec {
+                    workingDir = project.projectDir
+                    commandLine pnpmExec, 'run', 'build'
                 }
             }
         }
-        
-        // Build React library (TypeScript compilation, bundling)
+
+        // Build React library (TypeScript compilation, bundling).
         project.tasks.register('buildReactLib') {
             group = 'build'
             description = 'Build React library for distribution'
-            dependsOn 'npm_install', 'npm_run_build'
-            
+            dependsOn pnpmBuild
+
             // Inputs for incremental builds
             inputs.file('package.json')
             def tsconfig = project.file('tsconfig.json')
@@ -116,52 +130,51 @@ class ReactLibPlugin implements Plugin<Project> {
                 inputs.file(tsconfig)
             }
             inputs.dir('src')
-            
+
             // Outputs
             outputs.dir('dist')
             outputs.dir('lib')  // CommonJS/ESM output
-            
+
             doLast {
                 project.logger.lifecycle("Building React library: ${artifactName}")
             }
         }
-        
+
         // Package library for npm publication
         project.tasks.register('packReactLib') {
             group = 'build'
             description = 'Package React library for npm publication'
             dependsOn 'buildReactLib'
-            
+
             inputs.dir('dist')
             inputs.file('package.json')
-            
+
             outputs.file("dist/${artifactName}.tgz")
         }
-        
+
         // Publish task - delegates to npm publish
         project.tasks.register('publishReactLib') {
             group = 'publish'
             description = 'Publish React library to npm registry'
             dependsOn 'packReactLib'
-            
+
             doLast {
                 project.logger.lifecycle("Publishing ${artifactName} to npm")
                 // Actual npm publish would be configured in publication block
             }
         }
-    }
-    
-    /**
-     * Derives the BFF (Backend For Frontend) project name for OpenAPI generation.
-     * Assumes: islandName-react-lib pairs with islandName-spring (BFF)
-     */
-    private String deriveBffProjectName(Project project) {
-        def projectName = project.name
-        // If this is islandName-react-lib, the BFF should be islandName-spring
-        if (projectName.endsWith('-react-lib')) {
-            def islandName = projectName.replaceAll('-react-lib$', '')
-            return "${islandName}-spring"
+
+        // Polyglot `assemble` task. `./gradlew assemble` from the repo root
+        // is the canonical "build everything" entry point; this task wires
+        // the react module into that lifecycle so a single invocation from
+        // the root builds Java (bootJar / jar), Node (pnpm run build), and
+        // Pulumi (jar) modules uniformly. The task itself is empty — the
+        // real work is the dependency on `buildReactLib`, which transitively
+        // depends on `generateApiClient` → the BFF's `generateOpenApiDocs`.
+        project.tasks.register('assemble') {
+            group = 'build'
+            description = "Assemble the ${project.name} react library (pnpm build + generated API client)."
+            dependsOn 'buildReactLib'
         }
-        return null
     }
 }

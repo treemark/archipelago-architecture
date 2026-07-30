@@ -7,6 +7,10 @@
 **Edit-tool size limit (verified 2026-07-10 in finance project, same IDE/Cline plugin):** the in-IDE `replace_in_file` and `write_to_file` tools silently clip payloads that exceed roughly **16 KB** (confirmed by bisection: 15.4 KB works, 16.6 KB fails, 50 KB truncates mid-line). Above the threshold the tool may report success but leave the file unchanged, or write a partial result ending mid-line. **Workaround:** for any edit that might exceed the threshold, break it into several smaller `replace_in_file` or `write_to_file` calls, each well under 16 KB. `write_to_file` of a full file is the documented fallback when `replace_in_file` fails 3 times in a row on the same edit; the file must still be under 16 KB to avoid the same clipping. **Always read the file back after each call** to verify the write actually took effect.
 These guidelines are for AI agents (and humans) making changes in this repo.
 
+## Tooling note: ask_followup_question
+
+The Cline `ask_followup_question` tool is currently broken in this environment (throws `a.includes is not a function` on every call). When you need user input, **ask in plain text via `plan_mode_respond`** instead. Do NOT call `ask_followup_question`.
+
 ## 1. Read-before-edit rule
 
 1. Identify the directory of the file you want to read or change.

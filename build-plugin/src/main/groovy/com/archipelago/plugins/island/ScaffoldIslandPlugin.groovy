@@ -286,6 +286,13 @@ description = '${modName} — shared React library for the ${islandName} island'
 
         // Placeholder entry so the project is immediately valid
         new File(modDir, 'src/index.ts').text = "// ${modName} entry point\nexport {};\n"
+
+        // The react-lib plugin (via ApiClientSupport) also self-manages
+        // the .gitignore addendum, but apply it here too so a fresh
+        // scaffold has the right .gitignore *before* the developer ever
+        // runs `./gradlew` — no surprise missing files in the first
+        // `git status`. Idempotent.
+        applyApiClientGitignore(modDir)
     }
 
     private void scaffoldReactUi(Project project, File modDir, String islandName, String modName, String pnpmExec) {
@@ -364,8 +371,30 @@ export default defineConfig({
         new File(modDir, 'src/api/generated/.gitkeep').text = ''
 
         // .gitignore addendum — ignore generated API client
+        applyApiClientGitignore(modDir)
+    }
+
+    /**
+     * Idempotently writes the OpenAPI client `.gitignore` addendum to the
+     * module directory. Used by `scaffoldReactUi` and `scaffoldReactLib`
+     * (and the react plugin's own self-management on apply, see
+     * `ApiClientSupport.ensureApiClientGitignore`).
+     */
+    private void applyApiClientGitignore(File modDir) {
+        new File(modDir, 'src/api/generated').mkdirs()
+        new File(modDir, 'src/api/generated/.gitkeep').text = ''
         def gitignore = new File(modDir, '.gitignore')
-        gitignore.append('\n# Generated OpenAPI client\nsrc/api/generated/*.ts\n!src/api/generated/.gitkeep\n')
+        if (!gitignore.exists()) {
+            gitignore.text = ''
+        }
+        if (!gitignore.text.contains('# Generated OpenAPI client')) {
+            def suffix = gitignore.text.endsWith('\n') || gitignore.text.isEmpty() ? '' : '\n'
+            gitignore.append(
+                suffix + '# Generated OpenAPI client\n' +
+                'src/api/generated/*.ts\n' +
+                '!src/api/generated/.gitkeep\n'
+            )
+        }
     }
 
     private void scaffoldSpringLib(File modDir, String islandName, String modName) {
@@ -435,9 +464,19 @@ test-island-*/*/target/
     }
 
     private void writePackageJson(File modDir, String modName, String moduleType) {
-        def scripts = moduleType == 'library'
-            ? '"build": "tsc", "generate:api": "openapi-typescript ../../../build/openapi.yaml -o src/api/generated/index.ts"'
-            : '"build": "webpack --mode production", "start": "webpack serve --mode development", "generate:api": "openapi-typescript ../../../build/openapi.yaml -o src/api/generated/index.ts"'
+        // Both react variants declare a `prebuild` npm script that
+        // delegates to `pnpm run generate:api`. npm/pnpm auto-invoke
+        // `prebuild` before `build`, which means a developer who runs
+        // `pnpm run build` from a terminal gets a fresh API client
+        // without having to remember the convention. The
+        // `archipelago.react-{lib,container}` Gradle plugins also wire
+        // `generateApiClient` as a Gradle `dependsOn` so `./gradlew
+        // assemble` enforces the same contract from the Gradle side.
+        def prebuild = '"prebuild": "pnpm run generate:api"'
+        def buildLine = moduleType == 'library'
+            ? '"build": "tsc"'
+            : '"build": "webpack --mode production", "start": "webpack serve --mode development"'
+        def generateApi = '"generate:api": "openapi-typescript ../../../build/openapi.yaml -o src/api/generated/index.ts"'
 
         new File(modDir, 'package.json').text = """\
 {
@@ -445,7 +484,9 @@ test-island-*/*/target/
   "version": "0.1.0",
   "private": true,
   "scripts": {
-    ${scripts}
+    ${prebuild},
+    ${buildLine},
+    ${generateApi}
   },
   "dependencies": {
     "react": "workspace:*",

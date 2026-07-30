@@ -5,9 +5,10 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
+    "prebuild": "pnpm run generate:api",
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
-    "generate:api": "openapi-typescript ../atoll-spring-service/build/openapi/openapi.yaml -o src/api/generated/index.ts"
+    "generate:api": "openapi-typescript ../atoll-spring-service/build/openapi/openapi.json -o src/api/generated/index.ts"
   },
   "dependencies": {
     "react": "workspace:*",
