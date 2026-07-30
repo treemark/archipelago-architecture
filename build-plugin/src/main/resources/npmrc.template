@@ -1,0 +1,3 @@
+//${archipelago.publish.github-packages.npm.registry.host}/:_authToken=${GITHUB_TOKEN}
+${archipelago.publish.github-packages.npm.scope}:registry=${archipelago.publish.github-packages.npm.registry}
+always-auth=true

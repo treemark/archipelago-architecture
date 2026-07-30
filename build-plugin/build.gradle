@@ -1,3 +1,4 @@
+
 plugins {
     id("groovy")
     id("maven-publish")
@@ -106,6 +107,20 @@ gradlePlugin {
             id = "archipelago.scaffold"
             implementationClass = "com.archipelago.plugins.island.ScaffoldIslandPlugin"
         }
+        // Library publishing plugins (GitHub Packages). Each module applies
+        // AT MOST ONE of these — Java OR Node, mirroring the spring-lib /
+        // react-lib split. Future publish plugins for other registries
+        // (Maven Central, npmjs, JitPack) should follow the same convention
+        // and live in `build-plugin/src/main/groovy/com/archipelago/plugins/
+        // publish/<registry>/`.
+        mavenGithubPackagesPublishPlugin {
+            id = "archipelago.publish-github-packages-maven"
+            implementationClass = "com.archipelago.plugins.publish.github.MavenGithubPackagesPublishPlugin"
+        }
+        npmGithubPackagesPublishPlugin {
+            id = "archipelago.publish-github-packages-npm"
+            implementationClass = "com.archipelago.plugins.publish.github.NpmGithubPackagesPublishPlugin"
+        }
     }
 }
 
@@ -116,7 +131,7 @@ publishing {
             groupId = "com.archipelago.gradle"
             artifactId = "build-plugin"
             version 'current-SNAPSHOT'
-            
+
             pom {
                 name.set("Archipelago Build Plugins")
                 description.set("A gradle plugins for archipelago-architecture")
@@ -129,7 +144,7 @@ publishing {
             }
         }
     }
-    
+
     repositories {
         maven {
             name = "GitHubPackages"

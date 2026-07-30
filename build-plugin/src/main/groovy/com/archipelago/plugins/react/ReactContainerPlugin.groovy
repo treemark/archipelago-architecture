@@ -1,6 +1,7 @@
 package com.archipelago.plugins.react
 
 import com.archipelago.plugins.publish.PublishUtils
+import com.archipelago.plugins.publish.github.NpmGithubPackagesPublishPlugin
 import org.gradle.api.Plugin
 import org.gradle.api.Project
 
@@ -14,6 +15,10 @@ import org.gradle.api.Project
  * task. Generated TypeScript client code lands in `src/api/generated/`,
  * which the plugin keeps out of git via an idempotent `.gitignore`
  * addendum.
+ *
+ * Container-image publishing to ECR/GHCR is a separate, later task.
+ * Library publishing to GitHub Packages' npm registry is wired in via
+ * {@link NpmGithubPackagesPublishPlugin}.
  *
  * Usage in react-container build.gradle:
  *   plugins {
@@ -59,18 +64,11 @@ class ReactContainerPlugin implements Plugin<Project> {
             generatedDir
         )
 
-        // `pnpm_build` is the pattern-based task auto-registered by
-        // `com.github.node-gradle.node` 3.5.x — it runs `pnpm run build`,
-        // which is the consumer's `build` script in package.json (vite
-        // build, tsc, etc.). We don't depend on it directly because
-        // pattern-based tasks are only registered at first invocation
-        // (i.e., `Task with path 'pnpm_build' not found` is thrown at
-        // configuration time). Instead, register a concrete task that
-        // calls the same `pnpm run build` and depends on
-        // `generateApiClient` for spec freshness. The npm `prebuild` hook
-        // in package.json also calls `pnpm run generate:api`, giving
-        // belt-and-braces coverage: a developer running `pnpm run build`
-        // from a terminal also gets the spec regeneration for free.
+        // Concrete `pnpmBuild` task (replaces the pattern-based `pnpm_build`
+        // reference which is only resolvable at invocation time). The npm
+        // `prebuild` hook in package.json also calls `pnpm run generate:api`,
+        // so a developer running `pnpm run build` from a terminal also gets
+        // the spec regeneration for free.
         def pnpmBuild = project.tasks.register('pnpmBuild') {
             group = 'build'
             description = "Run 'pnpm run build' for ${project.name} (the consumer's build script)."
@@ -91,16 +89,23 @@ class ReactContainerPlugin implements Plugin<Project> {
             dependsOn pnpmBuild
         }
 
+        // Container image build (placeholder; actual Docker build wiring
+        // is a separate, later task tracked in the open-questions file).
         project.tasks.register('buildImage') {
             group = 'build'
-            description = 'Build Docker image'
+            description = 'Build container image (DOCKERFILE WIRING PENDING — see open-questions file)'
             dependsOn 'buildReact'
         }
+
+        // Library publishing to GitHub Packages' npm registry. Each module
+        // applies AT MOST ONE publish plugin; this one publishes Node packages.
+        // Container-image publishing is a separate, later task.
+        project.plugins.apply(NpmGithubPackagesPublishPlugin.PLUGIN_ID)
 
         // Polyglot `assemble` task. Mirrors ReactLibPlugin's; `./gradlew
         // assemble` from the repo root picks up this module as part of
         // the build-everything entry point. Depends on `buildReact` so
-        // the chain is: assemble → buildReact → pnpm_run_build →
+        // the chain is: assemble → buildReact → pnpmBuild →
         // generateApiClient → upstream BFF's generateOpenApiDocs.
         project.tasks.register('assemble') {
             group = 'build'

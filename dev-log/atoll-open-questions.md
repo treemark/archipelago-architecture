@@ -261,3 +261,48 @@ to be audited for the same pattern.
 **Recommendation:** run the full `ProjectBuilder` test suite
 (question 8) and the result will populate the audit checklist
 automatically.
+
+---
+
+## 11. Container image publishing for `archipelago.spring-service` and `archipelago.react-container` — **DEFERRED**
+
+**Question:** Container modules (`atoll-spring-service`, `atoll-react-container` as a container) need to push their Docker images somewhere — ECR, GHCR, or another registry. The publishing work added in the 2026-07-30 session handles **library** publishing (Maven jars to GitHub Packages' Maven registry, npm tarballs to GitHub Packages' npm registry) but not **container image** publishing.
+
+**Current state:**
+- `ReactContainerPlugin.buildImage` is a placeholder task with no Dockerfile handling.
+- `SpringServicePlugin` has no `buildImage` task at all (only `bootJar`).
+- `dockerImageName` is computed by `PublishUtils.determineDockerImageName` and exposed as a project extension, but no task consumes it.
+
+**Prior art:** `core-architecture-release-1.1.1/DCLIDockerPublishingPlugin.groovy` has a full implementation (`dockerBuild` → `dockerLoginToEcr` → `dockerPush` → `dockerCleanup`, AWS ECR auth via SSO or `aws ecr get-login-password`, optional `--build-arg NPM_AUTH_TOKEN` from a project-local `.npmrc`).
+
+**Recommendation:** port `DCLIDockerPublishingPlugin` to a `archipelago.publish-container-ecr` (or similar registry-scoped) plugin. Apply it from `SpringServicePlugin` and `ReactContainerPlugin` (in addition to, not instead of, their library publish plugin if any). Mirror the property-driven `archipelago.publish.github-packages.*` pattern so the registry URL/credentials are not hardcoded.
+
+**Owner:** TBD. Tracked separately from library publishing.
+
+---
+
+## 12. Parent POM / BOM for downstream consumers
+
+**Question:** Downstream consumer repos (e.g. a separate archipelago-based monorepo) will want a single `dependencyManagement` import to pin all archipelago library versions at once. Today each library is published with its own `<groupId>:<artifactId>:<version>` coordinates, so consumers must declare every dependency's version individually.
+
+**Recommendation:** create a parent POM (or BOM) module that:
+1. Depends on every published library (`archipelago-architecture-core-spring-lib`, `…-core-react-lib`, `…-core-pulumi`, `…-atoll-spring-lib`, `…-atoll-react-lib`, etc.).
+2. Pins all transitive dependency versions in its own `<dependencyManagement>` block.
+3. Has a `mavenJava` publication of type `pom` so consumers can `<scope>import</scope>` it.
+
+The current `build-plugin/build.gradle` could be the model (it already publishes a `pom` artifact alongside the `jar`).
+
+**Owner:** TBD. Not blocking the current publishing work — consumers can pin versions manually for now.
+
+---
+
+## 13. Registry parity (Maven Central, npmjs, JitPack, …)
+
+**Question:** The current `archipelago.publish-github-packages-maven` and `archipelago.publish-github-packages-npm` plugins are scoped to GitHub Packages. Other teams may want to publish to Maven Central, Sonatype OSS, the public npm registry, JitPack, a private Artifactory, etc. Each would need its own `archipelago.publish-<registry>-<format>` plugin.
+
+**Convention locked in by this session:** plugins live in `build-plugin/src/main/groovy/com/archipelago/plugins/publish/<registry>/`, and the class is `Maven<Registry>PublishPlugin` or `Npm<Registry>PublishPlugin`. The subfolder convention is the public API for "what registries does the framework support out of the box" — a new team can add a `publish/artifactory/` plugin without forking.
+
+**Recommendation:** when a real consumer needs a non-GitHub-Packages target, port the GitHub Packages plugins to the new registry following the same pattern. No code change required for the existing plugins.
+
+**Owner:** TBD. Per-consumer.
+

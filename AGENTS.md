@@ -30,26 +30,18 @@ Every non-trivial change should start with a plan that includes:
 
 - **Scope**: what files and modules you expect to touch.
 - **Markdown reviewed**: explicit list of `.md` files you read.
-- **Files read**: explicit list of paths you read completely or up to the size limit.
-- **Read completeness**: for each file, confirm whether it was read in full, truncated by the 100,000-character limit, or partially unavailable (and why).
 - **Constraints extracted**: one or two bullets per module (intent, allowed deps, special rules).
-- **Be verbose in the plan** , the user is using different models for plan and act modes, the act mode is less capable, so list each file to be edited or created and details about the planned changes for clarity.
-Example:
+
+- Example:
 
 > Plan:
 > - Scope: `lumenarium/app/desktop`, wiring new menu actions.
 > - Markdown reviewed: `lumenarium/readme.md`, `lumenarium/app/README.md`, `lumenarium/app/desktop/README.md`.
-> - Files read:
->   - `lumenarium/readme.md` (full)
->   - `lumenarium/app/README.md` (full)
->   - `lumenarium/app/desktop/README.md` (full)
 > - Read completeness: no files exceeded the 100,000-character budget; no tool output was truncated.
 > - Planned Changes:
 >   - 'lumenarium/app/src/main/java/com/appliedvillainy/lumenarium/app/teensy/protocol/RgbFramePayload.java' detailed instructions about the change and why. 
 > - Constraints:
->   - Desktop is the stand-in for `app:pi`, not a separate graphics product.
 >   - JME deps live in `app:desktop`; graphics comes via `:graphics`.
->   - Avoid creating additional Gradle modules; use Dagger modules instead.
 
 ## READMEs scanned — required plan field
 

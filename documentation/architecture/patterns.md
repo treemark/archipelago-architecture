@@ -30,14 +30,16 @@ This means plugin changes are picked up automatically on the next build — no `
 | Plugin ID | Purpose |
 |-----------|--------|
 | `archipelago.island` | Island aggregator — coordinates builds across all submodules |
-| `archipelago.react-lib` | Shared React component library conventions |
-| `archipelago.react-container` | React Docker container build and packaging |
-| `archipelago.spring-lib` | Shared Spring library conventions |
-| `archipelago.spring-container` | Spring Docker container build and packaging |
-| `archipelago.pulumi-lib` | Shared Pulumi library conventions |
-| `archipelago.pulumi` | Pulumi IaC stack lifecycle (deploy, destroy, update) |
+| `archipelago.react-lib` | Shared React component library conventions. Applies `archipelago.publish-github-packages-npm`. |
+| `archipelago.react-container` | React Docker container build and packaging. Applies `archipelago.publish-github-packages-npm` (container-image publish is a separate, later task). |
+| `archipelago.spring-lib` | Shared Spring library conventions. Applies `archipelago.publish-github-packages-maven`. |
+| `archipelago.spring-container` | Spring Docker container build and packaging *(aspirational — not yet implemented)* |
+| `archipelago.spring-service` | Deployable Spring Boot BFF/service. **No publish plugin** — service is a container, not a library. |
+| `archipelago.pulumi-lib` | Shared Pulumi library conventions *(aspirational — `atoll-pulumi-lib` currently reuses `archipelago.pulumi`)* |
+| `archipelago.pulumi` | Pulumi IaC stack lifecycle (deploy, destroy, update). Applies `archipelago.publish-github-packages-maven`. |
 | `archipelago.scaffold` | Root-level scaffolding tasks for generating new islands |
-
+| `archipelago.publish-github-packages-maven` | Java library publishing to GitHub Packages' Maven registry |
+| `archipelago.publish-github-packages-npm` | Node library publishing to GitHub Packages' npm registry |
 
 ### Layer Responsibilities
 
@@ -66,16 +68,22 @@ Root Project
 
 Names are derived from the Gradle project hierarchy:
 
-| Module | Artifact Name |
-|--------|--------------|
-| `core/spring-lib` | `archipelago-architecture-core-spring-lib` |
-| `core/react-lib` | `archipelago-architecture-core-react-lib` |
-| `core/pulumi` | `archipelago-architecture-core-pulumi` |
+| Module | Artifact Name | Maven coordinates (groupId:artifactId) |
+|--------|--------------|--------------------------------------|
+| `core/spring-lib` | `archipelago-architecture-core-spring-lib` | `com.archipelago:archipelago-architecture-core-spring-lib` |
+| `core/react-lib` | `archipelago-architecture-core-react-lib` | `com.archipelago:archipelago-architecture-core-react-lib` |
+| `core/pulumi` | `archipelago-architecture-core-pulumi` | `com.archipelago:archipelago-architecture-core-pulumi` |
+| `atoll/atoll-spring-lib` | `archipelago-architecture-atoll-atoll-spring-lib` | `com.archipelago:archipelago-architecture-atoll-atoll-spring-lib` |
+| `atoll/atoll-react-lib` | `archipelago-architecture-atoll-atoll-react-lib` (npm: `@archipelago/archipelago-architecture-atoll-atoll-react-lib`) | (same) |
+
+The Maven `groupId` is `com.archipelago` (set in the root `gradle.properties` via `project.group`). The `artifactId` is the full hierarchy name produced by `PublishUtils.determineArtifactName`, which walks the parent chain and joins names with `-` (e.g. `archipelago-architecture` + `atoll` + `atoll-spring-lib`). For npm-registry publishes, the same artifact name is used as the package-name suffix after the scope (`archipelago.publish.github-packages.npm.scope`, e.g. `@archipelago/...`).
+
+The full hierarchy-name convention is what makes the framework "framework, not an application" — a downstream consumer can apply the `archipelago.spring-lib` plugin to a module called `inventory-spring-lib` and the published Maven coordinates become `com.archipelago:archipelago-architecture-inventory-spring-lib` with zero framework code change. **The framework never hardcodes any consumer-specific value; every name comes from the Gradle project hierarchy.**
 
 PublishUtils provides utilities:
-- `determineArtifactName()` - Full hierarchy name
-- `getModuleName()` - Short name
-- `getIslandName()` - Island name
+- `determineArtifactName()` - Full hierarchy name (used as Maven `artifactId` and npm package-name suffix)
+- `getModuleName()` - Short name (last path segment)
+- `getIslandName()` - Island name (parent path segment)
 - `getTierType()` - spring/react/pulumi
 - `determineDockerImageName()` - Container names
 - `determineVersion()` - Version with branch/qualifier
@@ -98,6 +106,16 @@ PublishUtils provides utilities:
 
 No island module — including `core` — has a compile or runtime dependency on `build-plugin`.
 
+## Library Publishing
+
+Every library tier module (`spring-lib`, `react-lib`, `react-container`, `pulumi`) applies exactly one publish plugin to publish its artifact to a registry. Currently GitHub Packages is the only supported registry; the plugin IDs are scoped to that registry (`archipelago.publish-github-packages-*`). Adding support for Maven Central, npmjs, or a private Artifactory is a matter of adding a new plugin in `build-plugin/src/main/groovy/com/archipelago/plugins/publish/<registry>/` and applying it from a tier plugin (or from a future `archipelago.publish-<registry>-<format>` plugin ID).
+
+Two design rules govern the publish plugins:
+1. **No tier module applies more than one publish plugin.** A Java-only library applies `archipelago.publish-github-packages-maven`; a Node-only library applies `archipelago.publish-github-packages-npm`. The `archipelago.spring-service` and `archipelago.react-container` (as a container image) apply **no** publish plugin because they produce no library artifact.
+2. **No URLs, scopes, or credentials are hardcoded in plugin source.** Everything is read from `archipelago.publish.github-packages.*` Gradle properties. Consumers override the values in their own `gradle.properties`.
+
+See [`build-plugin/README.md`](../../build-plugin/README.md) §"Library Publishing Plugins" for the full property reference and commands.
+
 ## Convention Over Configuration
 
 The project follows Gradle and Spring Boot conventions to reduce explicit configuration:
@@ -116,7 +134,7 @@ src/
 ├── main/
 │   ├── java/          # Production Java (primary)
 │   ├── kotlin/        # Production Kotlin (supported)
-│   ├── scala/         # Production Scala (supported)
+│   ├── scala/        # Production Scala (supported)
 │   └── resources/     # Resources
 └── test/
     ├── java/          # Java tests (primary)

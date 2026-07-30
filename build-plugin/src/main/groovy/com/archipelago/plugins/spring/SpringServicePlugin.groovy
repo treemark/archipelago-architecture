@@ -29,6 +29,12 @@ import org.gradle.api.tasks.compile.JavaCompile
  *   - build/openapi/openapi.json and build/openapi/openapi.yaml (Springdoc, generated
  *     from compiled application classes before bootJar so the spec is always current)
  *   - Docker image name extension property (dockerImageName) via PublishUtils
+ *
+ * NOTE on publishing: spring-service modules are deployable containers, NOT
+ * libraries. They do NOT apply any archipelago.publish-* plugin and have no
+ * `publish` task. The `bootJar` is not published to a Maven artifact registry.
+ * Container image publishing to ECR/GHCR is a separate, later task tracked
+ * in the open-questions file.
  */
 class SpringServicePlugin implements Plugin<Project> {
 

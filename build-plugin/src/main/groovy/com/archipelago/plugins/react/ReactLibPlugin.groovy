@@ -1,6 +1,7 @@
 package com.archipelago.plugins.react
 
 import com.archipelago.plugins.publish.PublishUtils
+import com.archipelago.plugins.publish.github.NpmGithubPackagesPublishPlugin
 import org.gradle.api.Plugin
 import org.gradle.api.Project
 
@@ -17,6 +18,8 @@ import org.gradle.api.Project
  * - Configures inputs/outputs for incremental builds
  * - Registers a polyglot `assemble` task so `./gradlew assemble` from the
  *   repo root picks up node modules alongside Java modules
+ * - Library publishing to GitHub Packages' npm registry via
+ *   {@link NpmGithubPackagesPublishPlugin}
  *
  * Usage in react-lib build.gradle:
  *   plugins {
@@ -48,6 +51,10 @@ class ReactLibPlugin implements Plugin<Project> {
 
         // Register React library build tasks
         registerBuildTasks(project, artifactName)
+
+        // Library publishing to GitHub Packages' npm registry. Each module
+        // applies AT MOST ONE publish plugin; this one publishes Node packages.
+        project.plugins.apply(NpmGithubPackagesPublishPlugin.PLUGIN_ID)
 
         // Configure library metadata extensions
         project.ext {
@@ -140,28 +147,18 @@ class ReactLibPlugin implements Plugin<Project> {
             }
         }
 
-        // Package library for npm publication
+        // Package library for npm publication (the .tgz artifact; the
+        // archipelago.publish-github-packages-npm plugin's `publish` task
+        // does the actual registry upload).
         project.tasks.register('packReactLib') {
             group = 'build'
-            description = 'Package React library for npm publication'
+            description = 'Package React library as .tgz for npm publication'
             dependsOn 'buildReactLib'
 
             inputs.dir('dist')
             inputs.file('package.json')
 
             outputs.file("dist/${artifactName}.tgz")
-        }
-
-        // Publish task - delegates to npm publish
-        project.tasks.register('publishReactLib') {
-            group = 'publish'
-            description = 'Publish React library to npm registry'
-            dependsOn 'packReactLib'
-
-            doLast {
-                project.logger.lifecycle("Publishing ${artifactName} to npm")
-                // Actual npm publish would be configured in publication block
-            }
         }
 
         // Polyglot `assemble` task. `./gradlew assemble` from the repo root

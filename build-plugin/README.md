@@ -13,37 +13,72 @@ The build-plugin module provides Gradle plugins that define island module types 
 ```
 build-plugin/
 ├── build.gradle                         # Plugin build configuration
+├── settings.gradle                      # Composite-build friendly settings
 └── src/main/
     ├── groovy/com/archipelago/plugins/
     │   ├── SamplePlugin.groovy          # Example plugin
     │   ├── git/
     │   │   └── GitSupport.groovy        # Git operations
     │   ├── publish/
-    │   │   └── PublishUtils.groovy      # Publishing utilities
-    │   └── shell/
-    │       └── ShellUtils.groovy        # Shell command utilities
+    │   │   ├── PublishUtils.groovy      # Publishing utilities (naming, versioning)
+    │   │   └── github/                  # GitHub Packages publish plugins
+    │   │       ├── MavenGithubPackagesPublishPlugin.groovy
+    │   │       └── NpmGithubPackagesPublishPlugin.groovy
+    │   ├── react/                       # archipelago.react-{lib,container}
+    │   ├── spring/                      # archipelago.spring-{lib,service}
+    │   ├── pulumi/                      # archipelago.pulumi
+    │   ├── island/                      # archipelago.island, scaffoldIsland
+    │   └── shell/                       # ShellUtils
     └── resources/
-        └── (plugin resources if any)
+        ├── npmrc.template               # Templated .npmrc (NPM publish)
+        └── pnpmrc.template              # Templated .pnpmrc (NPM publish)
 ```
 
 ## Archipelago Module Type Plugins
 
 The build-plugin defines Gradle plugins for each module type:
 
-| Plugin | Purpose |
-|--------|---------|
-| `archipelago.island` | Island aggregator (contains tier submodules) |
-| `archipelago.react-lib` | Shared React components |
-| `archipelago.spring-lib` | Shared Spring logic |
-| `archipelago.pulumi` | Shared Pulumi patterns, VPC, messaging |
-| `archipelago.scaffold-island` | Registers the `scaffoldIsland` root task; auto-provisions Node/pnpm via `com.github.node-gradle.node` (no global `pnpm` install required) |
+| Plugin | Purpose | Applies a publish plugin? |
+|--------|---------|---------------------------|
+| `archipelago.island` | Island aggregator (contains tier submodules) | No |
+| `archipelago.react-lib` | Shared React components | `archipelago.publish-github-packages-npm` |
+| `archipelago.react-container` | React Docker container / deployable | `archipelago.publish-github-packages-npm` (container-image publish is a separate, later task) |
+| `archipelago.spring-lib` | Shared Spring logic | `archipelago.publish-github-packages-maven` |
+| `archipelago.spring-service` | Deployable Spring Boot service / BFF | No (container, not library) |
+| `archipelago.pulumi` | Shared Pulumi patterns, VPC, messaging | `archipelago.publish-github-packages-maven` |
+| `archipelago.scaffold` | Registers the `scaffoldIsland` root task; auto-provisions Node/pnpm via `com.github.node-gradle.node` | No |
 
 ### What These Plugins Standardize
 
-- **Naming**: `island-tier-lib` conventions
+- **Naming**: `island-tier-lib` conventions (see `PublishUtils.determineArtifactName`)
 - **Build**: Dependency configuration, artifact types
 - **Structure**: Source directory layouts
-- **Publication**: Maven publication configuration
+- **Publication**: `archipelago.publish-github-packages-maven` for Java, `archipelago.publish-github-packages-npm` for Node
+
+## Library Publishing Plugins
+
+Two publish plugins, both scoped to GitHub Packages. Each tier library module
+applies exactly one — never both — mirroring the spring-lib / react-lib split.
+
+| Plugin | Format | Configuration properties (all required unless noted) |
+|--------|--------|-----------------------------------------------------|
+| `archipelago.publish-github-packages-maven` | Maven | `archipelago.publish.github-packages.maven.url` (required), `…maven.repoName` (optional, default `GitHubPackages`) |
+| `archipelago.publish-github-packages-npm`    | npm    | `archipelago.publish.github-packages.npm.registry` (required), `…npm.registry.host` (required), `…npm.scope` (required), `…npm.cli` (optional, default `pnpm`) |
+
+### Adding a new registry
+
+Plugins for other registries (Maven Central, Sonatype OSS, the public npm
+registry, JitPack, private Artifactory) follow the same convention and live
+in `build-plugin/src/main/groovy/com/archipelago/plugins/publish/<registry>/`:
+
+- `Maven<Registry>PublishPlugin.groovy` — Maven-format artifacts
+- `Npm<Registry>PublishPlugin.groovy`    — npm-format artifacts
+
+The class implements `Plugin<Project>`, reads all registry-specific
+configuration from `archipelago.publish.<registry>.*` Gradle properties, and
+registers a `publish` task with the same shape as the GitHub Packages
+variants. No framework change required — just add the plugin to
+`build-plugin/build.gradle`'s `gradlePlugin { plugins { } }` block.
 
 ## Using Module Plugins
 
@@ -53,9 +88,10 @@ plugins {
     id 'archipelago.island'
 }
 
-// For tier libraries
+// For tier libraries (publishes to GitHub Packages)
 plugins {
-    id 'archipelago.spring-lib'
+    id 'archipelago.spring-lib'    // also applies archipelago.publish-github-packages-maven
+    id 'archipelago.react-lib'     // also applies archipelago.publish-github-packages-npm
 }
 ```
 
@@ -64,7 +100,7 @@ plugins {
 | Plugin | Purpose |
 |--------|---------|
 | `GitSupport` | Git operations |
-| `PublishUtils` | Publishing utilities |
+| `PublishUtils` | Publishing utilities (naming, versioning) |
 | `ShellUtils` | Shell command utilities |
 
 ## Building the Plugin Module
@@ -98,11 +134,51 @@ Plugin changes are compiled and applied automatically.
 
 ## Publishing Releases
 
-For publishing a release of `build-plugin` to GitHub Packages (for consumption by external implementation repositories):
+### Library publishing (tier modules)
+
+For publishing a tier library to GitHub Packages from a downstream consumer repo:
+
+```bash
+# Local-only — no token required
+./gradlew :atoll:atoll-spring-lib:publishToMavenLocal
+./gradlew :atoll:atoll-react-lib:assemble
+./gradlew :atoll:atoll-react-lib:packReactLib   # produces dist/<artifact>.tgz
+
+# Remote — requires GITHUB_TOKEN with write:packages scope
+./gradlew :atoll:atoll-spring-lib:publish
+./gradlew :atoll:atoll-react-lib:publish
+```
+
+The token is resolved from `github_token` (Gradle property) or `GITHUB_TOKEN`
+(env var) — same chain the rest of the framework uses. The plugin throws at
+`publish` invocation time if the token is missing, so a missing token is
+loud and immediate rather than silent.
+
+### Plugin self-publishing (`build-plugin` itself)
+
+For publishing a release of `build-plugin` itself to GitHub Packages:
 
 ```bash
 ./gradlew :build-plugin:publish
 ```
 
-External consumer repositories reference the published artifact via their own `pluginManagement` block pointing to GitHub Packages — they do not need the source of this repository.
+External consumer repos reference the published artifact via their own
+`pluginManagement` block pointing to GitHub Packages — they do not need
+the source of this repository.
 
+### Property reference (publish plugins)
+
+```properties
+# gradle.properties (this repo's values shown; override per consumer)
+archipelago.publish.github-packages.maven.url=https://maven.pkg.github.com/<org>/<repo>
+archipelago.publish.github-packages.maven.repoName=GitHubPackages
+
+archipelago.publish.github-packages.npm.registry=https://npm.pkg.github.com
+archipelago.publish.github-packages.npm.registry.host=npm.pkg.github.com
+archipelago.publish.github-packages.npm.scope=@<scope>
+archipelago.publish.github-packages.npm.cli=pnpm
+```
+
+The plugin source never hardcodes URLs, hostnames, or scopes — it reads
+everything from these properties. A consumer repo overrides the values in
+its own `gradle.properties`.

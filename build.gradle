@@ -35,7 +35,25 @@ plugins {
 def springBootVersion = project.findProperty("spring-boot.version")
 def kotlinVersion = project.findProperty("kotlin.version")
 
+// Apply `group` and `version` from `gradle.properties` directly to the root
+// project AND to every subproject. Without this, subprojects default to
+// `group = <rootProjectName>.<islandName>` (e.g. "archipelago-architecture.atoll"),
+// which makes published Maven coordinates inconsistent and forces every
+// consumer to spell out the wrong group. The values come from
+// `gradle.properties` (project.group=com.archipelago, project.version=
+// 0.0.1-SNAPSHOT) so the same source of truth applies everywhere.
+//
+// Reading via `findProperty('project.group')` rather than `rootProject.group`
+// is intentional: at the point this block runs, the root project's `group`
+// may not yet be resolved, but the property is available immediately from
+// `gradle.properties`.
+group   = findProperty('project.group')   ?: group
+version = findProperty('project.version') ?: version
+
 subprojects {
+    group   = rootProject.group
+    version = rootProject.version
+
     repositories {
         mavenCentral()
     }
