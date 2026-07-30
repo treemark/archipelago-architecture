@@ -249,13 +249,24 @@ class PublishUtils {
         }
         def now = project.rootProject.property('publishTimestamp')
 
-        // Branch name (only used for snapshots)
-        def branchName = 'default'
-        try {
-            branchName = GitSupport.getWorkingBranch(project).replaceAll('/', '-')
-        } catch (Exception e) {
-            project.logger.lifecycle("Could not get branch, using default.")
+        // Branch name (only used for snapshots). GitSupport.getWorkingBranch
+        // returns null for detached HEAD, no-git-tree, and other ambiguous
+        // states. We refuse to publish a snapshot in that case (the
+        // version string would carry the wrong branch name, and consumer
+        // semver ranges like ^0.0.1-main-SNAPSHOT would never resolve to
+        // the published artifact). For CI/tag flows, the caller should set
+        // -DpublishVersionOverride=<version> to bypass the snapshot branch
+        // derivation entirely.
+        def rawBranch = GitSupport.getWorkingBranch(project)
+        if (rawBranch == null) {
+            throw new GradleException(
+                "Could not determine the current git branch from ${project.projectDir}. " +
+                "Snapshot publishes require a branch name. Either checkout a real " +
+                "branch (a normal repo, not a detached HEAD), or set " +
+                "-DpublishVersionOverride=<version> for tag-based or CI publishes."
+            )
         }
+        def branchName = rawBranch.replaceAll('/', '-')
 
         // Parse current version. The 'unspecified' value appears when
         // project.version is never set anywhere (e.g. a build script that

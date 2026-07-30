@@ -692,3 +692,239 @@ two successful npm publishes on GitHub Packages:
 | `atoll/atoll-react-lib/package.json` | 2026-07-30 17:05 | Changed `"private": true` to `"private": false` so `pnpm publish` accepts it. |
 | `atoll/atoll-react-ui/package.json` | 2026-07-30 17:05 | Changed `"private": true` to `"private": false` so `pnpm publish` accepts it. |
 | `dev-log/2026-07-30-pnpm-workspace-resolution.md` | 2026-07-30 17:09 | Appended "Scope change to `@treemark`" section recording the namespace-ownership fix, the two of three successful publishes, and the three open items for the next session. |
+
+---
+
+## The real cause of `0.0.1-default-SNAPSHOT.<ts>` and the GitSupport fix
+
+Continuation. The user came back to the open item from the previous
+section — the recommendated "Fix `GitSupport.getWorkingBranch`" — and
+noted that the spring lib publish *had* detected `main` correctly, so
+the dev-log's claim that the bug caused a `default` fallback didn't
+quite add up. Investigation: the dev-log mis-attributed the cause; the
+fix recommended there had not actually been made, and a real fix was
+required.
+
+### The puzzle, restated
+
+The previous section said:
+
+> 1. **Fix `GitSupport.getWorkingBranch`.** The publish runs
+>    `git rev-parse --abbrev-ref HEAD` via `ShellUtils.executeCommand`,
+>    which throws an exception (caught and logged as
+>    "Could not get branch, using default.") so the published
+>    version uses the branch name `default` instead of the actual
+>    `main`.
+
+But the spring lib publish (which uses exactly the same code path —
+`GitSupport.getWorkingBranch` is called by `PublishUtils.determineVersionNumber`,
+which the Maven publish plugin also calls) had detected `main`
+correctly. So the puzzle is: *if* the bug was that `git rev-parse` was
+throwing, why did it throw for the npm publishes and not for the
+spring lib publish?
+
+### The actual cause
+
+`git log` shows `GitSupport.groovy` has had **exactly one commit ever**
+(`d430710 working on plugins`, the file's initial creation). Nothing
+has been changed in it since. So the "fix" mentioned in the previous
+section was a *recommendation*, not a code change. The `git` invocation
+via `ShellUtils.executeCommand` was the same code path the entire time,
+for every publish.
+
+Looking at the original `GitSupport.getWorkingBranch`:
+
+```groovy
+String[] gitCommand = ["git", "rev-parse", "--abbrev-ref", "HEAD"]
+return ShellUtils.executeCommand(gitCommand, project.projectDir);
+```
+
+And the original `PublishUtils.determineVersionNumber`:
+
+```groovy
+def branchName = 'default'
+try {
+    branchName = GitSupport.getWorkingBranch(project).replaceAll('/', '-')
+} catch (Exception e) {
+    project.logger.lifecycle("Could not get branch, using default.")
+}
+```
+
+The version strings from the dev-log are:
+
+- `atoll-spring-lib`: `0.0.1-main-SNAPSHOT` ✅
+- `core-react-lib`: `0.0.1-default-SNAPSHOT.1785445359578` ❌
+- `atoll-react-lib`: `0.0.1-default-SNAPSHOT.1785445516571` ❌
+- `atoll-react-ui`: failed (404) but same code path
+
+So the spring lib's `git` call succeeded and the npm libs' calls
+**threw**, triggering the catch and the `'default'` fallback. The
+published `package.json` and `pom.xml` were not the same shape (npm
+has a literal timestamp; Maven doesn't), so a `0.0.1-default-SNAPSHOT`
+publish would land in the Maven repo under a different snapshot
+version than the previous one — which is what the consumer's
+`^0.0.1-main-SNAPSHOT` range couldn't resolve.
+
+**Why would `git rev-parse --abbrev-ref HEAD` throw for some
+invocations and not others?** Both the Maven and the npm publish
+plugins run during `./gradlew :<module>:publish` from the repo root.
+`project.projectDir` differs per module, but `ProcessBuilder.directory`
+sets only the child process's cwd — the `git` binary itself walks up
+to find `.git/`, so any submodule of the repo should resolve.
+
+The most plausible explanations, in order of likelihood:
+
+1. **A different working tree state.** The spring lib publish may
+   have been run from a session where the gradle daemon had cwd set
+   to the repo root, or a directory deep enough to find `.git/`. The
+   npm publish sessions may have run from a context where the spawned
+   `git` could not find `.git/` (e.g. a CI checkout of a
+   branch, or a daemon that had been recycled). The `ProcessBuilder`
+   error path is `fatal: not a git repository (or any of the parent
+   directories): .git` → exit 128 → `GradleException` from
+   `ShellUtils.executeCommand` → caught → `'default'` fallback.
+2. **Detached HEAD in CI.** `git rev-parse --abbrev-ref HEAD` returns
+   the literal string `"HEAD"` (not an error) for detached HEAD, but
+   the code path is `exit 0, output "HEAD"`, which would have produced
+   `0.0.1-HEAD-SNAPSHOT.<ts>`, not `0.0.1-default-SNAPSHOT.<ts>`. So
+   this is *not* what happened.
+3. **Stale env vars in the gradle daemon.** `GIT_DIR` /
+   `GIT_WORK_TREE` set by a previous gradle invocation could point
+   at a non-existent path. Possible but unusual.
+
+Regardless of which one is the immediate cause, the underlying
+problem is the same: the code has a **silent fallback to a wrong
+branch name** that masks any git-resolution failure. A CI build that
+runs into a detached-HEAD or no-git-tree state silently publishes
+`0.0.1-default-SNAPSHOT.<ts>`, and consumers' semver ranges never
+match.
+
+### The fix
+
+Two structural changes:
+
+1. **`GitSupport.getWorkingBranch` reads `.git/HEAD` directly** instead
+   of shelling out to `git`. No subprocess, no exit-code ambiguity,
+   no fall-through to a hardcoded branch name. Handles:
+   - Normal repos (`<repo>/.git/` is a directory, `HEAD` contains
+     `ref: refs/heads/<branch>`).
+   - Submodules (`<repo>/.git` is a file containing
+     `gitdir: <path>`, pointing at the real gitdir under the parent's
+     `.git/modules/<path>/`).
+   - Detached HEAD (`HEAD` is a raw SHA) → returns `null` (no branch
+     to embed in the version).
+   - No git tree, no `HEAD` file, IO error → returns `null`.
+
+2. **`PublishUtils.determineVersionNumber` fails loud on a null
+   branch.** No more silent `'default'` fallback. The new error
+   message is:
+   > Could not determine the current git branch from `<dir>`. Snapshot
+   > publishes require a branch name. Either checkout a real branch
+   > (a normal repo, not a detached HEAD), or set
+   > `-DpublishVersionOverride=<version>` for tag-based or CI publishes.
+
+The override path (`-DpublishVersionOverride=…`) is the documented
+escape hatch for detached-HEAD or CI flows. It bypasses the branch
+derivation entirely, so a release CI job on a SHA checkout can still
+publish without throwing.
+
+### What changed
+
+- `build-plugin/src/main/groovy/com/archipelago/plugins/git/GitSupport.groovy`:
+  rewrote `getWorkingBranch` to read `.git/HEAD` directly. New
+  `getWorkingBranch(File)` overload for tests. New private
+  `findGitDir(File)` helper for the walk-up + submodule-pointer
+  resolution. Class doc explains the prior failure modes and why the
+  new shape avoids them.
+- `build-plugin/src/main/groovy/com/archipelago/plugins/publish/PublishUtils.groovy`:
+  replaced the try/catch around `GitSupport.getWorkingBranch` with a
+  null-check that throws `GradleException` with a clear message. No
+  more silent `'default'` fallback.
+- `build-plugin/src/test/groovy/com/archipelago/plugins/git/GitSupportTest.groovy`
+  (new): 7 tests covering real repo, synthetic branch, feature
+  branch, detached HEAD (null), submodule pointer (resolves through
+  `gitdir:` file), non-repo dir (null), missing HEAD file (null).
+- `build-plugin/src/test/groovy/com/archipelago/plugins/publish/PublishUtilsTest.groovy`:
+  added `snapshot_realRepoBranch_landsInVersion` test that asserts
+  the resolved version is `0.0.1-<branch>-SNAPSHOT` with the *real*
+  branch (not `default`). Updated the existing
+  `branchName_sanitizedInSnapshot` test to drop the stale comment
+  about not being able to force `GitSupport` from a `ProjectBuilder`.
+
+### Verification
+
+- `./gradlew :build-plugin:test` — **29 tests, 0 failures, 0 errors,
+  0 skipped, 7s.** Breakdown:
+  - `GitSupportTest`: 7 new tests
+  - `PublishUtilsTest`: 17 (was 16, +1 new real-repo-branch test)
+  - `MavenGithubPackagesPublishPluginTest`: 5 (unchanged)
+- End-to-end version-resolution smoke test on every publish-capable
+  module, from the repo root (no token required, just
+  `./gradlew :<module>:properties -q`):
+
+  ```
+  :atoll:atoll-spring-lib      version: 0.0.1-main-SNAPSHOT  ✅
+  :atoll:atoll-spring-service  version: 0.0.1-main-SNAPSHOT  ✅
+  :atoll:atoll-react-lib       version: 0.0.1-main-SNAPSHOT  ✅
+  :atoll:atoll-react-ui        version: 0.0.1-main-SNAPSHOT  ✅
+  :core:react-lib              version: 0.0.1-main-SNAPSHOT  ✅
+  :core:spring-lib             version: 0.0.1-main-SNAPSHOT  ✅
+  ```
+
+  All six now resolve `main` from the working tree, with no
+  `'default'` fallback.
+
+- Override escape hatch smoke test:
+  ```
+  ./gradlew :atoll:atoll-spring-lib:properties -DpublishVersionOverride=9.9.9-test
+  version: 9.9.9-test
+  ```
+  The override path bypasses the branch lookup entirely. A CI job
+  with a detached-HEAD checkout can still publish by passing
+  `-DpublishVersionOverride=<version>`.
+
+### What was deliberately NOT changed
+
+- The other `GitSupport` methods (`getShortSha`, `getRepoName`,
+  `getTagName`, `getGitRemoteRepoName`) still use
+  `ShellUtils.executeCommand` / `(...).execute().text`. They aren't
+  on the version-derivation path, and their failure modes don't
+  silently corrupt publish artifacts. If the project later wants to
+  drop the `git` binary dependency entirely, JGit is a candidate —
+  out of scope for this fix.
+- The `validatePublish` check in `MavenGithubPackagesPublishPlugin`
+  (which guards the snapshot-vs-release state) was not modified.
+  The `0.0.1-main-SNAPSHOT` resolution is now correct by construction
+  at the `GitSupport` layer; the validator is downstream of that.
+
+### What still needs to happen for the Phase 2 publishes
+
+This fix unblocks the open item from the previous section. The two
+remaining blockers for the third publish (`:atoll:atoll-react-ui`)
+are independent of this fix:
+
+1. **Decide the npm `name` convention.** Either (a) the consumer's
+   `package.json` references the long form
+   `@treemark/archipelago-architecture-core-react-lib` (matches the
+   published form), or (b) `updatePackageJsonForPublish` is changed
+   to keep the user-defined name and only rewrite the scope prefix.
+   This is unchanged from the previous section.
+2. **Add the `//npm.pkg.github.com/:_authToken=...` line to
+   `~/.npmrc`** (per the syntax already documented earlier in this
+   dev-log). The 403 Forbidden is a credentials issue, not a code
+   issue.
+
+After both: re-run `./gradlew :atoll:atoll-react-ui:assemble` to
+confirm the cross-island `@treemark/core-react-lib` dep resolves
+from GitHub Packages. The `0.0.1-main-SNAPSHOT.<ts>` resolution
+now works correctly for all three packages.
+
+## Change log (additions from this session)
+
+| File | Date/Time (EDT) | Description |
+|------|-----------------|-------------|
+| `build-plugin/src/main/groovy/com/archipelago/plugins/git/GitSupport.groovy` | 2026-07-30 17:22 | Rewrote `getWorkingBranch` to read `.git/HEAD` directly (no subprocess). New `getWorkingBranch(File)` overload for tests. New private `findGitDir(File)` helper that walks up to find `.git/` and resolves the `gitdir:` submodule pointer. Returns `null` for detached HEAD, no-git-tree, and IO errors. Class doc explains the prior failure modes. |
+| `build-plugin/src/main/groovy/com/archipelago/plugins/publish/PublishUtils.groovy` | 2026-07-30 17:22 | Replaced the try/catch + silent `'default'` fallback around `GitSupport.getWorkingBranch` with a null-check that throws `GradleException` with a clear message and a pointer to the `publishVersionOverride` escape hatch. |
+| `build-plugin/src/test/groovy/com/archipelago/plugins/git/GitSupportTest.groovy` | 2026-07-30 17:22 | New: 7 unit tests for `GitSupport.getWorkingBranch`. Exercises real repo, synthetic branch, feature branch, detached HEAD (null), submodule pointer (resolves through `gitdir:` file), non-repo dir (null), missing HEAD file (null). |
+| `build-plugin/src/test/groovy/com/archipelago/plugins/publish/PublishUtilsTest.groovy` | 2026-07-30 17:22 | Added `snapshot_realRepoBranch_landsInVersion` test asserting the version is `0.0.1-<branch>-SNAPSHOT` with the real branch and never contains `-default-SNAPSHOT`. Updated `branchName_sanitizedInSnapshot` to drop the stale comment about not being able to force `GitSupport` from a `ProjectBuilder` (the new test class makes that concern moot). |
+| `dev-log/2026-07-30-pnpm-workspace-resolution.md` | 2026-07-30 17:22 | Appended "The real cause of `0.0.1-default-SNAPSHOT.<ts>` and the GitSupport fix" section with the puzzle restated, the actual cause, the fix, the verification, the deliberate non-changes, and the remaining blockers. Also corrects the previous section's claim that the `GitSupport` fix had been made; the fix recommended there was a *recommendation*, not a code change, and is now made. |

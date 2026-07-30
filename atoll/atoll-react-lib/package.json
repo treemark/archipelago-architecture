@@ -1,6 +1,6 @@
 {
     "name": "@treemark/archipelago-architecture-atoll-atoll-react-lib",
-    "version": "0.0.1-default-SNAPSHOT.1785445516571",
+    "version": "0.0.1-main-SNAPSHOT.1785446741045",
     "private": false,
     "type": "module",
     "main": "./src/index.ts",

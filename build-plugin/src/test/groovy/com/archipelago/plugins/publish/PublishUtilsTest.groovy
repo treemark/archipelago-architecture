@@ -123,13 +123,35 @@ class PublishUtilsTest {
 
     @Test
     void branchName_sanitizedInSnapshot() {
-        def p = makeProject(version: '0.0.1-SNAPSHOT')
-        p.rootProject.ext.set('publishTimestamp', 1234567890123L)
-        // We can't easily force GitSupport to return 'feature/foo' from a
-        // ProjectBuilder, but the sanitize helper is exposed and is the
-        // contract. Test it directly.
+        // The sanitize helper is the contract; the real git lookup is
+        // covered by GitSupportTest. ProjectBuilder runs from the
+        // test's working directory (build-plugin/), which is inside
+        // the real repo, so GitSupport returns a real branch.
         assertEquals('feature-foo', PublishUtils.sanitizeBranch('feature/foo'))
         assertEquals('main', PublishUtils.sanitizeBranch('main'))
+    }
+
+    @Test
+    void snapshot_realRepoBranch_landsInVersion() {
+        // The ProjectBuilder is rooted at build-plugin/, which is
+        // inside the real repo. GitSupport.getWorkingBranch should
+        // return the real branch (whatever the test runner is on);
+        // we just assert the version starts with 0.0.1- and ends
+        // with -SNAPSHOT, with a real branch name sandwiched in.
+        def p = makeProject(version: '0.0.1-SNAPSHOT')
+        p.rootProject.ext.set('publishTimestamp', 1234567890123L)
+        def v = PublishUtils.determineVersion(p)
+        assertTrue(
+            "Expected version matching 0.0.1-<branch>-SNAPSHOT but got: ${v}",
+            v ==~ /^0\.0\.1-.+-SNAPSHOT$/
+        )
+        // The version must NOT contain the placeholder 'default' branch
+        // name; that was the silent-fallback bug. A real branch like
+        // 'main' or 'feature-x' must appear.
+        assertTrue(
+            "Version must not contain 'default' (silent-fallback bug); got: ${v}",
+            !v.contains('-default-SNAPSHOT')
+        )
     }
 
     // ── Override precedence ────────────────────────────────────────
