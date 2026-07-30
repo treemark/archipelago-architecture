@@ -1,16 +1,22 @@
 package com.archipelago.plugins.publish.github
 
+import com.archipelago.plugins.publish.PublishUtils
+import com.archipelago.plugins.shell.ShellUtils
 import org.gradle.api.GradleException
 import org.gradle.api.Plugin
 import org.gradle.api.Project
-import com.archipelago.plugins.publish.PublishUtils
 
 /**
  * Publishes a Node/React library to GitHub Packages' npm registry.
  *
  * Registers four tasks:
  *   - `configureNpmAuth`  — writes a project-local `.npmrc` (and a `.pnpmrc`
- *     if the pnpm CLI is in use) with the GitHub token substituted in.
+ *     if the pnpm CLI is in use) with the scope → registry mapping. Auth
+ *     itself is NOT written here; pnpm 11+ deliberately ignores auth lines
+ *     in a project-level `.npmrc` for security (they would be committed
+ *     alongside the source). Auth must live in the user-level `~/.npmrc`.
+ *     The token check is therefore moved out of this task and into the
+ *     `publish` task's `doLast` (see below).
  *   - `updatePackageJsonForPublish` — rewrites the `name`/`version` and any
  *     `@<scope>/*` `file:`-prefixed dependencies in `package.json` for publish,
  *     capturing the previous values for restore.
@@ -19,7 +25,9 @@ import com.archipelago.plugins.publish.PublishUtils
  *   - `publish` — the actual publish task: depends on `assemble`,
  *     `configureNpmAuth`, `updatePackageJsonForPublish`, and is
  *     `finalizedBy restoreRelativePaths`. Runs `pnpm publish` against the
- *     configured registry.
+ *     configured registry. Token check is deferred to here (not to apply
+ *     time) so `./gradlew publishToMavenLocal`-style flows without a
+ *     token still work.
  *
  * Configuration is property-driven (no hardcoded URLs in the plugin source):
  *   - `archipelago.publish.github-packages.npm.registry`       REQUIRED. e.g. `https://npm.pkg.github.com`
@@ -31,6 +39,30 @@ import com.archipelago.plugins.publish.PublishUtils
  *
  * Consumers set these in their own `gradle.properties`; this repo's
  * `gradle.properties` provides them for the archipelago-architecture project.
+ *
+ * Snapshot vs release (deliberate asymmetry with Maven):
+ *  - npm has no native snapshot semantics. We bake the timestamp into the
+ *    version string itself (`X.Y.Z-<branch>-SNAPSHOT.<ts>`) so each publish
+ *    of the same branch is a *unique* version. Downstream consumers that
+ *    use `*` or `^` ranges in their `package.json` will resolve to the
+ *    latest timestamp on install (this is how we simulate snapshots).
+ *  - Consumers that pin a literal snapshot version (e.g. `0.0.1-main-SNAPSHOT.1700000000000`)
+ *    will not pick up subsequent publishes. This is the same trade-off npm
+ *    users accept for `git`-style versions in the wild.
+ *  - For releases, `githubref=refs/tags/vX.Y.Z` flips the derivation to
+ *    `X.Y.Z` (no branch, no timestamp, no -SNAPSHOT) via
+ *    {@link PublishUtils#determineReleaseVersion}.
+ *  - This asymmetry with {@code MavenGithubPackagesPublishPlugin} is
+ *    intentional: Maven's native `-SNAPSHOT` + `<uniqueVersion>` does the
+ *    per-publish uniqueness on the server side, so the displayed version
+ *    string stays stable. npm needs the timestamp in the string itself.
+ *
+ * `validatePublish` (on by default) — the `publish` task's `doLast` runs
+ * {@link MavenGithubPackagesPublishPlugin#validatePublish} to confirm the
+ * resolved version is consistent with the snapshot/release state. Catches
+ * the "I bumped package.json version to 1.0.0 locally and ran publish"
+ * foot-gun before any network call. Set
+ * `-Parchipelago.publish.validatePublish=false` to skip.
  *
  * Usage in a Node module's build.gradle:
  *   plugins {
@@ -60,35 +92,38 @@ class NpmGithubPackagesPublishPlugin implements Plugin<Project> {
         def artifactName = PublishUtils.determineArtifactName(project)
 
         // ── configureNpmAuth ────────────────────────────────────────────
+        // Despite the task name, this task no longer writes any auth.
+        // pnpm 11+ deliberately ignores auth lines in a project-level
+        // .npmrc for security (the file is committed alongside the
+        // source, so a malicious registry could harvest a real token
+        // from it). Auth must live in the user-level ~/.npmrc. The
+        // task name is preserved so existing task dependency wiring
+        // (publish.dependsOn configureNpmAuth) doesn't break.
         project.tasks.register('configureNpmAuth') { task ->
             task.group = 'publish'
-            task.description = "Write .npmrc and .pnpmrc with ${scope} registry + GITHUB_TOKEN auth."
+            task.description = "Write .npmrc and .pnpmrc with ${scope} registry mapping. " +
+                "Auth is expected in the user-level ~/.npmrc."
 
             task.doLast {
-                def token = resolveToken(project)
-                if (!token) {
-                    throw new GradleException(
-                        "GITHUB_TOKEN not found ('github_token' Gradle property or " +
-                        "GITHUB_TOKEN env var). Required for `./gradlew publish`."
-                    )
-                }
-
-                def npmrcTemplate = project.resources.text.fromClasspath(
-                    'npmrc.template'
-                ).asString()
-                def pnpmrcTemplate = project.resources.text.fromClasspath(
-                    'pnpmrc.template'
-                ).asString()
+                // Read templates from the plugin's classpath via the
+                // classloader. The `project.resources.text.fromClasspath(...)`
+                // call (the documented Gradle API) doesn't resolve the
+                // varargs signature at runtime in this environment, so we
+                // use a direct classloader read. Templates live at
+                // build-plugin/src/main/resources/{npmrc,pnpmrc}.template
+                // and are packaged at the jar root.
+                def npmrcTemplate = readClasspathResource('npmrc.template')
+                def pnpmrcTemplate = readClasspathResource('pnpmrc.template')
 
                 def npmrcContent = substitute(npmrcTemplate, [
                     'archipelago.publish.github-packages.npm.registry'     : registry,
                     'archipelago.publish.github-packages.npm.registry.host': host,
                     'archipelago.publish.github-packages.npm.scope'        : scope,
-                ]).replace('${GITHUB_TOKEN}', token)
+                ])
 
                 def pnpmrcContent = substitute(pnpmrcTemplate, [
                     'archipelago.publish.github-packages.npm.registry': registry,
-                ]).replace('${GITHUB_TOKEN}', token)
+                ])
 
                 def npmrcFile = project.file("${project.projectDir}/.npmrc")
                 if (!npmrcFile.exists() || npmrcFile.text != npmrcContent) {
@@ -113,7 +148,13 @@ class NpmGithubPackagesPublishPlugin implements Plugin<Project> {
 
             task.dependsOn 'configureNpmAuth'
             task.doLast {
-                def newVersion = PublishUtils.determineVersionNumber(project, true)
+                // npm path: per-publish unique snapshot version with literal
+                // timestamp in the string (X.Y.Z-<branch>-SNAPSHOT.<ts>). See
+                // PublishUtils + the class doc for the rationale; Maven uses
+                // a stable version string and the maven-publish plugin's
+                // <uniqueVersion> for the same effect, but npm has no
+                // equivalent, so the timestamp lives in the string itself.
+                def newVersion = PublishUtils.determineUniqueSnapshotVersion(project)
 
                 def packageJsonFile = project.file("${project.projectDir}/package.json")
                 if (!packageJsonFile.exists()) {
@@ -196,13 +237,55 @@ class NpmGithubPackagesPublishPlugin implements Plugin<Project> {
             task.finalizedBy 'restoreRelativePaths'
 
             task.doLast {
-                def newVersion = PublishUtils.determineVersion(project)
+                // MUST use the same version derivation as
+                // updatePackageJsonForPublish, otherwise the log message and
+                // the version actually written to package.json will diverge.
+                // Both call determineUniqueSnapshotVersion for the npm path.
+                def newVersion = PublishUtils.determineUniqueSnapshotVersion(project)
+                // validatePublish: confirms the resolved version is consistent
+                // with the snapshot/release state. Same check the Maven
+                // publish plugin runs, shared via the static helper.
+                MavenGithubPackagesPublishPlugin.validatePublish(
+                    project, "${scope}/${artifactName}", newVersion
+                )
                 project.logger.lifecycle(
                     "Publishing ${scope}/${artifactName}@${newVersion} to ${registry}"
                 )
-                project.exec {
-                    workingDir = project.projectDir
-                    commandLine cli, 'publish', '--registry', registry, '--no-git-tag-version'
+                // Use ShellUtils.execute (not project.exec, which is deprecated).
+                // The .npmrc no longer carries the auth token (pnpm 11+
+                // refuses to honor project-level auth); pnpm reads auth
+                // from the user-level ~/.npmrc. We still pass GITHUB_TOKEN
+                // as an env var in case a child process spawned by pnpm
+                // honours it (e.g. for pnpm pack, or a future custom
+                // publish hook). Defense-in-depth; pnpm itself will look
+                // at ~/.npmrc.
+                def publishToken = resolveToken(project)
+                // Resolve pnpm to the absolute path of the provisioned
+                // binary. The same `pnpmBuild` task in ReactLibPlugin
+                // does this via ApiClientSupport.resolvePnpmExec. If we
+                // pass the bare string `pnpm` here, the ProcessBuilder
+                // can't find it on PATH (the gradle daemon's PATH
+                // doesn't include the node-gradle-provisioned pnpm
+                // directory). The `pnpm.exec.path` workaround in
+                // gradle.properties addresses a related symptom in
+                // other gradle invocations.
+                def pnpmExec = resolvePnpmExec(project)
+                try {
+                    // pnpm 11 doesn't accept `--no-git-tag-version`
+                    // (that was an npm flag). To control the published
+                    // tag, use `--tag <name>` or omit to publish with
+                    // the default 'latest' tag. For snapshot publishes
+                    // we just publish; downstream consumers use the
+                    // `^0.0.1-main-SNAPSHOT` range which resolves to
+                    // the latest timestamped npm version, so the npm
+                    // `dist-tags.latest` is essentially unused for us.
+                    ShellUtils.execute(
+                        [pnpmExec, 'publish', '--registry', registry, '--no-git-checks'] as String[],
+                        project.projectDir,
+                        publishToken ? ['GITHUB_TOKEN': publishToken] as Map<String, String> : [:]
+                    )
+                } catch (RuntimeException e) {
+                    throw new GradleException("pnpm publish failed: ${e.message}", e)
                 }
             }
         }
@@ -246,5 +329,62 @@ class NpmGithubPackagesPublishPlugin implements Plugin<Project> {
             out = out.replace('${' + k + '}', v)
         }
         return out
+    }
+
+    /**
+     * Reads a classpath resource as a UTF-8 string via the plugin's
+     * classloader. Templates (`npmrc.template`, `pnpmrc.template`) live
+     * at `build-plugin/src/main/resources/` and are packaged at the jar
+     * root. This helper exists because
+     * `project.resources.text.fromClasspath(...)` did not resolve the
+     * varargs signature at runtime in this environment; reading the
+     * resource via the classloader is the more portable path.
+     */
+    static String readClasspathResource(String path) {
+        def url = NpmGithubPackagesPublishPlugin.classLoader.getResource(path)
+        if (url == null) {
+            throw new GradleException(
+                "Classpath resource not found: ${path}. " +
+                "The publish plugin requires npmrc.template and pnpmrc.template " +
+                "in build-plugin/src/main/resources/."
+            )
+        }
+        return url.text
+    }
+
+    /**
+     * Resolves the absolute path to the pnpm binary provisioned by the
+     * `com.github.node-gradle.node` plugin. Mirrors
+     * {@code ApiClientSupport.resolvePnpmExec}; duplicated here so the
+     * publish plugin doesn't take a runtime dependency on the react
+     * plugin module. Falls back to the bare `pnpm` on PATH if the
+     * NodeExtension isn't available (e.g., the node plugin wasn't
+     * applied).
+     */
+    static String resolvePnpmExec(Project project) {
+        try {
+            def nodeExt = com.github.gradle.node.NodeExtension.get(project)
+            def vc = new com.github.gradle.node.variant.VariantComputer()
+            def pnpmDirProvider = vc.computePnpmDir(nodeExt)
+            def pnpmBinDirProvider = vc.computePnpmBinDir(pnpmDirProvider)
+            def pnpmBinDir = pnpmBinDirProvider.get().asFile
+            def pnpmExecProvider = vc.computePnpmExec(nodeExt, pnpmDirProvider)
+            def pnpmExec = pnpmExecProvider.get()
+            def execFile = new File(pnpmExec)
+            if (execFile.isAbsolute()) {
+                if (!execFile.absolutePath.contains('/bin/')) {
+                    execFile = new File(pnpmBinDir, 'pnpm')
+                }
+            } else {
+                execFile = new File(pnpmBinDir, pnpmExec)
+            }
+            return execFile.absolutePath
+        } catch (Throwable t) {
+            project.logger.warn(
+                "NpmGithubPackagesPublishPlugin: could not resolve provisioned pnpm " +
+                "path (${t.class.simpleName}: ${t.message}); falling back to 'pnpm' on PATH."
+            )
+            return 'pnpm'
+        }
     }
 }

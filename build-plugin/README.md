@@ -182,3 +182,67 @@ archipelago.publish.github-packages.npm.cli=pnpm
 The plugin source never hardcodes URLs, hostnames, or scopes — it reads
 everything from these properties. A consumer repo overrides the values in
 its own `gradle.properties`.
+
+### Snapshot vs release
+
+The version string for a publish is derived from `project.version` and the
+optional `githubref` Gradle property (set by CI to `${{ github.ref }}` on a
+push). The same algorithm drives both Java and Node plugins; the registry's
+snapshot semantics dictate whether a per-publish timestamp ends up in the
+string or not.
+
+| Mode       | `githubref`              | Maven (Java/Pulumi)         | npm (Node/React)                          |
+|------------|--------------------------|-----------------------------|-------------------------------------------|
+| Snapshot   | (unset)                  | `X.Y.Z-<branch>-SNAPSHOT`   | `X.Y.Z-<branch>-SNAPSHOT.<ts>`            |
+| Release    | `refs/tags/vX.Y.Z`       | `X.Y.Z`                     | `X.Y.Z`                                   |
+
+The asymmetry is deliberate. Maven's native `-SNAPSHOT` semantics plus the
+`maven-publish` plugin's default `<uniqueVersion>true</uniqueVersion>` for
+any version ending in `-SNAPSHOT` give per-publish uniqueness on the server
+side — each publish lands in a separate `SNAPSHOT/<ts>-<build>/` directory
+under the same coordinate. The displayed version string is stable.
+
+npm has no native snapshot. The plugin therefore bakes the timestamp into
+the version string itself, so each publish is a unique version. Downstream
+consumers that use `*` or `^` ranges in their `package.json` will resolve to
+the latest timestamp on install (this is how we simulate snapshots).
+Consumers that pin a literal snapshot version (e.g.
+`0.0.1-main-SNAPSHOT.1700000000000`) will not pick up subsequent publishes.
+
+### `validatePublish`
+
+Both publish plugins run a `validatePublish` check at the `publish` task's
+`doLast` (not on `publishToMavenLocal` or other local targets). It catches
+two foot-guns before any network call:
+
+1. **Resolved version is neither `-SNAPSHOT` nor derived from a tag ref.**
+   E.g. someone bumped `project.version=1.0.0` in `gradle.properties`,
+   ran `publish` from a local build, and forgot the githubref. The check
+   refuses: "Either bump project.version to a -SNAPSHOT, or set
+   `-Pgithubref=refs/tags/vX.Y.Z` for a release."
+2. **Resolved version is `-SNAPSHOT` but a tag ref is also set.** The ref
+   check should have flipped the version to the tag; if it didn't, something
+   is wrong upstream. The check refuses: "Inconsistent state — investigate
+   before publishing."
+
+Disable with `-Parchipelago.publish.validatePublish=false` (e.g. for an
+explicit local "I really mean to publish 1.0.0" run). The check is on by
+default and the published token is still required.
+
+### `publishVersionOverride` (version pinning)
+
+For local publishing where you want to override the version derivation
+entirely (e.g. a release rehearsal at a version that isn't tagged yet), set
+`publishVersionOverride`. System property wins, then root project property:
+
+```sh
+# Highest precedence — system property
+./gradlew :atoll:atoll-spring-lib:publish -DpublishVersionOverride=1.0.0-rc.1
+
+# Or in gradle.properties for a team-shared rehearsal value
+# publishVersionOverride=1.0.0-rc.1
+```
+
+`publishVersionOverride` bypasses the snapshot/release branching entirely:
+the publication uses the literal override value. The check still runs
+`validatePublish` against the override.

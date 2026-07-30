@@ -306,3 +306,27 @@ The current `build-plugin/build.gradle` could be the model (it already publishes
 
 **Owner:** TBD. Per-consumer.
 
+---
+
+## 14. Q3 follow-up: cross-island React consumption is now registry-driven — **CLOSED 2026-07-30**
+
+The BFF→UI wiring in Q3 is fully end-to-end. The pnpm-workspace
+issue (the downstream blocker of Q3) was resolved in
+`dev-log/2026-07-30-pnpm-workspace-resolution.md`.
+
+**What was decided for the cross-island dep:** `atoll-react-ui`
+now consumes `@archipelago/core-react-lib` as
+`^0.0.1-main-SNAPSHOT` from GitHub Packages' npm registry, not as
+a `workspace:*` reference. `core-react-lib` is a real published
+library (its `package.json` and `tsconfig.json` were added in
+this session). The consumer-side `.npmrc` in `atoll/atoll-react-ui/`
+configures the `@archipelago` scope to point at GitHub Packages.
+
+**Why this matters for Q2 (Nx workspace location):** if the team
+later decides to relocate the frontend to a top-level `nx/`
+directory, the pnpm-workspace question is moot — the dependency
+is registry-resolved, not workspace-resolved. Q2's workspace
+relocation work is unaffected by this resolution.
+
+**Status:** closed.
+

@@ -25,7 +25,9 @@ class ShellUtils {
 
 
     static void execute(String[] command, File directory, Map<String, String> extraEnv = [:]) {
-        println("Executing command: ${command.join(' ')} in ${directory}")
+        // Note: no println here. Gradle's task execution output already shows the command.
+        // ShellUtils.execute is the replacement for `project.exec`; the latter didn't
+        // print the command line, so we don't either.
 
         def pb = new ProcessBuilder(command)
         pb.directory(directory)
@@ -70,7 +72,7 @@ class ShellUtils {
                 combinedEnv.putAll(env);
             def process = new ProcessBuilder(command)
                     .directory(directory)
-//                    .environment(combinedEnv)
+                    .environment(combinedEnv)
                     .redirectErrorStream(true)
                     .start()
             if (stdIn != null) {

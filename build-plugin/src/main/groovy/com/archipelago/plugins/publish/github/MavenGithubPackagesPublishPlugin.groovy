@@ -34,6 +34,29 @@ import com.archipelago.plugins.publish.PublishUtils
  * task's `doLast` (not to apply time) so `./gradlew publishToMavenLocal` works
  * for developers without a token configured.
  *
+ * Snapshot vs release:
+ *  - The publication's `version` is derived by
+ *    {@link PublishUtils#determineVersion} (Maven path). The resulting
+ *    string is the stable snapshot version (e.g. `0.0.1-main-SNAPSHOT`) for
+ *    non-tagged commits, or the clean tag version (e.g. `1.2.3`) when
+ *    `githubref=refs/tags/v1.2.3` is set.
+ *  - The Maven repository is configured with
+ *    `metadataSources { mavenPom() }` and Gradle's default
+ *    `<uniqueVersion>true</uniqueVersion>` behaviour for any version ending
+ *    in `-SNAPSHOT`. Each publish of the same snapshot version lands in a
+ *    per-timestamp `SNAPSHOT/<ts>-<build>/` directory, so re-publishing the
+ *    same branch (the common case) does not collide with the previous
+ *    publish on GitHub Packages.
+ *  - See {@link PublishUtils} for the full snapshot-vs-release algorithm
+ *    and the deliberate Maven/npm asymmetry.
+ *
+ * `validatePublish` (on by default) — the `publish` task's `doLast` runs
+ * {@link PublishUtils#determineReleaseVersion} and throws if the resolved
+ * version is inconsistent with the snapshot/release state. Catches the
+ * "I bumped project.version to 1.0.0 locally and ran publish" foot-gun
+ * before any network call. Set `-Parchipelago.publish.validatePublish=false`
+ * to skip.
+ *
  * Container modules (`archipelago.spring-service`, `archipelago.react-container`)
  * do NOT apply this plugin — they have no library artifact to publish.
  * Container image publishing is a separate, later task.
@@ -58,9 +81,18 @@ class MavenGithubPackagesPublishPlugin implements Plugin<Project> {
         project.pluginManager.apply(MavenPublishPlugin.class)
 
         def artifactName = PublishUtils.determineArtifactName(project)
-        def version      = project.version
         def repoUrl      = resolveUrl(project)
         def repoName     = project.findProperty(PROP_REPO)?.toString() ?: DEFAULT_REPO
+
+        // Derive the version via the Maven path of PublishUtils. This reads
+        // the same overrides + branches the rest of the framework uses, so
+        // a tag-based release (githubref=refs/tags/vX.Y.Z) yields X.Y.Z
+        // directly, and a snapshot (no githubref) yields
+        // X.Y.Z-<branch>-SNAPSHOT. The maven-publish plugin's default
+        // <uniqueVersion>true</uniqueVersion> for any -SNAPSHOT version
+        // gives us per-publish directory uniqueness on the server side.
+        def version = PublishUtils.determineVersion(project)
+        project.version = version
 
         project.extensions.configure(PublishingExtension.class) { PublishingExtension publishing ->
             publishing.repositories { repos ->
@@ -90,8 +122,10 @@ class MavenGithubPackagesPublishPlugin implements Plugin<Project> {
             }
         }
 
-        // Token check is deferred to the publish task's doLast so
-        // publishToMavenLocal works without a token.
+        // Token check + validatePublish are deferred to the publish task's
+        // doLast so publishToMavenLocal works without a token, and so the
+        // version-validity check runs at task invocation (after all
+        // configuration is settled) rather than at apply time.
         project.afterEvaluate {
             def publishTask = project.tasks.findByName('publish')
             if (publishTask != null) {
@@ -105,11 +139,62 @@ class MavenGithubPackagesPublishPlugin implements Plugin<Project> {
                             "If you only want to publish locally, run `./gradlew publishToMavenLocal`."
                         )
                     }
+                    validatePublish(project, artifactName, version)
                     project.logger.lifecycle(
                         "Publishing ${project.group}:${artifactName}:${version} to ${repoName} (${repoUrl})"
                     )
                 }
             }
+        }
+    }
+
+    /**
+     * Confirms the resolved version is consistent with the snapshot/release
+     * state. Two failure modes are checked:
+     *   1. Resolved version does not end in `-SNAPSHOT` and there is no
+     *      `githubref=refs/tags/v*` ref → refusing to publish a non-snapshot,
+     *      non-release version from a local build. Either bump to a
+     *      `-SNAPSHOT` version or set `-Pgithubref=refs/tags/vX.Y.Z`.
+     *   2. Resolved version ends in `-SNAPSHOT` but
+     *      `determineReleaseVersion` is non-null → inconsistent state, the
+     *      ref check should have flipped the version to the tag.
+     *
+     * The check can be disabled with
+     * `-Parchipelago.publish.validatePublish=false`.
+     */
+    static void validatePublish(Project project, String artifactName, String resolvedVersion) {
+        def validate = project.findProperty('archipelago.publish.validatePublish')
+        if (validate != null && validate.toString().equalsIgnoreCase('false')) {
+            return
+        }
+        def releaseVersion = PublishUtils.determineReleaseVersion(project)
+
+        // A version is a snapshot if it ends in `-SNAPSHOT` (Maven path)
+        // or matches `-SNAPSHOT.<digits>` (npm path: the timestamp is
+        // baked into the version string because npm has no native
+        // snapshot semantics). The regex covers both shapes.
+        def v = resolvedVersion?.toString() ?: ''
+        def isSnapshot = v.endsWith('-SNAPSHOT') ||
+            (v ==~ /.*-SNAPSHOT\.\d+/)
+        def hasReleaseTrigger = releaseVersion != null
+
+        if (!isSnapshot && !hasReleaseTrigger) {
+            throw new GradleException(
+                "Refusing to publish ${project.group}:${artifactName}:${resolvedVersion}: " +
+                "not a -SNAPSHOT version and no githubref=refs/tags/v* is set. " +
+                "Either bump project.version to a -SNAPSHOT, or set " +
+                "-Pgithubref=refs/tags/vX.Y.Z for a release. " +
+                "Set -Parchipelago.publish.validatePublish=false to skip this check."
+            )
+        }
+        if (isSnapshot && hasReleaseTrigger) {
+            throw new GradleException(
+                "Refusing to publish ${project.group}:${artifactName}:${resolvedVersion}: " +
+                "inconsistent state — project.version ends in -SNAPSHOT but a " +
+                "githubref=refs/tags/v* ref is also set. The ref check should " +
+                "have flipped the version to the tag. Investigate before " +
+                "publishing. Set -Parchipelago.publish.validatePublish=false to skip."
+            )
         }
     }
 

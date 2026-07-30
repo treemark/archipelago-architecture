@@ -226,8 +226,29 @@ BFF's `build/openapi/openapi.json`.
   decides to relocate the frontend to a top-level `nx/` directory,
   the workspace structure should be re-thought at that time.
 
+## Resolution
+
+Closed 2026-07-30 16:20 in the session recorded at
+`dev-log/2026-07-30-pnpm-workspace-resolution.md`.
+
+**What was done:** the original recommendation (Option B: pin
+`react` / `react-dom` to versions) was applied, plus Option 1 from
+that session's discussion for the `@archipelago/core-react-lib` cross-island
+dep (registry-driven consumption, not workspace).
+
+**Why both:** React/React-DOM are third-party; pinning to versions is
+the only correct answer for them. Cross-island consumption of our own
+libraries is registry-driven because `archipelago.publish-github-packages-npm`
+exists and makes the in-monorepo and out-of-monorepo flows identical.
+
+**Outcome:** `./gradlew assemble` from the repo root should now build
+`core-react-lib`, `atoll-react-lib`, and `atoll-react-ui` end-to-end.
+The pnpm-workspace reference in the consumer `package.json` files is
+gone.
+
 ## Change log
 
 | File | Date/Time (EDT) | Description |
 |------|-----------------|-------------|
 | `dev-log/pnpm-workspace-react-package-issue.md` | 2026-07-30 14:15 | New: documents the pre-existing pnpm-workspace issue surfaced by the BFF→UI wiring work. Provides symptoms, root cause, three fix options, and a recommendation (Option B: pin `react`/`react-dom` to versions in the consumer `package.json` files). Flagged for the next session. |
+| `dev-log/pnpm-workspace-react-package-issue.md` | 2026-07-30 16:20 | Appended "Resolution" section. Issue closed. |

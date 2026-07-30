@@ -1,3 +1,6 @@
+node_modules/
+dist/
+
 # Generated OpenAPI client
 generated/*.ts
 !generated/.gitkeep

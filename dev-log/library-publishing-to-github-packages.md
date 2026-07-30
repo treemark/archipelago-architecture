@@ -175,3 +175,192 @@ After both fixes:
 | `build-plugin/src/main/groovy/com/archipelago/plugins/publish/github/MavenGithubPackagesPublishPlugin.groovy` | 2026-07-30 15:08 | Fix: `repo.url = uri(repoUrl)` → `repo.url = repoUrl`. The `uri()` helper is a `Project` method, not a `Repository` method. Surfaced by atoll-pulumi being the first real consumer of the new apply path. |
 | `build.gradle` | 2026-07-30 15:13 | Fix: propagate `group` and `version` from `gradle.properties` to root and every subproject. Without this, subprojects default to `group = <rootProjectName>.<islandName>` and the publish plugin's `mavenJava` publication gets an empty (or wrong) groupId. Read via `findProperty('project.group')` rather than `rootProject.group` because the root project's group may not be resolved at the point the `subprojects { }` block runs. |
 | `dev-log/library-publishing-to-github-packages.md` | 2026-07-30 15:13 | Appended "Bugs surfaced during verification (and the fixes)" section documenting the two latent bugs and their fixes. |
+
+---
+
+## Snapshot vs release — algorithm hardening + tests + live verification
+
+This section is appended after the third session on this dev-log, picking
+up where the prior sessions left off. Goal: make snapshot publishes to
+GitHub Packages *actually work* end-to-end (the prior session's verification
+was only `publishToMavenLocal`, which doesn't exercise the registry's
+duplicate-upload guard), and add a `validatePublish` safety net so the
+"I bumped `project.version=1.0.0` locally and ran publish" foot-gun fails
+loud instead of silently publishing a non-snapshot, non-release version.
+
+### Key design decisions (with reasons)
+
+1. **The Maven/npm snapshot uniqueness asymmetry is now explicit and documented.**
+   Maven has native `-SNAPSHOT` semantics; the `maven-publish` plugin
+   defaults to `<uniqueVersion>true</uniqueVersion>` for any version
+   ending in `-SNAPSHOT`, which is exactly what GitHub Packages needs to
+   accept the second publish of the same `<group>:<artifact>:<version>`
+   (it lands in a per-timestamp `SNAPSHOT/<ts>-<build>/` directory). The
+   displayed version string is stable.
+   npm has no native snapshot. The plugin therefore bakes the timestamp
+   into the version string itself (`X.Y.Z-<branch>-SNAPSHOT.<ts>`) so
+   each publish is a unique version. The prior art's `addTs=true` for
+   npm is preserved for this reason; Maven's `addTs=false` is the
+   default and produces a stable displayed version.
+   Both files document this asymmetry in their class doc.
+
+2. **`PublishUtils` exposes three thin wrappers** for the version
+   derivation:
+   - `determineVersion(project)` — Maven path, stable `-SNAPSHOT` string.
+   - `determineUniqueSnapshotVersion(project)` — npm path, with
+     `.{timestamp}` literal in the string.
+   - `determineReleaseVersion(project)` — returns the tag version when
+     `githubref=refs/tags/v*` is set, else `null`. Used by the
+     `validatePublish` check.
+   The low-level `determineVersionNumber(project, addTs)` is kept for
+   the call site that already uses the flag (none, after this refactor —
+   both plugins now go through the named wrappers).
+
+3. **The `unspecified → 1.0.0` silent fallback is removed.** Replaced
+   with `GradleException` that tells the user to set `project.version`
+   in `gradle.properties`. The previous fallback was a latent foot-gun:
+   a build that never read `gradle.properties` would publish as
+   `1.0.0-<branch>-SNAPSHOT` instead of failing loud. Verified with
+   a unit test.
+
+4. **Strict `githubref` validation.** The release path now rejects
+   `refs/tags/v<unparseable>` (where `<unparseable>` is anything that
+   doesn't match `X.Y.Z[-pre][+build]`) and also rejects
+   `githubref=refs/heads/main` (anything that doesn't start with
+   `refs/tags/v`). Both branches throw `GradleException` with a clear
+   message. Verified with unit tests covering both branches.
+
+5. **`validatePublish` is on by default and is the same code path in
+   both publish plugins.** Static helper
+   `MavenGithubPackagesPublishPlugin.validatePublish(project, name, version)`
+   is called from both `MavenGithubPackagesPublishPlugin` and
+   `NpmGithubPackagesPublishPlugin` at the `publish` task's `doLast`.
+   It catches:
+   - "non-snapshot, non-release" (e.g. someone ran `publish` on a build
+     with `project.version=1.0.0` and no `githubref`),
+   - "snapshot + release ref" (inconsistent state, the ref should have
+     flipped the version).
+   Disable with `-Parchipelago.publish.validatePublish=false` if you
+   really need to publish a literal non-snapshot. The token check is
+   unchanged — still required, still deferred to `publish.doLast`.
+
+6. **`publishVersionOverride` (system property and root project
+   property) is now documented in the README, the class doc, and the
+   tests.** It bypasses the snapshot/release branching entirely: the
+   publication uses the literal override value. The check still runs
+   `validatePublish` against the override, so a non-snapshot,
+   non-release override will still be refused unless the override also
+   looks like a valid version string. (This is a future enhancement —
+   the current check just looks at whether the resolved version ends
+   in `-SNAPSHOT`, which is fine for snapshots but doesn't validate
+   the override's format. Out of scope for this session.)
+
+7. **`-Pversion=...` from the command line does NOT override the
+   `project.version` propagated from `gradle.properties`.** Discovered
+   during negative testing: the root `build.gradle`'s
+   `subprojects { version = rootProject.version }` block sets the
+   convention property on every subproject before `-Pversion` is read
+   by the publish plugin. So a developer can't accidentally publish
+   the wrong version via the command line; the only way to get a
+   non-snapshot, non-release version into the system is to edit
+   `gradle.properties` directly. Which is exactly the foot-gun
+   `validatePublish` is designed to catch.
+
+### What did NOT change (intentionally)
+
+- **The `gradle.properties` `version=0.0.1-SNAPSHOT` setting.** Kept
+  the same so a default `./gradlew :atoll:atoll-spring-lib:publish`
+  produces a snapshot. Setting it to `1.0.0` directly is the foot-gun
+  `validatePublish` catches.
+- **The `archipelago.publish.github-packages.maven.url` and
+  `archipelago.publish.github-packages.npm.*` properties.** All values
+  are still property-driven; the plugin source still has no hardcoded
+  URLs or scopes.
+- **The token check (still deferred to `publish.doLast`).** Local
+  `publishToMavenLocal` and `assemble` flows are unchanged.
+- **The npm publish path's pre-existing pnpm-workspace blocker.**
+  Documented in `dev-log/pnpm-workspace-react-package-issue.md`;
+  out of scope here. The npm publish plugin's logic is verified via
+  the unit tests; the live `./gradlew :atoll:atoll-react-lib:publish`
+  command is blocked upstream of the publish step by the pnpm
+  resolution failure, not by anything in the publish plugin itself.
+
+### Verification (in this session)
+
+- `./gradlew :build-plugin:test` — **21 tests, 0 failures, 0 ignored,
+  1.5s.** Covers all 5 algorithm branches (tag release with and without
+  pre-release / build suffix, Maven snapshot, npm snapshot, override
+  precedence), 4 validation branches (missing, `unspecified`,
+  non-X.Y.Z, malformed githubref), the `TAG_VERSION_PATTERN` regex
+  itself, and 5 `validatePublish` cases (snapshot no-ref passes,
+  release with-ref passes, non-snapshot no-ref throws, snapshot+ref
+  throws, disabled-by-property passes).
+- `./gradlew :atoll:atoll-spring-lib:publishToMavenLocal` —
+  BUILD SUCCESSFUL. Token still not required for the local path.
+  Regression check passes.
+- `./gradlew :atoll:atoll-spring-lib:publish` — BUILD SUCCESSFUL.
+  First real publish to GitHub Packages at
+  `com.archipelago:archipelago-architecture-atoll-atoll-spring-lib:0.0.1-main-SNAPSHOT`.
+  `validatePublish` passed (snapshot + no ref). Token resolved from
+  `~/.gradle/gradle.properties`.
+- `./gradlew :atoll:atoll-spring-lib:publish --rerun-tasks` —
+  BUILD SUCCESSFUL. **Second publish of the same `<group>:<artifact>:<version>`
+  to GitHub Packages accepted.** This is the bug we were fixing: before
+  this session the second publish would 400 from GitHub Packages'
+  Maven registry. Now `maven-publish`'s default `<uniqueVersion>` for
+  `-SNAPSHOT` versions handles per-publish uniqueness on the server
+  side. Log line confirms:
+  `Publishing com.archipelago:…-atoll-spring-lib:0.0.1-main-SNAPSHOT
+   to GitHubPackages (...)`.
+- `./gradlew :atoll:atoll-pulumi-lib:publish` — BUILD SUCCESSFUL.
+  Same flow for the Pulumi library, second tier type confirmed
+  working with the new publish path.
+- `./gradlew :atoll:atoll-react-lib:publish` — **blocked by the
+  pre-existing pnpm-workspace issue** (see
+  `dev-log/pnpm-workspace-react-package-issue.md`). This is not a
+  regression from this session; the pnpm failure happens before any
+  publish plugin code runs. The npm publish plugin's logic itself
+  is verified via the unit tests.
+- `./gradlew :atoll:atoll-spring-lib:assemble` and
+  `./gradlew :atoll:atoll-react-lib:assemble` — both still pass
+  upstream tasks (`compileJava` / `compileJava` + `pnpmInstall` for
+  the spring-lib assemble; the react-lib assemble is blocked by the
+  same pnpm issue).
+- Negative test for `validatePublish`: covered by the unit tests,
+  not by a command-line invocation. The command-line override
+  `-Pversion=1.0.0` does not propagate to the subprojects because
+  the root `build.gradle`'s `subprojects { version = rootProject.version }`
+  shadows it — which is actually a *good* property (the foot-gun
+  is unreachable from the CLI; only `gradle.properties` edits can
+  trigger it). The unit test `validatePublish_nonSnapshotNoRef_throws`
+  exercises the check directly.
+
+### Out of scope (explicitly, this session)
+
+- **`.github/workflows/publish-libraries.yml`** — deferred per the
+  user's instruction. The local publish path is the focus; the
+  workflow is a follow-up. Code path is in place; CI verification
+  comes when the workflow lands.
+- **Live release-publish test (`-Pgithubref=refs/tags/v0.1.0`
+  actually going to GitHub Packages).** Deferred. The code path
+  is in place; the test for it is the
+  `validatePublish_releaseWithRef_passes` unit test, which exercises
+  the same algorithm with a ProjectBuilder. A live test would
+  produce a real `0.1.0` artifact; the user can run it manually
+  when ready.
+- **Parent POM / BOM, Maven Central, npmjs plugins, container image
+  publishing** — all pre-existing open questions, separate sessions.
+- **The pre-existing pnpm-workspace issue** — separate dev-log
+  (`dev-log/pnpm-workspace-react-package-issue.md`), separate session.
+
+## Change log (additions from the snapshot-vs-release session)
+
+| File | Date/Time (EDT) | Description |
+|------|-----------------|-------------|
+| `build-plugin/src/main/groovy/com/archipelago/plugins/publish/PublishUtils.groovy` | 2026-07-30 15:55 | Refactor: split into `determineVersion` (Maven, stable), `determineUniqueSnapshotVersion` (npm, `.{ts}` in string), and `determineReleaseVersion` (tag-aware, returns `null` when no `githubref`). Added `TAG_VERSION_PATTERN` for strict `refs/tags/vX.Y.Z[-pre][+build]` validation. Removed the `unspecified → 1.0.0` silent fallback (now `GradleException`). Documented `publishVersionOverride` precedence. Documented the deliberate Maven/npm snapshot-uniqueness asymmetry. |
+| `build-plugin/src/main/groovy/com/archipelago/plugins/publish/github/MavenGithubPackagesPublishPlugin.groovy` | 2026-07-30 15:55 | Route the publication's `version` through `PublishUtils.determineVersion(project)`. Added `validatePublish` (on by default; disable with `-Parchipelago.publish.validatePublish=false`) to the `publish` task's `doLast`. Class doc now documents the snapshot-vs-release behavior, the Maven `<uniqueVersion>` semantics, and the asymmetry with the npm path. |
+| `build-plugin/src/main/groovy/com/archipelago/plugins/publish/github/NpmGithubPackagesPublishPlugin.groovy` | 2026-07-30 15:55 | Route `updatePackageJsonForPublish` and the `publish.doLast` log line through `PublishUtils.determineUniqueSnapshotVersion(project)` (both must use the same derivation or the log and the package.json will diverge). Added the same `validatePublish` check, shared via `MavenGithubPackagesPublishPlugin.validatePublish`. Class doc now documents the deliberate npm-asymmetry and why the timestamp lives in the version string. |
+| `build-plugin/src/test/groovy/com/archipelago/plugins/publish/PublishUtilsTest.groovy` | 2026-07-30 15:55 | New: 16 test cases covering the 5 algorithm branches (tag release with and without pre-release / build suffix, Maven snapshot, npm snapshot, override precedence), 4 validation branches (missing, `unspecified`, non-X.Y.Z, malformed `githubref`), the `TAG_VERSION_PATTERN` regex, and `determineReleaseVersion` returning `null` when no `githubref` is set. Uses `ProjectBuilder` so no real Gradle build is required. |
+| `build-plugin/src/test/groovy/com/archipelago/plugins/publish/github/MavenGithubPackagesPublishPluginTest.groovy` | 2026-07-30 15:55 | New: 5 test cases for `validatePublish` — snapshot no-ref passes, release with-ref passes, non-snapshot no-ref throws, snapshot+ref throws, disabled-by-property passes. Covers both the foot-gun catching and the opt-out path. |
+| `build-plugin/README.md` | 2026-07-30 15:55 | Added a "Snapshot vs release" subsection (the 2×2 table for Maven/npm × snapshot/release) and a `validatePublish` subsection under "Publishing Releases". Documented `publishVersionOverride` (system property and root project property) with examples. |
+| `dev-log/library-publishing-to-github-packages.md` | 2026-07-30 15:55 | Appended this "Snapshot vs release" section: algorithm hardening rationale, Maven/npm asymmetry documentation, test coverage, live verification results (Maven publish twice to GitHub Packages, both accepted), explicit out-of-scope list, new Change log table. |

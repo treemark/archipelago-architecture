@@ -1,27 +1,27 @@
 {
   "name": "@archipelago/atoll-react-ui",
   "version": "0.1.0",
-  "private": true,
+  "private": false,
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "prebuild": "pnpm run generate:api",
+    "prebuild": "npm run generate:api",
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
     "generate:api": "openapi-typescript ../atoll-spring-service/build/openapi/openapi.json -o src/api/generated/index.ts"
   },
   "dependencies": {
-    "react": "workspace:*",
-    "react-dom": "workspace:*",
-    "@archipelago/core-react-lib": "workspace:*"
+    "react": "^18.2.0",
+    "react-dom": "^18.2.0",
+    "@treemark/core-react-lib": "^0.0.1-main-SNAPSHOT"
   },
   "devDependencies": {
-    "typescript": "workspace:*",
-    "vite": "workspace:*",
-    "@vitejs/plugin-react": "workspace:*",
-    "@module-federation/vite": "workspace:*",
-    "@module-federation/enhanced": "workspace:*",
-    "openapi-typescript": "workspace:*"
+    "typescript": "^5.4.0",
+    "vite": "^5.0.0",
+    "@vitejs/plugin-react": "^4.2.0",
+    "@module-federation/vite": "^1.0.0",
+    "@module-federation/enhanced": "^0.6.0",
+    "openapi-typescript": "^7.0.0"
   },
   "peerDependencies": {
     "react": "*",

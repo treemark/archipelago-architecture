@@ -28,7 +28,16 @@ import org.gradle.api.tasks.PathSensitivity
 class ApiClientSupport {
 
     private static final String GITIGNORE_MARKER = '# Generated OpenAPI client'
-    private static final String DEFAULT_SPEC_REL_PATH = 'build/openapi/openapi.json'
+    // Note: 'openapi/openapi.json' is RELATIVE to the BFF's buildDir. Gradle's
+    // project.buildDir is already the build/ dir (e.g. atoll-spring-service/build/),
+    // so the rel path must NOT start with 'build/'. A previous version used
+    // 'build/openapi/openapi.json' which produced the doubled
+    // 'atoll-spring-service/build/build/openapi/openapi.json' and broke the
+    // `generateApiClient` task's input-file check. The bug was latent
+    // because the pnpm-workspace issue (dev-log/pnpm-workspace-react-package-issue.md)
+    // always blocked execution upstream of `generateApiClient`. Fixed in the
+    // 2026-07-30 session that resolved the pnpm-workspace issue.
+    private static final String DEFAULT_SPEC_REL_PATH = 'openapi/openapi.json'
 
     /**
      * Returns the convention-derived BFF project name for a given react

@@ -2,6 +2,8 @@ package com.archipelago.plugins.react
 
 import com.archipelago.plugins.publish.PublishUtils
 import com.archipelago.plugins.publish.github.NpmGithubPackagesPublishPlugin
+import com.archipelago.plugins.shell.ShellUtils
+import org.gradle.api.GradleException
 import org.gradle.api.Plugin
 import org.gradle.api.Project
 
@@ -75,9 +77,21 @@ class ReactContainerPlugin implements Plugin<Project> {
             dependsOn 'pnpmInstall', 'generateApiClient'
             doLast {
                 def pnpmExec = ApiClientSupport.resolvePnpmExec(project)
-                project.exec {
-                    workingDir = project.projectDir
-                    commandLine pnpmExec, 'run', 'build'
+                // Pass GITHUB_TOKEN as an env var so pnpm install (run as a
+                // child of pnpm run build) can authenticate to GitHub
+                // Packages for the cross-island @archipelago/* deps. See
+                // the matching comment in ReactLibPlugin for the full
+                // rationale. Token is optional; local in-monorepo builds
+                // work without it.
+                def buildToken = NpmGithubPackagesPublishPlugin.resolveToken(project)
+                try {
+                    ShellUtils.execute(
+                        [pnpmExec, 'run', 'build'] as String[],
+                        project.projectDir,
+                        buildToken ? ['GITHUB_TOKEN': buildToken] : [:]
+                    )
+                } catch (RuntimeException e) {
+                    throw new GradleException("pnpm run build failed: ${e.message}", e)
                 }
             }
         }

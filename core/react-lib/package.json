@@ -1,0 +1,15 @@
+{
+    "name": "@treemark/archipelago-architecture-core-react-lib",
+    "version": "0.0.1-default-SNAPSHOT.1785445359578",
+    "private": false,
+    "type": "module",
+    "main": "./src/index.ts",
+    "types": "./src/index.ts",
+    "scripts": {
+        "build": "tsc --noEmit"
+    },
+    "peerDependencies": {
+        "react": "^18.0.0",
+        "react-dom": "^18.0.0"
+    }
+}
