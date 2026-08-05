@@ -7,5 +7,6 @@ import java.util.List;
 @Data
 public class PaginationRequest {
     List<SortBy> sortBy;
-
+    long start;
+    int pageSize;
 }

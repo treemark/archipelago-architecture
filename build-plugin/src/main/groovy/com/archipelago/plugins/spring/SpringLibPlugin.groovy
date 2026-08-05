@@ -60,6 +60,7 @@ class SpringLibPlugin implements Plugin<Project> {
      */
     private void configureDependencies(Project project) {
         def lombokVersion = project.findProperty('lombok.version') ?: '1.18.34'
+        def springBootVersion = project.findProperty('spring.boot.version') ?: '3.4.6'
 
         project.dependencies {
             // Lombok — annotation processor + compileOnly for main and test
@@ -74,6 +75,10 @@ class SpringLibPlugin implements Plugin<Project> {
             api 'org.yaml:snakeyaml:1.33'
             api 'com.fasterxml.jackson.dataformat:jackson-dataformat-xml:2.11.1'
             api 'com.symplegit:symplegit:1.0'
+            api "org.springframework.boot:spring-boot-starter:${springBootVersion}"
+            api "org.springframework.boot:spring-boot-autoconfigure:${springBootVersion}"
+            api "org.springframework.boot:spring-boot:${springBootVersion}"
+
 
             testImplementation group: 'junit', name: 'junit', version: '4.12'
         }
