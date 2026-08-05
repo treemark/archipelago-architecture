@@ -1,0 +1,19 @@
+// Spring library island aggregator for the `core` island.
+//
+// Lombok + the shared api-scope dependencies (commons-lang3, snakeyaml,
+// jackson-dataformat-xml, symplegit, junit) are wired by the
+// archipelago.spring-lib plugin itself — applied by each tier submodule's
+// own `id 'archipelago.spring-lib'` line. No configuration needed at the
+// aggregator level; this file exists only so Gradle's multi-module graph
+// has a node to attach the spring/ subprojects to.
+plugins {
+    id 'archipelago.spring-lib'
+}
+subprojects {
+    ext {
+        springBootVersion="3.4.6"
+    }
+    dependencies {
+        api "org.springframework.boot:spring-boot-starter:$springBootVersion"
+    }
+}

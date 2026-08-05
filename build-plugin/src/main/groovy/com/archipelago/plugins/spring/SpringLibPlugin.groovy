@@ -37,10 +37,45 @@ class SpringLibPlugin implements Plugin<Project> {
             }
         }
 
-        // Spring library dependencies
+        configureDependencies(project)
+    }
+
+    // -------------------------------------------------------------------------
+    // Dependencies
+    // -------------------------------------------------------------------------
+
+    /**
+     * Standard Spring library dependencies, applied to every archipelago.spring-lib
+     * consumer. Mirrors {@link SpringServicePlugin#configureDependencies}: Lombok
+     * version is read from the {@code lombok.version} Gradle property (with a
+     * sensible default) and wired into all four configurations so it works for
+     * both production and test code.
+     *
+     * Also adds the shared `api`-scope dependencies that the original
+     * {@code core/spring/build.gradle} tried to push down to submodules via
+     * {@code allprojects { dependencies { dependencies { ... } } } }. That
+     * wrapper targeted the root project rather than the java-library-applyed
+     * children, so the deps never landed. Putting them here ensures they apply
+     * to every consumer that opts in via {@code id 'archipelago.spring-lib'}.
+     */
+    private void configureDependencies(Project project) {
+        def lombokVersion = project.findProperty('lombok.version') ?: '1.18.34'
+
         project.dependencies {
-            // Spring Framework base
-            // Common Spring utilities
+            // Lombok — annotation processor + compileOnly for main and test
+            compileOnly              "org.projectlombok:lombok:${lombokVersion}"
+            annotationProcessor      "org.projectlombok:lombok:${lombokVersion}"
+            testCompileOnly          "org.projectlombok:lombok:${lombokVersion}"
+            testAnnotationProcessor  "org.projectlombok:lombok:${lombokVersion}"
+
+            // Shared across every spring-lib consumer (was previously in
+            // core/spring/build.gradle under a broken allprojects wrapper).
+            api 'org.apache.commons:commons-lang3:3.12.0'
+            api 'org.yaml:snakeyaml:1.33'
+            api 'com.fasterxml.jackson.dataformat:jackson-dataformat-xml:2.11.1'
+            api 'com.symplegit:symplegit:1.0'
+
+            testImplementation group: 'junit', name: 'junit', version: '4.12'
         }
     }
 }

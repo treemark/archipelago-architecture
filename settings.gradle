@@ -8,15 +8,24 @@ rootProject.name = "archipelago-architecture"
 
 
 include("core")
-include("core:spring-lib")
-include("core:react-lib")
+include("core:spring")
+include("core:spring:logger")
+include("core:spring:monitor")
+include("core:spring:authentication:google")
+include("core:spring:pagination")
+include("core:spring:form")
+
+include("core:react")
+include("core:react:form")
+include("core:react:pagination")
+
 include("core:pulumi")
 
 // Island: atoll (master shell + BFF + IaC)
-include("atoll")
-include("atoll:atoll-react-ui")
-include("atoll:atoll-react-lib")
-include("atoll:atoll-spring-service")
-include("atoll:atoll-spring-lib")
-include("atoll:atoll-pulumi-lib")
-include("atoll:atoll-pulumi")
+//include("atoll")
+//include("atoll:atoll-react-ui")
+//include("atoll:atoll-react-lib")
+//include("atoll:atoll-spring-service")
+//include("atoll:atoll-spring-lib")
+//include("atoll:atoll-pulumi-lib")
+//include("atoll:atoll-pulumi")
