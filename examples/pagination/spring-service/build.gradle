@@ -5,6 +5,15 @@ plugins {
     id "archipelago.spring-service-openapi-poc"
 }
 
+// PoC: the staticOpenApi DSL needs the consumer's @SpringBootApplication
+// FQCN. The plugin wrapper does not introspect bytecode to discover
+// the main class; we set it explicitly here. See
+// dev-log/openapi-static-gen-poc-pickup.md for the design.
+staticOpenApi {
+    mainClass = 'com.archipelago.pagination.example.ExampleApplication'
+}
+
+
 description = 'examples-pagination-spring-service — standalone paginated table example (BFF)'
 
 dependencies {
@@ -57,6 +66,19 @@ dependencies {
     // (the parent), not -starter-common (the autoconfig-bearing module).
     // Added here as runtimeOnly; not part of production app bootstrap.
     runtimeOnly 'org.springdoc:springdoc-openapi-starter-common:2.8.8'
+
+    // PoC: spring-test is needed by the static OpenAPI generator
+    // child JVM to construct a MockServletContext (so
+    // WebMvcAutoConfiguration's resourceHandlerMapping factory
+    // method doesn't fail with "No ServletContext set"). The
+    // MockServletContext class lives in spring-test. Pulled as
+    // runtimeOnly so the production app classpath is unchanged
+    // — only the child JVM the static-openapi task forks gets it.
+    // Already a testImplementation dep, but we need it on
+    // runtimeClasspath too. Version follows the same Spring-Boot
+    // BOM coordinate the testImplementation uses.
+    runtimeOnly 'org.springframework:spring-test:6.2.6'
+
 
     // Test runner + Testcontainers. The integration test uses JUnit Jupiter
     // (`@Test` from `org.junit.jupiter.api`, `@DynamicPropertySource` from

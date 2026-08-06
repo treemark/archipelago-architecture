@@ -7,7 +7,8 @@ import org.gradle.api.Project
  * PoC plugin that registers a {@code generateOpenApiDocsStatic} task
  * on the consumer. The task produces the OpenAPI spec without forking
  * the Spring Boot application — no DB, no servlet container, no
- * external services.
+ * external services. See
+ * {@code dev-log/openapi-static-gen-poc-pickup.md} for the design.
  *
  * <p><b>Scope (intentional PoC boundary):</b> this plugin is
  * separate from {@code archipelago.spring-service} and from
@@ -30,12 +31,21 @@ import org.gradle.api.Project
  * }
  * }</pre>
  *
- * <p>Optional configuration (uses the example's
- * {@code com.archipelago.pagination.example} base package by default):
+ * <p>Required configuration:
  *
  * <pre>{@code
  * staticOpenApi {
- *     basePackages = ['com.archipelago.pagination.example']
+ *     mainClass = 'com.archipelago.pagination.example.ExampleApplication'
+ * }
+ * }</pre>
+ *
+ * <p>Optional configuration:
+ *
+ * <pre>{@code
+ * staticOpenApi {
+ *     mainClass         = 'com.archipelago.pagination.example.ExampleApplication'
+ *     basePackages      = ['com.archipelago.pagination.example']   // deprecated
+ *     realBeanPrefixes  = ['com.archipelago.pagination.example']   // auto-included by default for the project group
  * }
  * }</pre>
  */
@@ -43,18 +53,45 @@ class StaticOpenApiGenPlugin implements Plugin<Project> {
 
     /** DSL block for the PoC's configuration. */
     static class StaticOpenApiExtension {
-        /** Packages Springdoc should scan. Defaults applied by the plugin. */
+        /**
+         * The consumer's {@code @SpringBootApplication} FQCN. Required.
+         * The child JVM registers this class with
+         * {@code StubbingWebApplicationContext} so that the
+         * autoconfig layer (Spring MVC, Springdoc, etc.) wires
+         * itself, and the component scan picks up the
+         * consumer's {@code @RestController} / {@code @Repository}
+         * beans.
+         */
+        String mainClass = ''
+
+        /**
+         * Deprecated. Comma-separated packages for Springdoc to
+         * scan. With {@code mainClass} set, Springdoc derives the
+         * scan root from the main class's package automatically.
+         * Kept for back-compat with the previous PoC's DSL.
+         */
         List<String> basePackages = []
+
+        /**
+         * Additional package prefixes to add to the stubbing
+         * factory's real-bean whitelist. Anything on the whitelist
+         * is required to be a real bean (autoconfig-registered)
+         * and is never stubbed. Conventionally the consumer's own
+         * group is added here so the consumer's
+         * {@code @RestController} / {@code @Service} classes
+         * resolve to real beans, not stubs.
+         */
+        List<String> realBeanPrefixes = []
     }
 
     void apply(Project project) {
-        // Register the DSL extension. Consumers override `basePackages`
-        // via the `staticOpenApi { ... }` block.
+        // Register the DSL extension. Consumers override
+        // `mainClass` via the `staticOpenApi { ... }` block.
         def ext = project.extensions.create('staticOpenApi', StaticOpenApiExtension)
 
         // Register the task. The class is on the build-plugin classloader;
         // the consumer never needs to import it directly.
-        project.tasks.register('generateOpenApiDocsStatic', StaticOpenApiGenTask) {
+        def genTask = project.tasks.register('generateOpenApiDocsStatic', StaticOpenApiGenTask) {
             group       = 'documentation'
             description = 'PoC: generates OpenAPI spec without forking the Spring Boot app.'
 
@@ -63,15 +100,33 @@ class StaticOpenApiGenPlugin implements Plugin<Project> {
             // is already constructed by the task constructor).
             outputDir.set(project.layout.buildDirectory.dir('openapi'))
 
-            // Default base packages: the consumer's group + '.example' if
-            // the user doesn't set them. This matches the island layout
-            // where the @SpringBootApplication lives at <group>.example.
-            // The plugin wrapper does NOT introspect the consumer's
-            // @SpringBootApplication annotation (that would require
-            // bytecode reading); consumers can override in the
-            // `staticOpenApi { ... }` block.
-            def defaultPkg = "${project.group}.example"
-            basePackages.set(ext.basePackages ?: [defaultPkg])
+
+            // Wire the consumer's @SpringBootApplication FQCN. The
+            // plugin wrapper does NOT introspect the consumer's
+            // bytecode to discover the main class (that would
+            // require classpath scanning); consumers set it in
+            // the `staticOpenApi { mainClass = '...' }` block.
+            mainClass.set(ext.mainClass)
+
+            // Deprecated: kept for back-compat.
+            basePackages.set(ext.basePackages)
+
+            // The real-bean whitelist. The default
+            // StubbingListableBeanFactory.DEFAULT_REAL_BEAN_PREFIXES
+            // already covers Spring web / springdoc / Jackson. The
+            // consumer conventionally adds its own group here so
+            // its controllers/services are real beans, not stubs.
+            // The plugin wrapper auto-adds the consumer's group
+            // when it can derive it (i.e. when project.group is
+            // set); consumers can extend the list further via the
+            // DSL.
+            List<String> effectivePrefixes = new ArrayList<>(ext.realBeanPrefixes)
+            String projectGroup = project.group?.toString()
+            if (projectGroup != null && !projectGroup.isEmpty()
+                && !effectivePrefixes.any { it.startsWith(projectGroup) }) {
+                effectivePrefixes.add(projectGroup)
+            }
+            realBeanPrefixes.set(effectivePrefixes)
 
             // Wire the consumer's runtimeClasspath. We resolve it at task
             // execution time (lazy), so any project dependency that lands
@@ -79,6 +134,19 @@ class StaticOpenApiGenPlugin implements Plugin<Project> {
             runtimeClasspath.setFrom(
                 project.configurations.named('runtimeClasspath'))
         }
+
+        // The task Class.forName()s the consumer's
+        // @SpringBootApplication, which requires the consumer's own
+        // classes to be compiled. Add a dependsOn edge to compileJava
+        // so a fresh `gradle clean && gradle generateOpenApiDocsStatic`
+        // still works without an explicit prior `./gradlew compileJava`.
+        // processResources is also pulled in so the consumer's
+        // application.yml is on the classpath (Hibernate, JPA, and
+        // the autoconfig layer all read it during refresh).
+        genTask.configure {
+            dependsOn 'compileJava', 'processResources'
+        }
+
 
         // NOTE: We deliberately do NOT re-wire `bootJar.dependsOn`
         // here. The PoC leaves the old fork-based `generateOpenApiDocs`

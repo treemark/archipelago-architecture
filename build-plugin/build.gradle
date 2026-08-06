@@ -90,7 +90,42 @@ dependencies {
     // compileOnly dep so the build-plugin can import OpenAPIService and
     // SpringDocConfiguration classes; the consumer's runtimeClasspath
     // provides them at child-JVM fork time.
-    compileOnly 'org.springframework:spring-web:6.2.5'}
+    compileOnly 'org.springframework:spring-web:6.2.5'
+
+    // DefaultListableBeanFactory supertype for StubbingListableBeanFactory.
+    // compileOnly so the build-plugin can extend it; the consumer's
+    // runtimeClasspath provides it at child-JVM fork time. Pinned to
+    // 6.2.5 to match the spring-web version above (Spring Boot 3.4.x
+    // manages spring-framework 6.2.x via its BOM).
+    compileOnly 'org.springframework:spring-beans:6.2.5'
+
+    // AnnotationConfigWebApplicationContext supertype for
+    // StubbingWebApplicationContext. compileOnly for the same reason
+    // as spring-beans above. Spring-web pulls this transitively at
+    // runtime, but the build-plugin's compile classpath doesn't
+    // resolve transitives, so declare it explicitly.
+    compileOnly 'org.springframework:spring-context:6.2.5'
+
+    // MockServletContext — used by StaticOpenApiGenMain to bind a
+    // no-op ServletContext to the StubbingWebApplicationContext so
+    // WebMvcAutoConfiguration's resourceHandlerMapping factory
+    // method doesn't fail with "No ServletContext set". The
+    // consumer (not the build-plugin) pulls spring-test as a
+    // runtimeOnly dep on its own runtimeClasspath; the
+    // build-plugin only needs it at compile time. Pinned to
+    // 6.2.6 to match the consumer's spring-boot 3.4.5 BOM
+    // version.
+    compileOnly 'org.springframework:spring-test:6.2.6'
+
+    // Jakarta Servlet API — MockServletContext implements
+    // jakarta.servlet.ServletContext; we need the API on the
+    // compile classpath so the new MockServletContext() call
+    // resolves. Spring Boot 3.x uses Jakarta EE (not javax).
+    // Pin to 6.0.0 (the version Spring Boot 3.4 manages).
+    compileOnly 'jakarta.servlet:jakarta.servlet-api:6.0.0'}
+
+
+
 
 gradlePlugin {
     plugins {

@@ -5,8 +5,10 @@ import org.gradle.api.file.ConfigurableFileCollection
 import org.gradle.api.file.DirectoryProperty
 import org.gradle.api.file.FileCollection
 import org.gradle.api.provider.ListProperty
+import org.gradle.api.provider.Property
 import org.gradle.api.tasks.Input
 import org.gradle.api.tasks.InputFiles
+import org.gradle.api.tasks.Optional
 import org.gradle.api.tasks.OutputDirectory
 import org.gradle.api.tasks.TaskAction
 
@@ -19,10 +21,10 @@ import org.gradle.api.tasks.TaskAction
  * <p>How it works: forks a child JVM whose classpath is the
  * consumer's {@code runtimeClasspath} plus the build-plugin jar
  * (so {@link StaticOpenApiGenMain} is on the classpath). The child
- * JVM boots a minimal Spring context with only Springdoc's
- * {@code SpringDocConfiguration} registered, then calls
- * {@code OpenAPIService.build()} to produce the spec. No servlet
- * container, no JPA, no Flyway, no Redis, no Kafka.
+ * JVM boots a {@link StubbingWebApplicationContext} with the
+ * consumer's full {@code @SpringBootApplication} registered, then
+ * calls {@code OpenAPIService.build()} to produce the spec. No
+ * servlet container, no DB, no Redis, no Kafka.
  *
  * <p>Inputs:
  * <ul>
@@ -31,9 +33,17 @@ import org.gradle.api.tasks.TaskAction
  *       by the plugin wrapper. Declared as a Gradle
  *       {@code @InputFiles} so changes to any jar on the classpath
  *       invalidate the task's incremental output.</li>
+ *   <li>{@link #getMainClass} — the consumer's
+ *       {@code @SpringBootApplication} FQCN. Required.</li>
  *   <li>{@link #getBasePackages} — comma-separated packages for
- *       Springdoc to scan. Defaults to the consumer's
- *       {@code main} source-set packages if not set.</li>
+ *       Springdoc to scan. Deprecated — the
+ *       {@code @SpringBootApplication} already determines the
+ *       scan root. Kept for back-compat with the previous PoC's
+ *       DSL.</li>
+ *   <li>{@link #getRealBeanPrefixes} — additional package
+ *       prefixes to add to the stubbing factory's real-bean
+ *       whitelist. Optional. Conventionally the consumer's own
+ *       group (e.g. {@code com.archipelago.pagination.example}).</li>
  * </ul>
  *
  * <p>Outputs:
@@ -57,7 +67,15 @@ class StaticOpenApiGenTask extends DefaultTask {
     final ConfigurableFileCollection runtimeClasspath
 
     @Input
+    final Property<String> mainClass
+
+    @Input
+    @Optional
     final ListProperty<String> basePackages
+
+    @Input
+    @Optional
+    final ListProperty<String> realBeanPrefixes
 
     @OutputDirectory
     final DirectoryProperty outputDir
@@ -73,9 +91,11 @@ class StaticOpenApiGenTask extends DefaultTask {
         // annotations on the fields above make Gradle pick up the
         // property holders by name; mutating them in-place (e.g.
         // runtimeClasspath.setFrom(...)) is the supported pattern.
-        this.runtimeClasspath = project.files()
-        this.basePackages     = project.objects.listProperty(String.class)
-        this.outputDir        = project.objects.directoryProperty()
+        this.runtimeClasspath   = project.files()
+        this.mainClass          = project.objects.property(String.class)
+        this.basePackages       = project.objects.listProperty(String.class)
+        this.realBeanPrefixes   = project.objects.listProperty(String.class)
+        this.outputDir          = project.objects.directoryProperty()
     }
 
     @TaskAction
@@ -87,35 +107,82 @@ class StaticOpenApiGenTask extends DefaultTask {
                 "runtimeClasspath configuration; if you see this error, the " +
                 "plugin wiring is broken.")
         }
+        if (!mainClass.isPresent() || mainClass.get().trim().isEmpty()) {
+            throw new IllegalStateException(
+                "StaticOpenApiGenTask requires a mainClass (the consumer's " +
+                "@SpringBootApplication FQCN). Set it via the staticOpenApi { } " +
+                "DSL or by directly configuring the task's mainClass property.")
+        }
 
         // The child JVM needs:
-        //   1. The consumer's runtimeClasspath — so Springdoc can find
+        //   1. The consumer's own compiled classes — so
+        //      Class.forName(--main-class) succeeds (Gradle's
+        //      `runtimeClasspath` configuration does NOT include
+        //      the project's own output; we add the main
+        //      source-set's runtimeClasspath explicitly).
+        //   2. The consumer's dependencies — so Springdoc can find
         //      the @RestController / @Schema classes to scan.
-        //   2. The build-plugin's own jar — so StaticOpenApiGenMain
+        //   3. The build-plugin's own jar — so StaticOpenApiGenMain
         //      is on the classpath.
-        FileCollection childClasspath = runtimeClasspath
+        // Capture the consumer's @SpringBootApplication FQCN into a
+        // local variable BEFORE the `javaexec { }` closure. Inside the
+        // closure, `mainClass` would resolve to the JavaExecSpec's
+        // own mainClass (the child JVM entry point), not the task's
+        // field, because the closure delegate is the spec. Hoisting
+        // to a local sidesteps the name collision entirely.
+        String consumerMainClass = mainClass.get()
+
+        // Project's own compiled main source set. This is the
+        // `main` source-set's runtimeClasspath (which IS the project's
+        // own classes + main-scope dependencies, not the `runtimeClasspath`
+        // configuration which only has dependency jars). Required
+        // because `Class.forName(consumerMainClass)` would otherwise
+        // throw ClassNotFoundException for the consumer's own classes.
+        FileCollection projectOwnClasses = project
+            .sourceSets.named('main').get().runtimeClasspath
+
+        FileCollection childClasspath = projectOwnClasses
+            .plus(runtimeClasspath)
             .plus(getBuildPluginClasspath())
+
 
         project.javaexec {
             // The fork inherits Gradle's JVM args by default; we leave
             // them alone so any -Xmx etc. the developer set still apply.
+            //
+            // Note: we MUST use `delegate.mainClass = ...` (not the
+            // bare `mainClass = ...` Groovy would let us write) because
+            // the task itself has a `Property<String> mainClass` field
+            // (the consumer's @SpringBootApplication FQCN). Without the
+            // explicit `delegate.` prefix, Groovy resolves the
+            // assignment to the task's `final` field and the
+            // compile fails with "cannot modify final field mainClass
+            // outside of constructor".
             classpath = childClasspath
-            mainClass = 'com.archipelago.plugins.spring.StaticOpenApiGenMain'
+            delegate.mainClass = 'com.archipelago.plugins.spring.StaticOpenApiGenMain'
             standardOutput = System.out
             errorOutput = System.err
 
-            // Springdoc scans ALL controllers on the classpath by default;
-            // we narrow that with --base-packages to avoid scanning the
-            // build-plugin's own classes (which contain @Configuration
-            // classes that aren't part of the consumer's spec).
-            List<String> packages = basePackages.getOrElse([])
-            if (packages.isEmpty()) {
-                packages = [project.group.toString() + '.example']
+            // Pass the consumer's @SpringBootApplication FQCN through
+            // to the child JVM. Use the hoisted local — see comment
+            // above on why `mainClass` inside this closure would
+            // resolve to the spec, not the task.
+            args '--main-class', consumerMainClass
+
+            // Back-compat: still accept basePackages if the consumer
+            // set them, but the new path is via --main-class.
+            if (basePackages.isPresent() && !basePackages.get().isEmpty()) {
+                args '--base-packages', basePackages.get().join(',')
             }
-            args '--base-packages', packages.join(',')
+
+            if (realBeanPrefixes.isPresent() && !realBeanPrefixes.get().isEmpty()) {
+                args '--real-bean-prefixes', realBeanPrefixes.get().join(',')
+            }
+
             args '--output-dir', outputDir.get().asFile.absolutePath
         }
     }
+
 
     /**
      * Returns a single-file collection pointing at the build-plugin's

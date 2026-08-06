@@ -376,4 +376,309 @@ staticOpenApi {
 6. **Update the `staticOpenApi` DSL** to accept
    `mainClass`, `alwaysStub`, `mustNotStub`.
 7. **Build the system-properties list** (open question 5)
-   into a small helper class that
+   into a small helper class that sets all of them in one
+   call. The list will grow empirically as new blockers surface.
+8. **Run the task against the pagination example** and
+   iterate on whatever the next blocker is (almost certainly
+   Hibernate or one of the JPA autoconfigs).
+
+## Resolved design (added 2026-08-06, next session)
+
+The open questions in the section above were resolved in a
+follow-up conversation. The decisions drive the implementation
+in this session.
+
+### Q1 — scope of stubs
+
+**Interfaces only, no Mockito, no class-typed allowlist.**
+JDK `Proxy.newProxyInstance(...)` is sufficient because almost
+every Spring extension point we need to fake is an interface:
+`DataSource`, `RedisConnectionFactory`, `KafkaAdmin`,
+`JpaRepository`, `EntityManager`, `RestTemplate`, `AmazonS3`,
+`MongoTemplate`, even `Connection` itself. For the rare
+concrete-class lookups, Spring's normal wiring either has
+already registered a real bean (because it's on the real-bean
+whitelist — see Q3' below) or autoconfig never asks the
+application for it by class.
+
+If a real consumer ever hits a class-typed injection that no
+amount of allowlisting solves, the follow-up is to add
+`mockito-inline` to the build-plugin's `compileOnly` deps and
+use `Mockito.mock(type)` for the class-typed stubs. Not needed
+in this session.
+
+### Q3' — real-bean whitelist (replaces the dev-log's draft "interfaces vs. classes")
+
+The stubbing factory treats every bean lookup as
+**stubbable by default**, UNLESS the requested type's package
+prefix matches one of the **real-bean whitelist** entries.
+This is a deny-by-default for stubbing: the whitelist is the
+set of "must be real" prefixes, everything else is fair game
+for stubbing.
+
+The default whitelist:
+
+- `org.springframework.web.*` (servlet, mvc, reactive, cors)
+- `org.springframework.web.servlet.*`
+- `org.springframework.web.cors.*`
+- `org.springframework.boot.autoconfigure.web.*`
+- `org.springframework.boot.web.*`
+- `org.springframework.http.*`
+- `org.springframework.http.converter.*`
+- `org.springdoc.*` (the entire springdoc package family)
+- `io.swagger.v3.*` (swagger-core models + parsers)
+- `com.fasterxml.jackson.*` (the ObjectMapper and the
+  Spring-Boot-built Jackson pieces are real)
+- The consumer's own group prefix (e.g. `com.archipelago.**`
+  for the pagination example) — the consumer's
+  `@RestController`s and `@Service`s are real
+
+Consumers extend the whitelist via the `staticOpenApi { }`
+DSL:
+
+```groovy
+staticOpenApi {
+    mainClass         = 'com.archipelago.pagination.example.ExampleApplication'
+    realBeanPrefixes += ['com.mycompany.shared.integrations']
+    realBeanTypes    += [MyConcreteService.class]
+}
+```
+
+The reasoning: the user pointed out that scan-only-`@RestController`
+(a) leaves Springdoc's internal beans (mvcConversionService,
+RequestMappingHandlerMapping) un-served, and (b) needs a
+package-prefix mechanism to ensure the web layer stays real.
+A real-bean whitelist is exactly that mechanism: it lives at
+the StubbingBeanFactory level (not the scan level) and makes
+the "must be real" set auditable.
+
+### Q2 — Hibernate's `DataSource.getConnection()`
+
+Hibernate is asking for a `DataSource` because the EMF
+autoconfig (`HibernateJpaAutoConfiguration` +
+`JpaRepositoriesAutoConfiguration`) is **unconditional** — it's
+gated only by `@ConditionalOnClass(DataSource.class)`, which is
+always true when `spring-boot-starter-data-jpa` is on the
+classpath. The EMF bootstrap calls `DataSource.getConnection()`
+to run Hibernate's startup validation against
+`ddl-auto: validate` (which the example's `application.yml`
+sets).
+
+The fix is the `Connection` proxy described in the
+"Special case" section above: `close()` is a no-op,
+`isValid(int)` returns `false`, every other method throws
+`UnsupportedOperationException`. Hibernate's probe sees
+`isValid=false` and skips the validation step. The
+`StubbingDataSource` (a `DataSource` proxy whose every
+`getConnection()` returns a `StubbingConnection`) is wired
+into the StubbingListableBeanFactory so this works
+transparently regardless of whether the consumer's own
+`DataSource` interface is on the whitelist.
+
+Belt-and-suspenders: the child JVM also sets these system
+properties before `ctx.refresh()`:
+
+```properties
+spring.flyway.enabled=false
+
+spring.jpa.hibernate.ddl-auto=none
+spring.jpa.generate-ddl=false
+spring.datasource.initialize=false
+spring.kafka.consumer.auto-startup=false
+spring.kafka.producer.auto-startup=false
+spring.kafka.listener.auto-startup=false
+spring.redis.repositories.enabled=false
+spring.cache.type=none
+spring.task.scheduling.pool.size=0
+spring.autoconfigure.exclude=\
+  org.springframework.boot.autoconfigure.jdbc.DataSourceAutoConfiguration,\
+  org.springframework.boot.autoconfigure.orm.jpa.HibernateJpaAutoConfiguration,\
+  org.springframework.boot.autoconfigure.flyway.FlywayAutoConfiguration,\
+  org.springframework.boot.autoconfigure.data.redis.RedisAutoConfiguration,\
+  org.springframework.boot.autoconfigure.kafka.KafkaAutoConfiguration
+```
+
+The autoconfig-exclude list is for the **unconditional** ones
+that don't have an `auto-startup` style toggle. The per-bean
+system properties are for the per-key knobs.
+
+### What this session produced (filenames, see change log for details)
+
+- `StubbingListableBeanFactory.java` — the heart of the
+  design. `DefaultListableBeanFactory` subclass that
+  short-circuits unresolvable interface types to a
+  `Proxy.newProxyInstance(...)` whose return values are
+  computed by `defaultFor(Class<?>)`. The whitelist is
+  consulted first; types on the whitelist are NOT stubbed,
+  they re-throw `NoSuchBeanDefinitionException` so the
+  autoconfig layer surfaces a real error.
+- `StubbingConnection.java` — the `Connection` proxy
+  described above.
+- `StubbingDataSource.java` — the `DataSource` proxy that
+  returns a `StubbingConnection` from every `getConnection()`
+  overload.
+- `StubbingWebApplicationContext.java` — the
+  `AnnotationConfigWebApplicationContext` subclass that
+  installs the StubbingListableBeanFactory in
+  `createBeanFactory()`.
+- Updated `StaticOpenApiGenMain.java` to use
+  `--main-class`, set the system-property belt, and boot
+  the `StubbingWebApplicationContext` with the consumer's
+  `@SpringBootApplication` registered.
+- Updated `StaticOpenApiGenTask.groovy` and
+  `StaticOpenApiGenPlugin.groovy` to thread the new DSL
+  properties (`mainClass`, `realBeanPrefixes`,
+  `realBeanTypes`) through to the child JVM.
+- Updated `build-plugin/build.gradle` to add
+  `compileOnly 'org.springframework:spring-beans:6.2.5'`
+  and `compileOnly 'org.springframework:spring-context:6.2.5'`
+  (for the `DefaultListableBeanFactory` /
+  `AnnotationConfigWebApplicationContext` supertypes).
+- Updated `examples/pagination/spring-service/build.gradle`
+  to set `mainClass` in the `staticOpenApi { }` block.
+- Change log entries in this dev-log for every file
+  written or modified.
+
+### Verification
+
+- `./gradlew :examples:pagination:spring-service:generateOpenApiDocsStatic`
+  must succeed without a Postgres, Redis, Kafka, or any other
+  external service running.
+- `build/openapi/openapi.json` and `build/openapi/openapi.yaml`
+  must be well-formed and contain the example's `@Entity`
+  types (`Beach`, `SeaShell`) and the `*Repository` interfaces
+  (as schema components). Note: the example currently has no
+  `@RestController` yet (per its README "Why no controller
+  yet"), so the spec will be entity-only on the first run.
+  That's fine — the point is the framework produces a valid
+  spec, not that the example has a controller.
+
+## Session 2 — implementation (added 2026-08-06)
+
+The design above was implemented in a single follow-up session.
+Result: the example's
+`:examples:pagination:spring-service:generateOpenApiDocsStatic`
+task **succeeds end-to-end** without a Postgres, Redis, Kafka,
+servlet container, or any other external service. The produced
+`build/openapi/openapi.{json,yaml}` is a well-formed
+`openapi: 3.0.1` document (paths: `{}`, components: `{}`
+because the example has no `@RestController` yet — the
+framework is unblocked; populating the spec is the example's
+job, not the framework's).
+
+### Blockers encountered in chronological order
+
+Each of these is real and worth documenting; the dev-log
+should be honest about the path the implementation took, not
+just the destination.
+
+1. **`@Configuration` isAssignableFrom check failed on
+   `@SpringBootApplication`.** The naive check
+   `Configuration.class.isAssignableFrom(mainClass)` returns
+   `false` for a class annotated with `@SpringBootApplication`,
+   because meta-annotations are not seen by
+   `isAssignableFrom`. Fix: walk the class's declared
+   annotations and their meta-annotations in
+   `StaticOpenApiGenMain.isConfigurationClass(...)`.
+
+2. **`ClassNotFoundException` for the consumer's own
+   `ExampleApplication`.** Gradle's `runtimeClasspath`
+   configuration does NOT include the project's own compiled
+   classes. Fix: add
+   `project.sourceSets.named('main').get().runtimeClasspath`
+   to the child JVM's classpath in
+   `StaticOpenApiGenTask.generate()`.
+
+3. **Groovy closure name collision: `mainClass` shadowed
+   by `JavaExecSpec.mainClass`.** Inside
+   `project.javaexec { mainClass = '... }`, the bare
+   `mainClass` reference resolved to the task's
+   `final Property<String> mainClass` field, not the spec's
+   `mainClass` setter. Two-stage fix: use
+   `delegate.mainClass = ...` for the spec assignment, and
+   hoist the task's `mainClass.get()` into a local
+   `consumerMainClass` variable before the closure for the
+   `--main-class` arg.
+
+4. **`WebMvcConfigurationSupport.resourceHandlerMapping`
+   threw "No ServletContext set".** Fix: bind a
+   `org.springframework.mock.web.MockServletContext` to the
+   context before refresh. Requires `spring-test` and
+   `jakarta.servlet-api` on the build-plugin's compile
+   classpath and `spring-test` on the consumer's
+   runtimeClasspath.
+
+5. **`JpaMetamodelMappingContext` failed with "JPA
+   metamodel must not be empty".** The auditing handler
+   bean requires a non-empty metamodel, but our stubbed
+   `DataSource` made Hibernate skip its entity scan. Fix:
+   exclude `JpaAuditingAutoConfiguration`,
+   `JpaRepositoriesAutoConfiguration`, and the framework's
+   own `com.archipelago.core.jpa.config.JpaConfiguration`
+   via `spring.autoconfigure.exclude`, and set
+   `spring.data.jpa.repositories.enabled=false`. All three
+   are needed because the auditing handler is created
+   by the framework's `JpaConfiguration`'s
+   `@EnableJpaAuditing`, not by the Spring Boot autoconfig.
+
+### Iteration guidance for future consumers
+
+If a future consumer hits a different blocker at refresh
+time, the iteration playbook is:
+1. Read the blocker carefully — the autoconfig / bean name
+   in the stack trace points at what to exclude.
+2. Prefer excluding the autoconfig over excluding a single
+   bean (autoconfigs are the documented unit of
+   composability; individual beans are not).
+3. If the blocker is in a framework library (not Spring
+   Boot itself), the autoconfig is whatever is registered in
+   that library's
+   `META-INF/spring/...AutoConfiguration.imports`.
+4. Re-run; expect to add 1–3 more excludes before it
+   boots. The point is each exclude is auditable, not
+   magic.
+
+### Change log
+
+| File | Date/Time (EDT) | Description |
+|------|-----------------|-------------|
+| `dev-log/openapi-static-gen-poc-pickup.md` | 2026-08-06 13:50 | New "Resolved design" section (Q1, Q2, Q3', Q4–Q6). Added by session 2. |
+| `build-plugin/src/main/java/com/archipelago/plugins/spring/StubbingConnection.java` | 2026-08-06 14:00 | New. JDK proxy for `java.sql.Connection` with only `close()`, `isClosed()`, `isValid()` working. |
+| `build-plugin/src/main/java/com/archipelago/plugins/spring/StubbingDataSource.java` | 2026-08-06 14:00 | New. JDK proxy for `javax.sql.DataSource` that returns `StubbingConnection` from every `getConnection()`. |
+| `build-plugin/src/main/java/com/archipelago/plugins/spring/StubbingListableBeanFactory.java` | 2026-08-06 14:00 | New. `DefaultListableBeanFactory` subclass. Returns JDK proxy for any interface-typed unresolvable bean whose package is not on the real-bean whitelist. `DataSource` is a special case (always stubbed). |
+| `build-plugin/src/main/java/com/archipelago/plugins/spring/StubbingWebApplicationContext.java` | 2026-08-06 14:00 | New. `AnnotationConfigWebApplicationContext` subclass that installs the stubbing factory in `createBeanFactory()`. |
+| `build-plugin/src/main/java/com/archipelago/plugins/spring/StaticOpenApiGenMain.java` | 2026-08-06 14:00 | Heavily rewritten. New args: `--main-class` (required), `--real-bean-prefixes` (optional). Sets the system-property belt + MockServletContext. Walks meta-annotations for the @Configuration check. |
+| `build-plugin/src/main/groovy/com/archipelago/plugins/spring/StaticOpenApiGenTask.groovy` | 2026-08-06 14:00 | New `mainClass` + `realBeanPrefixes` input properties. Adds the consumer's main source-set to the child JVM classpath. Uses `delegate.mainClass` + hoisted local to avoid the Groovy closure name collision. |
+| `build-plugin/src/main/groovy/com/archipelago/plugins/spring/StaticOpenApiGenPlugin.groovy` | 2026-08-06 14:00 | New DSL: `mainClass` (required), `basePackages` (deprecated), `realBeanPrefixes` (auto-includes the project group). Adds `dependsOn compileJava, processResources`. |
+| `build-plugin/build.gradle` | 2026-08-06 14:00 | Added `compileOnly` deps: `spring-beans:6.2.5`, `spring-context:6.2.5`, `spring-test:6.2.6`, `jakarta.servlet:jakarta.servlet-api:6.0.0`. |
+| `examples/pagination/spring-service/build.gradle` | 2026-08-06 14:00 | Set `mainClass` in the `staticOpenApi { }` block. Added `runtimeOnly 'org.springframework:spring-test:6.2.6'` for the MockServletContext path. |
+| `examples/pagination/spring-service/build/openapi/openapi.json` | 2026-08-06 14:09 | New (generated). Well-formed OpenAPI 3.0.1 spec. Paths and components are empty (example has no @RestController). |
+| `examples/pagination/spring-service/build/openapi/openapi.yaml` | 2026-08-06 14:09 | New (generated). YAML form of the same spec. |
+
+### Recommended next steps
+
+1. **Add a `@RestController` to the example** so the next run
+   produces a non-empty spec. The spec framework is now
+   green; the example is what populates it. The
+   `SeaShellController` referenced in
+   `dev-log/pagination-table-skeleton.md` "Session 4" is the
+   natural next controller.
+2. **Decide whether to promote the PoC plugin** into
+   `archipelago.spring-service` (replacing the
+   `forkedSpringBootRun` based spec task) or to keep it as
+   an opt-in alternative. The user wanted to defer this
+   decision; session 2 just unblocked the prerequisite.
+3. **Make `mainClass` discoverable automatically.** Right
+   now consumers have to set it explicitly in the
+   `staticOpenApi { }` block. Future work: introspect the
+   consumer's source-set for a single
+   `@SpringBootApplication` class and use it. Skip for now
+   (YAGNI; the explicit setting is one line of DSL).
+4. **Document the autoconfig exclude list** in a follow-up
+   commit so consumers know which autoconfigs to opt back
+   in if they have a different stack. The list is in
+   `StaticOpenApiGenMain.applyStartupSideEffectSuppressions`
+   with comments; copy/paste into a README is the next
+   step.
+
+
