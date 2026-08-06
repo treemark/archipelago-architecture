@@ -1,8 +1,6 @@
 package com.archipelago.pagination.example.domain;
 
-import org.springframework.data.jpa.repository.JpaRepository;
-
-import java.util.UUID;
+import com.archipelago.core.jpa.repository.ArchipelagoJpaRepository;
 
 /**
  * Spring Data JPA repository for {@link Beach}. The paginated
@@ -10,5 +8,5 @@ import java.util.UUID;
  * projection) will live here in a follow-up session — the current scope
  * is just the entities and the Flyway migration.
  */
-public interface BeachRepository extends JpaRepository<Beach, UUID> {
+public interface BeachRepository extends ArchipelagoJpaRepository<Beach> {
 }

@@ -1,26 +1,23 @@
 package com.archipelago.pagination.example.domain;
 
+import com.archipelago.core.jpa.entity.ArchipelagoEntity;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.EnumType;
 import jakarta.persistence.Enumerated;
 import jakarta.persistence.FetchType;
-import jakarta.persistence.Id;
+import jakarta.persistence.ForeignKey;
 import jakarta.persistence.JoinColumn;
 import jakarta.persistence.ManyToOne;
 import jakarta.persistence.PrePersist;
 import jakarta.persistence.Table;
-import jakarta.persistence.Version;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
-import lombok.EqualsAndHashCode;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 import lombok.Setter;
-import org.hibernate.annotations.UuidGenerator;
 
 import java.time.LocalDate;
-import java.util.UUID;
 
 /**
  * A seashell found on a {@link Beach}. Demonstrates a one-to-many
@@ -28,10 +25,10 @@ import java.util.UUID;
  * denormalised {@code sizeDisplayOrder} companion column for
  * {@link Size} sort.
  *
- * <p>Primary key is a UUID via {@link UuidGenerator}. The
- * optimistic-locking version column is a {@code Long} (see
- * {@link Beach} for the rationale on why we deviated from the
- * initially-specified UUID version column).
+ * <p>Inherits the framework's entity contract from
+ * {@link ArchipelagoEntity} (UUID PK, UUID {@code @Version} via
+ * {@code UuidVersionJavaType}, {@code createdAt} / {@code updatedAt}
+ * auditing). See {@link Beach} for the inheritance notes.
  */
 @Entity
 @Table(name = "sea_shell")
@@ -40,17 +37,7 @@ import java.util.UUID;
 @NoArgsConstructor
 @AllArgsConstructor
 @Builder
-@EqualsAndHashCode(of = "id")
-public class SeaShell {
-
-    @Id
-    @UuidGenerator
-    @Column(name = "id", columnDefinition = "uuid", nullable = false, updatable = false)
-    private UUID id;
-
-    @Version
-    @Column(name = "version", nullable = false)
-    private Long version;
+public class SeaShell extends ArchipelagoEntity {
 
     @Column(name = "species", length = 80, nullable = false)
     private String species;
@@ -70,7 +57,7 @@ public class SeaShell {
 
     @ManyToOne(fetch = FetchType.LAZY, optional = false)
     @JoinColumn(name = "beach_id", nullable = false,
-        foreignKey = @jakarta.persistence.ForeignKey(name = "fk_sea_shell_beach"))
+        foreignKey = @ForeignKey(name = "fk_sea_shell_beach"))
     private Beach beach;
 
     /**

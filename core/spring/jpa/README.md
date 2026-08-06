@@ -29,6 +29,13 @@ service in the archipelago should follow:
   `spring-boot.version` Gradle property (set in `gradle.properties`).
   Flyway version is pinned via `flyway.version` with a documented
   default.
+- **Shields consumers from the Hibernate 6.6 `jaxb-runtime`
+  placeholder bug.** The `org.glassfish.jaxb:jaxb-runtime:0.0.1-SNAPSHOT`
+  transitive that Hibernate's POM declares fails Gradle strict
+  resolution on every consumer. The `exclude` lives on the dep
+  declaration here, so any service that pulls in `:core:spring:jpa`
+  is shielded automatically — no per-service workaround needed.
+  See https://github.com/hibernate/hibernate-orm/issues/7300.
 - **JPA-aware, persistence-engine-agnostic.** We depend on
   `spring-boot-starter-data-jpa` (which transitively brings Hibernate 6
   + `spring-data-commons`). We do not assume Postgres.

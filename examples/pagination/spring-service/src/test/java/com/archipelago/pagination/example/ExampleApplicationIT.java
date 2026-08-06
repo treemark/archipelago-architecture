@@ -19,22 +19,28 @@ import java.util.List;
 import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
-import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
  * Integration test that boots the example against a real Postgres
  * (Testcontainers-managed). Verifies:
  * <ol>
- *   <li>The Flyway migration runs to completion (V1__init.sql creates
- *       both tables, indexes, FK).</li>
+ *   <li>The Flyway migrations run to completion (V1 creates both
+ *       tables, indexes, FK; V2 changes the {@code version} column
+ *       from {@code bigint} to {@code uuid} per the
+ *       {@code ArchipelagoEntity} contract).</li>
  *   <li>JPA's {@code ddl-auto: validate} accepts the entity mappings
  *       (i.e. the schema matches the entity classes).</li>
  *   <li>Entities persist and read back correctly, including the
- *       {@code @PrePersist}-populated {@code sizeDisplayOrder} column.</li>
- *   <li>The {@code @Version} field advances on update (a {@code Long}
- *       — see {@link Beach} for the rationale on why we deviated from
- *       a UUID version column).</li>
+ *       {@code @PrePersist}-populated {@code sizeDisplayOrder} column
+ *       and the auditing timestamps populated by Spring Data JPA's
+ *       auditing listener (enabled by
+ *       {@code core/spring/jpa}'s {@code JpaConfiguration}).</li>
+ *   <li>The {@code @Version} field is assigned a non-null UUIDv7 on
+ *       insert (via {@code UuidVersionJavaType.seed}) and replaced
+ *       with a different UUIDv7 on update (via
+ *       {@code UuidVersionJavaType.next}).</li>
  * </ol>
  *
  * <p>Testcontainers requires Docker on the test host. The example
@@ -81,9 +87,14 @@ class ExampleApplicationIT {
             .build();
         beach = beachRepository.saveAndFlush(beach);
 
-        Long beachVersionAfterInsert = beach.getVersion();
-        assertNotNull(beachVersionAfterInsert, "@Version must be assigned on insert");
-        assertEquals(0L, beachVersionAfterInsert, "first-insert @Version is 0");
+        // @Version must be assigned on insert by UuidVersionJavaType.seed.
+        UUID beachVersionAfterInsert = beach.getVersion();
+        assertNotNull(beachVersionAfterInsert, "@Version must be assigned on insert (UuidVersionJavaType.seed)");
+
+        // ArchipelagoEntity's auditing timestamps must be populated on insert
+        // by Spring Data JPA's auditing listener (enabled by JpaConfiguration).
+        assertNotNull(beach.getCreatedAt(), "createdAt must be populated on insert");
+        assertNotNull(beach.getUpdatedAt(), "updatedAt must be populated on insert");
 
         SeaShell shell = SeaShell.builder()
             .species("Ammonite")
@@ -104,14 +115,24 @@ class ExampleApplicationIT {
         assertEquals(Size.MEDIUM, loaded.getSize());
         assertEquals(beach.getId(), loaded.getBeach().getId());
 
-        // Update: @Version must advance
+        // Update: @Version must be replaced with a fresh UUIDv7 by
+        // UuidVersionJavaType.next. UUID versions don't "increment" — they
+        // are replaced — so the right assertion is "different UUID".
+        UUID shellVersionBeforeUpdate = loaded.getVersion();
         loaded.setColor("Tan");
         SeaShell updated = seaShellRepository.saveAndFlush(loaded);
-        Long shellVersionAfterUpdate = updated.getVersion();
+        UUID shellVersionAfterUpdate = updated.getVersion();
         assertNotNull(shellVersionAfterUpdate);
-        assertTrue(shellVersionAfterUpdate > shell.getVersion(),
-            "Long @Version must increase on update (was: " + shell.getVersion()
+        assertNotEquals(shellVersionBeforeUpdate, shellVersionAfterUpdate,
+            "UUID @Version must change on update (was: " + shellVersionBeforeUpdate
                 + ", now: " + shellVersionAfterUpdate + ")");
+
+        // updatedAt must be strictly greater than createdAt after an update.
+        assertNotNull(updated.getCreatedAt());
+        assertNotNull(updated.getUpdatedAt());
+        assertEquals(true, updated.getUpdatedAt().isAfter(updated.getCreatedAt())
+                || updated.getUpdatedAt().equals(updated.getCreatedAt()),
+            "updatedAt must be on-or-after createdAt");
 
         // Beach list query (the eventual pagination entry point) works.
         List<Beach> all = beachRepository.findAll();

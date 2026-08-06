@@ -1,5 +1,25 @@
 # core/spring/jpa skeleton
 
+> **Status note (2026-08-06):** the "Recommended next steps" list at
+> the bottom of this entry is now stale. The follow-up sessions all
+> landed in `dev-log/pagination-table-skeleton.md`:
+>
+> - **#1 (refactor `examples/pagination/spring-service` to consume the lib)**
+>   — SHIPPED in `pagination-table-skeleton.md` session 4.
+> - **#2 (custom `VersionJavaType<UUID>` SPI)** — SHIPPED in session 2 of
+>   the same dev-log; refined to UUIDv7 in session 3.
+> - **#5 (unit test for `JpaPaginationMapper`)** — still unclaimed; the
+>   lib's test coverage today is the 13 `UuidVersionJavaTypeTest` cases
+>   only.
+>
+> For the current state of the JPA conventions lib (including the
+> UUIDv7 `@Version` SPI, `ArchipelagoEntity`, `ArchipelagoJpaRepository`,
+> `JpaPaginationMapper`, the V2 example migration, the per-consumer
+> jaxb-runtime shield, and the `spring-boot-starter-data-jpa` `api`
+> scope) see `pagination-table-skeleton.md` "Session 4" and the
+> `core/spring/jpa/README.md`. A future session could merge the two
+> dev-logs or repurpose this file as a pure module-history log.
+
 ## Summary
 
 Created the `core/spring/jpa` module — the framework's vendor-neutral
@@ -242,3 +262,4 @@ mapper test).
 | `core/spring/jpa/src/main/java/com/archipelago/core/jpa/config/JpaConfiguration.java` | 2026-08-06 11:03 | Removed the dead `static { }` block and the unused `ConditionalOnMissingBean` / `ConditionalOnProperty` imports (cargo-cult from the initial draft). Javadoc note preserved. |
 | `build-plugin/src/main/groovy/com/archipelago/plugins/spring/SpringLibPlugin.groovy` | 2026-08-06 11:06 | Removed the redundant `sourceSets { main { ... } }` re-declaration. The `java-library` plugin already registers `src/main/java` and `src/main/resources`; re-declaring the resources dir made `processResources` fail on the first non-empty `src/main/resources/` consumer (the new `core/spring/jpa` lib). Mirrors the analogous comment already present in `SpringServicePlugin`. |
 | `dev-log/core-spring-jpa-skeleton.md` | 2026-08-06 11:07 | Appended a "Post-plan skeleton fixes" section and a "Verification status (final)" section documenting the four build-time fixes and the green regression check across all five other Spring libs + the pagination test suite. |
+| `dev-log/core-spring-jpa-skeleton.md` | 2026-08-06 12:32 | Added the "Status note (2026-08-06)" blockquote at the top, pointing readers at `pagination-table-skeleton.md` sessions 2, 3, and 4 for the current state of the JPA conventions lib. The five-item "Recommended next steps" list at the bottom of this entry is now stale and intentionally not updated — the accurate source of truth is the other dev-log. |

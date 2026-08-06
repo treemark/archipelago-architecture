@@ -5,39 +5,53 @@ plugins {
 description = 'examples-pagination-spring-service — standalone paginated table example (BFF)'
 
 dependencies {
-    // Framework's server-side pagination contract (PaginationRequest, PaginationResponse, mapper)
+    // Framework's vendor-neutral JPA conventions (entity base, repository
+    // marker, JPA-side pagination adapter, auditing + transaction config,
+    // Testcontainers support). Replaces the manual spring-boot-starter-data-jpa
+    // + flyway-core declarations this file used to carry — the JPA starter
+    // comes transitively via the lib, and the lib's build.gradle already
+    // excludes the Hibernate 6.6 jaxb-runtime placeholder, so the per-service
+    // exclude that lived here previously is no longer needed.
+    implementation project(':core:spring:jpa')
+
+    // Framework's JPA-agnostic pagination contract (PaginationRequest,
+    // PaginationResponse, PaginationMapper). Also pulled in transitively by
+    // :core:spring:jpa, but kept explicit so this service's dependency graph
+    // is readable without chasing transitive chains.
     implementation project(':core:spring:pagination')
 
-    // JPA + Flyway are not part of the archipelago.spring-lib shared deps (by design:
-    // not every spring library uses JPA). The example pulls them in here. See
-    // build-plugin/.../spring/SpringLibPlugin.groovy for the lib-side dep list.
-    //
-    // The `exclude` on jaxb-runtime is a workaround for a Hibernate 6.6 + Gradle
-    // resolution bug: Hibernate's POM declares a transitive dep on
-    // `org.glassfish.jaxb:jaxb-runtime:0.0.1-SNAPSHOT` — a placeholder version
-    // that does not exist on Maven Central. Gradle refuses to resolve the
-    // placeholder strictly, which fails the test runtime classpath. The runtime
-    // artifact is not used by this example (no XML serialization), so the
-    // exclusion is safe. See https://github.com/hibernate/hibernate-orm/issues/7300
-    // for the upstream bug report.
-    implementation('org.springframework.boot:spring-boot-starter-data-jpa:$springBootVersion') {
-        exclude group: 'org.glassfish.jaxb', module: 'jaxb-runtime'
-    }
+    // Flyway 10 (shipped with Spring Boot 3.4) split database support into a
+    // separate artifact per vendor. flyway-core comes transitively from
+    // :core:spring:jpa; only the vendor module stays in the consumer.
+    // Version is pinned via the same `flyway.version` Gradle property the
+    // JPA lib reads (default 10.20.0) so the lib + consumer stay in sync.
+    def flywayVersion = project.findProperty('flyway.version') ?: '10.20.0'
+    implementation "org.flywaydb:flyway-database-postgresql:${flywayVersion}"
 
-    // Flyway 10 (shipped with Spring Boot 3.4) split database support into a separate
-    // artifact per vendor. Postgres support lives in flyway-database-postgresql.
-    implementation 'org.flywaydb:flyway-core'
-    implementation 'org.flywaydb:flyway-database-postgresql'
+    // Spring Boot version for the testcontainers dep below. The JPA lib
+    // uses the same property to pin its own deps; we read it again here
+    // because the example's build.gradle is a separate script with its
+    // own local scope.
+    def springBootVersion = project.findProperty('spring-boot.version')
 
     // Production DB driver. runtimeOnly — never imported in source.
-    runtimeOnly 'org.postgresql:postgresql'
+    // Version follows the same Spring-Boot-managed coordinate (3.4.x
+    // ships postgres JDBC 42.7.x via its BOM, but archipelago.spring-service
+    // does not apply the dependency-management plugin — pin explicitly).
+    runtimeOnly 'org.postgresql:postgresql:42.7.4'
 
-    // Testcontainers for the integration test. The test spins up a real Postgres
-    // container (matches production per the team's "same DB in tests and examples
-    // as we would in production" decision) and runs Flyway + JPA against it.
-    testImplementation 'org.springframework.boot:spring-boot-testcontainers'
-    testImplementation 'org.testcontainers:junit-jupiter'
-    testImplementation 'org.testcontainers:postgresql'
+    // Test runner + Testcontainers. The integration test uses JUnit Jupiter
+    // (`@Test` from `org.junit.jupiter.api`, `@DynamicPropertySource` from
+    // `org.springframework.test.context`, `@SpringBootTest` from
+    // `spring-boot-test`). The spring-boot-starter-test brings in JUnit
+    // Jupiter, AssertJ, Mockito, and the Spring TestContext framework; the
+    // JPA lib intentionally does not propagate it as `api` (it would
+    // leak Testcontainers + spring-boot-test onto every consumer's main
+    // classpath), so each consumer wires it in testImplementation.
+    testImplementation "org.springframework.boot:spring-boot-starter-test:${springBootVersion}"
+    testImplementation "org.springframework.boot:spring-boot-testcontainers:${springBootVersion}"
+    testImplementation 'org.testcontainers:junit-jupiter:1.20.4'
+    testImplementation 'org.testcontainers:postgresql:1.20.4'
 }
 
 // Include `*IT` integration-test classes in the standard `test` task. The

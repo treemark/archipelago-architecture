@@ -69,8 +69,32 @@ dependencies {
     // spring-data-commons transitive of starter-data-jpa already
     // brings Pageable / Sort, so we don't redeclare it the way
     // `core/spring/pagination` does for its JPA-free case.
+    //
+    // The `exclude` on jaxb-runtime is a workaround for a Hibernate 6.6
+    // + Gradle resolution bug: Hibernate's POM declares a transitive
+    // dep on `org.glassfish.jaxb:jaxb-runtime:0.0.1-SNAPSHOT` — a
+    // placeholder version that does not exist on Maven Central. Gradle
+    // refuses to resolve the placeholder strictly, which fails the
+    // consumer's runtime classpath. The runtime artifact is not used by
+    // JPA (no XML serialization), so the exclusion is safe. The
+    // workaround lives here (on the dep we declare) rather than at
+    // every consumer, so any service that pulls in `:core:spring:jpa`
+    // is shielded automatically. See
+    // https://github.com/hibernate/hibernate-orm/issues/7300 for the
+    // upstream bug report.
+    //
+    // `api` scope (not `implementation`): the JPA API is part of this
+    // lib's public contract (`ArchipelagoEntity` is a `@MappedSuperclass`,
+    // `ArchipelagoJpaRepository` is typed `T extends ArchipelagoEntity`,
+    // every entity a consumer writes will reference `jakarta.persistence.*`
+    // annotations). Declaring the starter as `api` puts the JPA types
+    // on every consumer's compile classpath automatically; with
+    // `implementation`, consumers would have to redeclare the dep
+    // themselves (which defeats the point of a JPA conventions lib).
     def springBootVersion = project.findProperty('spring-boot.version')
-    implementation "org.springframework.boot:spring-boot-starter-data-jpa:${springBootVersion}"
+    api("org.springframework.boot:spring-boot-starter-data-jpa:${springBootVersion}") {
+        exclude group: 'org.glassfish.jaxb', module: 'jaxb-runtime'
+    }
 
     // Flyway core (vendor-agnostic). Vendor-specific support modules
     // (flyway-database-postgresql, flyway-database-mysql, ...) stay

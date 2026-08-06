@@ -1,39 +1,44 @@
 package com.archipelago.pagination.example.domain;
 
+import com.archipelago.core.jpa.entity.ArchipelagoEntity;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
-import jakarta.persistence.Id;
 import jakarta.persistence.Table;
-import jakarta.persistence.Version;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
-import lombok.EqualsAndHashCode;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 import lombok.Setter;
-import org.hibernate.annotations.UuidGenerator;
-
-import java.util.UUID;
 
 /**
  * A beach where {@link SeaShell}s are found.
  *
- * <p>Primary key is a UUID (per the team's "same DB in tests and
- * examples as we would in production" direction); Hibernate 6's
- * {@link UuidGenerator} generates the value at insert time.
+ * <p>Inherits the framework's entity contract from
+ * {@link ArchipelagoEntity}:
  *
- * <p>The optimistic-locking version column is a {@code Long} (the
- * standard Hibernate-supported {@code @Version} type). The team
- * initially specified a UUID version column, but Hibernate 6 does
- * not natively support {@code UUID} as a {@code @Version} type —
- * its {@code EntityVersionMappingImpl} requires a
- * {@code VersionJavaType}, and only {@code Integer}/{@code Long}/
- * {@code Short}/{@code Timestamp} ship with one. Implementing a
- * custom {@code UserType<UUID>} that extends
- * {@code AbstractBasicJavaType<UUID>} and registers as a version
- * type is deferred to a follow-up session. See
- * {@code dev-log/pagination-table-skeleton.md} §"Deferred" for the
- * concrete next step.
+ * <ul>
+ *   <li>UUID primary key (Hibernate 6's {@code @UuidGenerator} on insert).</li>
+ *   <li>UUID {@code @Version} for optimistic locking, populated by
+ *       {@code core/spring/jpa}'s {@code UuidVersionJavaType} SPI
+ *       (UUIDv7, lexicographically time-ordered — see
+ *       {@code dev-log/pagination-table-skeleton.md} session 3 for the
+ *       multi-master replication rationale).</li>
+ *   <li>Auditing {@code createdAt} / {@code updatedAt} timestamps,
+ *       populated by Spring Data JPA's auditing listener (enabled by
+ *       {@code JpaConfiguration} in {@code core/spring/jpa}).</li>
+ * </ul>
+ *
+ * <p>The {@code @JdbcTypeCode(SqlTypes.UUID)} on the version field is
+ * inherited from {@code ArchipelagoEntity}; the
+ * {@code UuidVersionTypeContributor} registers the type for the
+ * {@code UUID} class at Hibernate bootstrap, so no per-field
+ * {@code @Type(...)} annotation is needed.
+ *
+ * <p>Note on Lombok: {@code @Getter}, {@code @Setter}, and a protected
+ * {@code @NoArgsConstructor} are inherited from {@code ArchipelagoEntity},
+ * so this class deliberately does <b>not</b> redeclare them — doing so
+ * would generate duplicate accessors and a redundant public no-args
+ * constructor that would expose the JPA-required protected form.
  */
 @Entity
 @Table(name = "beach")
@@ -42,17 +47,7 @@ import java.util.UUID;
 @NoArgsConstructor
 @AllArgsConstructor
 @Builder
-@EqualsAndHashCode(of = "id")
-public class Beach {
-
-    @Id
-    @UuidGenerator
-    @Column(name = "id", columnDefinition = "uuid", nullable = false, updatable = false)
-    private UUID id;
-
-    @Version
-    @Column(name = "version", nullable = false)
-    private Long version;
+public class Beach extends ArchipelagoEntity {
 
     @Column(name = "name", length = 120, nullable = false)
     private String name;
