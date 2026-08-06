@@ -71,7 +71,26 @@ dependencies {
     // jar that the marker points at. Pinned to 1.9.0, the gradle-plugin 1.9.x line
     // that targets springdoc-openapi 2.x.
     api 'org.springdoc:springdoc-openapi-gradle-plugin:1.9.0'
-}
+
+    // PoC: static OpenAPI spec generation (no app fork, no DB).
+    // The build-plugin's StaticOpenApiGenMain (child JVM entry point)
+    // needs springdoc-openapi-starter-common at runtime to call
+    // OpenAPIService.getOpenApi() programmatically. We declare it
+    // `compileOnly` so the build-plugin's compile classpath can import
+    // io.swagger.v3.oas.models.OpenAPI and org.springdoc.core.*, but
+    // the jar is NOT shipped on every consumer's plugin classpath —
+    // the consumer's own runtimeClasspath provides it at the moment
+    // the child JVM forks. Pinned to 2.8.8 to match the consumer's
+    // springdoc-openapi-starter-webmvc-ui version (see
+    // SpringServicePlugin.configureDependencies).
+    compileOnly 'org.springdoc:springdoc-openapi-starter-common:2.8.8'
+
+    // AnnotationConfigWebApplicationContext (the Spring web ApplicationContext
+    // we use in the child JVM). springdoc-openapi-starter-common is a
+    // compileOnly dep so the build-plugin can import OpenAPIService and
+    // SpringDocConfiguration classes; the consumer's runtimeClasspath
+    // provides them at child-JVM fork time.
+    compileOnly 'org.springframework:spring-web:6.2.5'}
 
 gradlePlugin {
     plugins {
@@ -94,6 +113,17 @@ gradlePlugin {
         springServicePlugin {
             id = "archipelago.spring-service"
             implementationClass = "com.archipelago.plugins.spring.SpringServicePlugin"
+        }
+        // PoC plugin: registers a `generateOpenApiDocsStatic` task that
+        // produces the OpenAPI spec without forking the Spring Boot app
+        // (no DB, no Redis, no Kafka, no servlet container). See
+        // dev-log/openapi-static-gen-poc.md for the design rationale and
+        // SpringServicePlugin to confirm this PoC is NOT yet integrated
+        // into archipelago.spring-service — applied directly to the
+        // example's build.gradle for now.
+        springServiceOpenApiPocPlugin {
+            id = "archipelago.spring-service-openapi-poc"
+            implementationClass = "com.archipelago.plugins.spring.StaticOpenApiGenPlugin"
         }
         pulumiPlugin {
             id = "archipelago.pulumi"

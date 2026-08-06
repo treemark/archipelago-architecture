@@ -44,7 +44,7 @@ class SpringServicePlugin implements Plugin<Project> {
         configureJava(project)
         configureSourceSets(project)
         configureDependencies(project)
-        configureOpenApiGeneration(project)
+        // PoC: configureOpenApiGeneration(project) -- disabled; see dev-log/openapi-static-gen-poc.md
         configureDockerImageName(project)
     }
 

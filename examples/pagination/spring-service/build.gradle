@@ -1,10 +1,21 @@
 plugins {
     id "archipelago.spring-service"
+    // PoC plugin: generates OpenAPI spec without forking the app (no DB required).
+    // See dev-log/openapi-static-gen-poc.md. NOT yet integrated into archipelago.spring-service.
+    id "archipelago.spring-service-openapi-poc"
 }
 
 description = 'examples-pagination-spring-service — standalone paginated table example (BFF)'
 
 dependencies {
+    // PoC: archipelago.spring-service's configureDependencies is supposed
+    // to add spring-boot-starter-web + springdoc-openapi-starter-webmvc-ui
+    // but that body is commented out in the plugin. For the PoC we add them
+    // here directly so the runtimeClasspath has what StaticOpenApiGenMain needs.
+    def sbVersion = project.findProperty('spring-boot.version') ?: '3.4.5'
+    implementation "org.springframework.boot:spring-boot-starter-web:${sbVersion}"
+    implementation "org.springdoc:springdoc-openapi-starter-webmvc-ui:2.8.8"
+
     // Framework's vendor-neutral JPA conventions (entity base, repository
     // marker, JPA-side pagination adapter, auditing + transaction config,
     // Testcontainers support). Replaces the manual spring-boot-starter-data-jpa
@@ -39,6 +50,13 @@ dependencies {
     // ships postgres JDBC 42.7.x via its BOM, but archipelago.spring-service
     // does not apply the dependency-management plugin — pin explicitly).
     runtimeOnly 'org.postgresql:postgresql:42.7.4'
+
+    // PoC: springdoc-openapi-starter-common is needed by the static
+    // OpenAPI generator child JVM (it calls org.springdoc.core.* classes
+    // at runtime). The webmvc starter pulls in springdoc-openapi-common
+    // (the parent), not -starter-common (the autoconfig-bearing module).
+    // Added here as runtimeOnly; not part of production app bootstrap.
+    runtimeOnly 'org.springdoc:springdoc-openapi-starter-common:2.8.8'
 
     // Test runner + Testcontainers. The integration test uses JUnit Jupiter
     // (`@Test` from `org.junit.jupiter.api`, `@DynamicPropertySource` from
