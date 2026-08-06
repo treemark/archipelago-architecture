@@ -1,29 +1,123 @@
-// core/spring/pagination — the framework's JPA-agnostic server-side pagination
-// contract. This module declares the wire shape (PaginationRequest,
-// PaginationResponse), the JPA-agnostic PaginationMapper, and the validation
-// exception.
+// core/spring/jpa — vendor-neutral JPA conventions for the framework.
+//
+// This module owns the reusable, JPA-flavoured building blocks that
+// Spring services in the archipelago consume via `implementation
+// project(':core:spring:jpa')`. It is deliberately:
+//
+//   * Vendor-neutral. No JDBC driver, no `flyway-database-<vendor>`
+//     module, no `@Container PostgreSQLContainer` — the consuming
+//     service picks its own database. We own `flyway-core` because
+//     the core artifact is the same regardless of vendor; the
+//     vendor-specific support modules stay in the caller.
+//   * Version-property driven. No `io.spring.dependency-management`
+//     plugin (it has been removed from `archipelago.spring-service`
+//     per the user's preference). Spring Boot's BOM-equivalent
+//     versions are passed in via `spring-boot.version` in
+//     `gradle.properties`; consumers override per-project if they
+//     need to. Flyway is a single-artifact dep, pinned via
+//     `flyway.version` with a documented default.
+//   * JPA-aware, persistence-engine-agnostic. We depend on
+//     `spring-data-jpa` (which transitively brings Hibernate 6 +
+//     `spring-data-commons`) but we do not assume Postgres. The
+//     `JpaConfiguration` enforces UTC and snake-case naming, but
+//     leaves `ddl-auto` to the caller's `application.yml` (because
+//     dev / test / prod want different values).
+//   * Pagination-aware. We depend on `core:spring:pagination` (the
+//     JPA-free wire contract) and provide a `JpaPaginationMapper`
+//     that adapts `org.springframework.data.domain.Page<T>` to
+//     `PaginationResponse<T>`. This replaces the "one-liner in the
+//     caller" footnote that lived in `core/spring/pagination/README.md`.
 //
 // Dependency policy:
-//   * `archipelago.spring-lib` (applied via the parent core/spring/build.gradle
-//     `allprojects { apply plugin: 'archipelago.spring-lib' }`) provides Lombok
-//     and `spring-boot-starter` (which brings spring-core, spring-context, etc.,
-//     but NOT spring-data-commons).
-//   * We do NOT add `spring-boot-starter-data-jpa` here — JPA is the caller's
-//     concern, and the framework's `archipelago.spring-lib` plugin deliberately
-//     does not pull it in. Instead we add the narrower `spring-data-commons`
-//     artifact, which provides the `Pageable` and `Sort` types the mapper
-//     returns without bringing in `jakarta.persistence` or any JPA provider.
-//   * Anything JPA-specific (Hibernate, spring-data-jpa, entity-manager) is the
-//     consuming service's responsibility.
+//   * `archipelago.spring-lib` (applied via the parent
+//     `core/spring/build.gradle`) provides Lombok, the shared
+//     `api`-scope deps (commons-lang3, snakeyaml, jackson-dataformat-xml,
+//     symplegit), and `spring-boot-starter` (which brings spring-core,
+//     spring-context, etc., but NOT spring-data-jpa).
+//   * `spring-boot-starter-data-jpa` is the one framework-wide JPA
+//     dep this module adds. It transitively brings Hibernate 6 and
+//     `spring-data-commons` (so the `Pageable` / `Sort` types the
+//     adapter uses are on the classpath without us redeclaring
+//     `spring-data-commons` like `core/spring/pagination` does).
+//   * `flyway-core` is wired here because every consumer that uses
+//     Flyway needs it. Vendor modules (Postgres, MySQL, ...) stay
+//     in the consuming service.
 //
-// Versioning: spring-data-commons version is pinned to match Spring Boot
-// (Spring Data 2024.0.x is the line that ships with Spring Boot 3.4.x).
-// The version property `spring-boot.version` is set in gradle.properties; we
-// derive the spring-data version from it for the common case, but allow
-// override via the `spring-data-commons.version` property.
+// Test support:
+//   * `spring-boot-testcontainers` (test scope) wires the
+//     `JdbcDatabaseContainer` Spring Boot auto-config.
+//   * `org.testcontainers:junit-jupiter` (test scope) provides the
+//     `@Testcontainers` JUnit 5 extension. The vendor container
+//     (`PostgreSQLContainer`, `MySQLContainer`, ...) is the
+//     caller's choice — the `TestcontainersSupport` base class in
+//     this lib is vendor-neutral.
+
+plugins {
+    id 'archipelago.spring-lib'
+}
+
+description = 'core-spring-jpa — vendor-neutral JPA conventions (entity base, repository base, pagination adapter, testcontainers test-support)'
 
 dependencies {
-    String springDataCommonsVersion = project.findProperty('spring-data-commons.version')
-        ?: project.findProperty('spring-boot.version')
-    implementation "org.springframework.data:spring-data-commons:${springDataCommonsVersion}"
+    // The JPA-free pagination wire contract. We depend on it (not the
+    // other way around) so `archipelago.spring-lib` stays JPA-free.
+    implementation project(':core:spring:pagination')
+
+    // Vendor-neutral JPA starter. Version derived from the
+    // framework-wide `spring-boot.version` property (Spring Data
+    // 2024.0.x is the line that ships with Spring Boot 3.4.x). The
+    // spring-data-commons transitive of starter-data-jpa already
+    // brings Pageable / Sort, so we don't redeclare it the way
+    // `core/spring/pagination` does for its JPA-free case.
+    def springBootVersion = project.findProperty('spring-boot.version')
+    implementation "org.springframework.boot:spring-boot-starter-data-jpa:${springBootVersion}"
+
+    // Flyway core (vendor-agnostic). Vendor-specific support modules
+    // (flyway-database-postgresql, flyway-database-mysql, ...) stay
+    // in the consuming service. Pinned via `flyway.version` with a
+    // documented default; Spring Boot 3.4 ships Flyway 10.
+    def flywayVersion = project.findProperty('flyway.version') ?: '10.20.0'
+    implementation "org.flywaydb:flyway-core:${flywayVersion}"
+
+    // UUIDv7 generator (TimeBasedEpochGenerator) used by
+    // UuidVersionJavaType for the @Version column. `api` scope (not
+    // `implementation`) so every consumer of :core:spring:jpa that
+    // extends ArchipelagoEntity gets the right version of the right
+    // library automatically — this is the framework's "opinionated
+    // full-stack glue" positioning (see
+    // dev-log/pagination-table-skeleton.md session 3). If a consumer
+    // adds their own java-uuid-generator dep for an unrelated reason,
+    // Gradle's `api` resolution forces a single version and any
+    // conflict fails the build fast. Hard-coded 5.1.0 (not a Gradle
+    // property) because the library has no transitive fanout that
+    // needs to stay in sync with other deps — a la `spring-boot.version`
+    // or `flyway.version`.
+    api 'com.fasterxml.uuid:java-uuid-generator:5.1.0'
+
+    // Test-support annotations (TestcontainersSupport, AbstractTestcontainersIT)
+    // are shipped in src/main/java so consumers can reference them as
+    // public API. The deps below are `compileOnly` because the lib never
+    // uses them at runtime — the consumer's own test classpath brings
+    // them in. If we put them in `implementation`, every consumer would
+    // transitively pull in spring-boot-test + Testcontainers, which is
+    // exactly the leak we're trying to avoid.
+    // AutoConfigureTestDatabase lives in -test-autoconfigure (not in
+    // -test), so both jars are needed at compile time. -test brings
+    // @SpringBootTest and the rest of the spring-boot-test API;
+    // -test-autoconfigure brings the per-test-slice annotations.
+    compileOnly "org.springframework.boot:spring-boot-test:${springBootVersion}"
+    compileOnly "org.springframework.boot:spring-boot-test-autoconfigure:${springBootVersion}"
+    compileOnly 'org.testcontainers:junit-jupiter:1.20.4'
+
+    // Test runtime — used by the lib's own tests.
+    //
+    // spring-boot-testcontainers wires the JdbcDatabaseContainer Spring
+    // Boot auto-config. The vendor container stays in the consumer.
+    // junit-jupiter is the canonical JUnit 5 platform (used alongside
+    // JUnit 4 which SpringLibPlugin already provides). mockito-core is
+    // the standard mocking library; it's a test-only dep so consumers
+    // don't pull it in transitively.
+    testImplementation "org.springframework.boot:spring-boot-testcontainers:${springBootVersion}"
+    testImplementation 'org.testcontainers:junit-jupiter:1.20.4'
+    testImplementation 'org.mockito:mockito-core:5.14.2'
 }

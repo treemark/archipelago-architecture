@@ -13,6 +13,7 @@ include("core:spring:logger")
 include("core:spring:monitor")
 include("core:spring:authentication:google")
 include("core:spring:pagination")
+include("core:spring:jpa")
 include("core:spring:form")
 
 include("core:react")

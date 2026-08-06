@@ -20,7 +20,7 @@ dependencies {
     // artifact is not used by this example (no XML serialization), so the
     // exclusion is safe. See https://github.com/hibernate/hibernate-orm/issues/7300
     // for the upstream bug report.
-    implementation('org.springframework.boot:spring-boot-starter-data-jpa') {
+    implementation('org.springframework.boot:spring-boot-starter-data-jpa:$springBootVersion') {
         exclude group: 'org.glassfish.jaxb', module: 'jaxb-runtime'
     }
 

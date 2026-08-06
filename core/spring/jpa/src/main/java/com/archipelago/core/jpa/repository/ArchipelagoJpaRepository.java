@@ -1,0 +1,43 @@
+package com.archipelago.core.jpa.repository;
+
+import com.archipelago.core.jpa.entity.ArchipelagoEntity;
+import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.repository.NoRepositoryBean;
+
+import java.util.UUID;
+
+/**
+ * Marker interface for archipelago JPA repositories.
+ *
+ * <p>Consuming services extend this interface instead of
+ * {@link JpaRepository} directly, so the framework can:
+ *
+ * <ul>
+ *   <li>Find every framework-managed repository via
+ *       {@code Repositories#findAll()} (Spring Data's built-in
+ *       mechanism for reflecting on repository interfaces).</li>
+ *   <li>Apply cross-cutting concerns (auditing configuration,
+ *       soft-delete, multi-tenancy) in a future iteration without
+ *       touching every repository in every consumer.</li>
+ * </ul>
+ *
+ * <p>The {@code @NoRepositoryBean} annotation tells Spring Data not
+ * to try to instantiate this interface itself — only its concrete
+ * subinterfaces become beans.
+ *
+ * <p>Usage:
+ *
+ * <pre>{@code
+ * public interface BeachRepository extends ArchipelagoJpaRepository<Beach> { }
+ * }</pre>
+ *
+ * <p>Note: only extends {@link ArchipelagoEntity} subclasses. For
+ * entities that extend {@link com.archipelago.core.jpa.entity.LongVersionedEntity}
+ * (the {@code Long}-version variant), the repository still works
+ * because the primary-key type ({@link UUID}) is identical — only
+ * the version-column Java type differs.
+ */
+@NoRepositoryBean
+public interface ArchipelagoJpaRepository<T extends ArchipelagoEntity>
+        extends JpaRepository<T, UUID> {
+}

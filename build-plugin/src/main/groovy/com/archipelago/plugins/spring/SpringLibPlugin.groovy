@@ -25,17 +25,24 @@ class SpringLibPlugin implements Plugin<Project> {
         // Library publishing to GitHub Packages' Maven registry.
         project.plugins.apply(MavenGithubPackagesPublishPlugin.PLUGIN_ID)
 
-        // Standard directory structure
-        project.sourceSets {
-            main {
-                java {
-                    srcDir 'src/main/java'
-                }
-                resources {
-                    srcDir 'src/main/resources'
-                }
-            }
-        }
+        // Source-set layout.
+        //
+        // The `java-library` plugin (applied above) already registers
+        // `src/main/java` and `src/main/resources` as the standard
+        // source-set directories. Earlier versions of this plugin
+        // re-declared them in a `sourceSets { main { ... } }` block,
+        // which is a no-op for the `src/main/java` directory but
+        // causes `processResources` to fail with "Entry ... is a
+        // duplicate but no duplicate handling strategy has been set"
+        // the moment a consumer ships a non-empty `src/main/resources/`
+        // (e.g. a `META-INF/spring/...AutoConfiguration.imports` file).
+        //
+        // Mirrors the analogous note in `SpringServicePlugin.apply` —
+        // the same latent bug surfaced in `archipelago.spring-service`
+        // first; this lib hit it on the very first non-empty
+        // `src/main/resources/` consumer (the new `core/spring/jpa`).
+        // Do not add the re-declaration back without also setting a
+        // `duplicatesStrategy` on `processResources`.
 
         configureDependencies(project)
     }

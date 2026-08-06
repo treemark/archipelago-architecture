@@ -16,13 +16,13 @@ Defines the wire shape every paginated endpoint in the framework speaks:
 
 - **No JPA.** This module never imports `jakarta.persistence` or
   `org.springframework.data.domain.Page`. Adapting a JPA `Page<T>` to a
-  `PaginationResponse<T>` is a one-liner in the caller:
+  `PaginationResponse<T>` lives in the JPA lib:
 
   ```java
-  Page<SeaShellRow> page = seaShellRepository.findPage(pageable);
-  return new PaginationResponse<>(page.getContent(), page.getTotalElements());
+  return JpaPaginationMapper.toResponse(seaShellRepository.findPage(pageable));
   ```
 
+  See `core/spring/jpa`'s `JpaPaginationMapper` for the implementation.
   The split keeps `archipelago.spring-lib` free of JPA — see
   `build-plugin/.../spring/SpringLibPlugin.groovy`. Libraries that do
   not use JPA are not forced to drag it in.
