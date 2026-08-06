@@ -21,7 +21,17 @@ include("core:react:pagination")
 
 include("core:pulumi")
 
-// Island: atoll (master shell + BFF + IaC)
+// Examples: standalone reference islands (one per example, no production shared
+// infrastructure). Each example is self-contained and demonstrates a slice of the
+// framework. Atoll (commented below) is the framework's own production-shaped
+// shell; examples are the lighter-weight demo islands.
+include("examples")
+include("examples:pagination")
+include("examples:pagination:spring-service")
+// examples:pagination:react-ui is intentionally NOT included yet. The directory
+// exists as a build.gradle stub from earlier scaffolding; the React UI side of
+// the pagination example is deferred to a follow-up session.
+
 //include("atoll")
 //include("atoll:atoll-react-ui")
 //include("atoll:atoll-react-lib")

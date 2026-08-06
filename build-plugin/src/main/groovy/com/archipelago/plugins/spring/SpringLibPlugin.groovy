@@ -69,8 +69,6 @@ class SpringLibPlugin implements Plugin<Project> {
             testCompileOnly          "org.projectlombok:lombok:${lombokVersion}"
             testAnnotationProcessor  "org.projectlombok:lombok:${lombokVersion}"
 
-            // Shared across every spring-lib consumer (was previously in
-            // core/spring/build.gradle under a broken allprojects wrapper).
             api 'org.apache.commons:commons-lang3:3.12.0'
             api 'org.yaml:snakeyaml:1.33'
             api 'com.fasterxml.jackson.dataformat:jackson-dataformat-xml:2.11.1'

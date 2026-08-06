@@ -1,4 +1,29 @@
+// core/spring/pagination — the framework's JPA-agnostic server-side pagination
+// contract. This module declares the wire shape (PaginationRequest,
+// PaginationResponse), the JPA-agnostic PaginationMapper, and the validation
+// exception.
+//
+// Dependency policy:
+//   * `archipelago.spring-lib` (applied via the parent core/spring/build.gradle
+//     `allprojects { apply plugin: 'archipelago.spring-lib' }`) provides Lombok
+//     and `spring-boot-starter` (which brings spring-core, spring-context, etc.,
+//     but NOT spring-data-commons).
+//   * We do NOT add `spring-boot-starter-data-jpa` here — JPA is the caller's
+//     concern, and the framework's `archipelago.spring-lib` plugin deliberately
+//     does not pull it in. Instead we add the narrower `spring-data-commons`
+//     artifact, which provides the `Pageable` and `Sort` types the mapper
+//     returns without bringing in `jakarta.persistence` or any JPA provider.
+//   * Anything JPA-specific (Hibernate, spring-data-jpa, entity-manager) is the
+//     consuming service's responsibility.
+//
+// Versioning: spring-data-commons version is pinned to match Spring Boot
+// (Spring Data 2024.0.x is the line that ships with Spring Boot 3.4.x).
+// The version property `spring-boot.version` is set in gradle.properties; we
+// derive the spring-data version from it for the common case, but allow
+// override via the `spring-data-commons.version` property.
 
 dependencies {
-    // Shared Spring logic dependencies
+    String springDataCommonsVersion = project.findProperty('spring-data-commons.version')
+        ?: project.findProperty('spring-boot.version')
+    implementation "org.springframework.data:spring-data-commons:${springDataCommonsVersion}"
 }

@@ -1,0 +1,52 @@
+plugins {
+    id "archipelago.spring-service"
+}
+
+description = 'examples-pagination-spring-service — standalone paginated table example (BFF)'
+
+dependencies {
+    // Framework's server-side pagination contract (PaginationRequest, PaginationResponse, mapper)
+    implementation project(':core:spring:pagination')
+
+    // JPA + Flyway are not part of the archipelago.spring-lib shared deps (by design:
+    // not every spring library uses JPA). The example pulls them in here. See
+    // build-plugin/.../spring/SpringLibPlugin.groovy for the lib-side dep list.
+    //
+    // The `exclude` on jaxb-runtime is a workaround for a Hibernate 6.6 + Gradle
+    // resolution bug: Hibernate's POM declares a transitive dep on
+    // `org.glassfish.jaxb:jaxb-runtime:0.0.1-SNAPSHOT` — a placeholder version
+    // that does not exist on Maven Central. Gradle refuses to resolve the
+    // placeholder strictly, which fails the test runtime classpath. The runtime
+    // artifact is not used by this example (no XML serialization), so the
+    // exclusion is safe. See https://github.com/hibernate/hibernate-orm/issues/7300
+    // for the upstream bug report.
+    implementation('org.springframework.boot:spring-boot-starter-data-jpa') {
+        exclude group: 'org.glassfish.jaxb', module: 'jaxb-runtime'
+    }
+
+    // Flyway 10 (shipped with Spring Boot 3.4) split database support into a separate
+    // artifact per vendor. Postgres support lives in flyway-database-postgresql.
+    implementation 'org.flywaydb:flyway-core'
+    implementation 'org.flywaydb:flyway-database-postgresql'
+
+    // Production DB driver. runtimeOnly — never imported in source.
+    runtimeOnly 'org.postgresql:postgresql'
+
+    // Testcontainers for the integration test. The test spins up a real Postgres
+    // container (matches production per the team's "same DB in tests and examples
+    // as we would in production" decision) and runs Flyway + JPA against it.
+    testImplementation 'org.springframework.boot:spring-boot-testcontainers'
+    testImplementation 'org.testcontainers:junit-jupiter'
+    testImplementation 'org.testcontainers:postgresql'
+}
+
+// Include `*IT` integration-test classes in the standard `test` task. The
+// default Gradle include patterns are `*Test` and `*Tests`; the `*IT`
+// suffix (Maven-Failsafe convention) is used here for tests that spin up
+// real infrastructure (Testcontainers Postgres) and would be slow enough
+// to warrant a separate `integrationTest` task in a larger project. For
+// the example, a single `test` task that runs everything is sufficient.
+tasks.named('test') {
+    useJUnitPlatform()
+    include '**/*Test.class', '**/*Tests.class', '**/*IT.class'
+}
