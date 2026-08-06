@@ -22,6 +22,11 @@ import org.gradle.api.Project
  *   repo root picks up node modules alongside Java modules
  * - Library publishing to GitHub Packages' npm registry via
  *   {@link NpmGithubPackagesPublishPlugin}
+ * - Auto-provisions a minimal project structure (package.json,
+ *   tsconfig.json, src/index.ts) when applied to an empty directory, so
+ *   `./gradlew assemble` succeeds out-of-the-box. See
+ *   {@link ReactScaffoldingSupport}. Disable with
+ *   `-Parchipelago.react-lib.autoProvision=false`.
  *
  * Usage in react-lib build.gradle:
  *   plugins {
@@ -39,6 +44,16 @@ class ReactLibPlugin implements Plugin<Project> {
 
         // Determine artifact name for publishing
         def artifactName = PublishUtils.determineArtifactName(project)
+
+        // Auto-provision a minimal package.json / tsconfig.json /
+        // src/index.ts if the developer hasn't scaffolded them yet.
+        // Without a package.json, the com.github.node-gradle.node
+        // plugin's PnpmInstallTask fails configuration with
+        // 'packageJsonFile doesn't have a configured value'. The
+        // provisioner is a no-op when any of the three files already
+        // exists, so developer customisations are never overwritten.
+        // Disable with -Parchipelago.react-lib.autoProvision=false.
+        ReactScaffoldingSupport.provisionMinimalReactProject(project, 'library')
 
         // Node configuration - versions from gradle.properties with sensible defaults
         def nodeVersion = project.findProperty('node.version') ?: '22.13.0'

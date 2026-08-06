@@ -43,6 +43,15 @@ class ReactContainerPlugin implements Plugin<Project> {
         // Docker image name from PublishUtils
         project.ext.dockerImageName = PublishUtils.determineDockerImageName(project)
 
+        // Auto-provision a minimal package.json / tsconfig.json /
+        // src/index.ts if the developer hasn't scaffolded them yet.
+        // Same rationale as ReactLibPlugin: the com.github.node-gradle.node
+        // plugin's PnpmInstallTask fails configuration without a
+        // package.json. No-op when any of the three files already
+        // exists. Disable with
+        // -Parchipelago.react-container.autoProvision=false.
+        ReactScaffoldingSupport.provisionMinimalReactProject(project, 'container')
+
         // Node + pnpm configuration. Defaults mirror ReactLibPlugin so
         // every react-* consumer provisions Node/pnpm identically via
         // gradle.properties.

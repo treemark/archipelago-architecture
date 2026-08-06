@@ -46,21 +46,32 @@ class SpringLibPlugin implements Plugin<Project> {
 
     /**
      * Standard Spring library dependencies, applied to every archipelago.spring-lib
-     * consumer. Mirrors {@link SpringServicePlugin#configureDependencies}: Lombok
-     * version is read from the {@code lombok.version} Gradle property (with a
-     * sensible default) and wired into all four configurations so it works for
-     * both production and test code.
+     * consumer. Mirrors {@link SpringServicePlugin#configureDependencies}.
      *
-     * Also adds the shared `api`-scope dependencies that the original
-     * {@code core/spring/build.gradle} tried to push down to submodules via
-     * {@code allprojects { dependencies { dependencies { ... } } } }. That
-     * wrapper targeted the root project rather than the java-library-applyed
-     * children, so the deps never landed. Putting them here ensures they apply
-     * to every consumer that opts in via {@code id 'archipelago.spring-lib'}.
+     * <p>Version resolution: each consumer reads {@code lombok.version} and
+     * {@code spring-boot.version} from its own {@code gradle.properties}; if
+     * neither is set, the hardcoded defaults below apply. The plugin does
+     * <em>not</em> write either property back onto the consumer — an earlier
+     * draft used {@code project.setProperty(...)} which fails with
+     * "Could not set unknown property …" because that method is reserved for
+     * Gradle's own keys ({@code project}, {@code name}, {@code version},
+     * {@code group}, …). {@code gradle.properties} is the framework-wide
+     * source of truth for these values; see
+     * {@code build-plugin/README.md} "Property reference".
+     *
+     * <p>Also adds the shared {@code api}-scope dependencies that the
+     * original {@code core/spring/build.gradle} tried to push down to
+     * submodules via {@code allprojects { dependencies { dependencies { ... } } }}.
+     * That wrapper targeted the root project rather than the
+     * java-library-applied children, so the deps never landed. Putting them
+     * here ensures they apply to every consumer that opts in via
+     * {@code id 'archipelago.spring-lib'}.
      */
-    private void configureDependencies(Project project) {
+    static public void configureDependencies(Project project) {
         def lombokVersion = project.findProperty('lombok.version') ?: '1.18.34'
-        def springBootVersion = project.findProperty('spring.boot.version') ?: '3.4.6'
+        def springBootVersion = project.findProperty('spring-boot.version') ?: '3.4.6'
+        project.ext.set("lombok.version",lombokVersion);
+        project.ext.set("spring-boot.version",springBootVersion)
 
         project.dependencies {
             // Lombok — annotation processor + compileOnly for main and test

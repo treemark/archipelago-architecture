@@ -55,7 +55,9 @@ class SpringServicePlugin implements Plugin<Project> {
     private void applyPlugins(Project project) {
         project.plugins.apply('java')
         project.plugins.apply('org.springframework.boot')
-        project.plugins.apply('io.spring.dependency-management')
+        project.plugins.apply('java-library')
+
+//        project.plugins.apply('io.spring.dependency-management')
     }
 
     // -------------------------------------------------------------------------
@@ -100,26 +102,27 @@ class SpringServicePlugin implements Plugin<Project> {
     // -------------------------------------------------------------------------
 
     private void configureDependencies(Project project) {
-        def lombokVersion = project.findProperty('lombok.version') ?: '1.18.34'
-
-        project.dependencies {
-            // Spring Boot starters
-            implementation 'org.springframework.boot:spring-boot-starter-web'
-            implementation 'org.springframework.boot:spring-boot-starter-actuator'
-            implementation 'org.springframework.boot:spring-boot-starter-validation'
-
-            // Springdoc OpenAPI — generates openapi.yaml consumed by react-ui generateApiClient
-            implementation 'org.springdoc:springdoc-openapi-starter-webmvc-ui:2.8.8'
-
-            // Lombok
-            compileOnly        "org.projectlombok:lombok:${lombokVersion}"
-            annotationProcessor "org.projectlombok:lombok:${lombokVersion}"
-            testCompileOnly    "org.projectlombok:lombok:${lombokVersion}"
-            testAnnotationProcessor "org.projectlombok:lombok:${lombokVersion}"
-
-            // Test
-            testImplementation 'org.springframework.boot:spring-boot-starter-test'
-        }
+        SpringLibPlugin.configureDependencies(project);
+//        def lombokVersion = project.findProperty('lombok.version') ?: '1.18.34'
+//
+//        project.dependencies {
+//            // Spring Boot starters
+//            implementation 'org.springframework.boot:spring-boot-starter-web'
+//            implementation 'org.springframework.boot:spring-boot-starter-actuator'
+//            implementation 'org.springframework.boot:spring-boot-starter-validation'
+//
+//            // Springdoc OpenAPI — generates openapi.yaml consumed by react-ui generateApiClient
+//            implementation 'org.springdoc:springdoc-openapi-starter-webmvc-ui:2.8.8'
+//
+//            // Lombok
+//            compileOnly        "org.projectlombok:lombok:${lombokVersion}"
+//            annotationProcessor "org.projectlombok:lombok:${lombokVersion}"
+//            testCompileOnly    "org.projectlombok:lombok:${lombokVersion}"
+//            testAnnotationProcessor "org.projectlombok:lombok:${lombokVersion}"
+//
+//            // Test
+//            testImplementation 'org.springframework.boot:spring-boot-starter-test'
+//        }
     }
 
     // -------------------------------------------------------------------------
