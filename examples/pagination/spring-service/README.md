@@ -81,10 +81,15 @@ POSTGRES_USER=postgres POSTGRES_PASSWORD=postgres \
   ./gradlew :examples:pagination:spring-service:bootRun
 ```
 
-## Why no controller yet
+## Endpoints
 
-This session delivered entities + Flyway + the integration test only.
+| Method | Path           | Purpose                                            |
+|--------|----------------|----------------------------------------------------|
+| GET    | `/api/hello`   | Smoke-test greeting; identifies the BFF. Used to verify the static OpenAPI spec generator (`archipelago.spring-service-openapi`) produces a non-empty `paths` block. |
+
 The `SeaShellRepository.findPage(...)` JPQL `SELECT new` join query,
 the `SeaShellRow` projection, and the `SeaShellController` are
-deferred to a follow-up session. They will be the "shape" the React UI
-side consumes via the generated OpenAPI client.
+still deferred to a follow-up session — they will be the "shape"
+the React UI side consumes via the generated OpenAPI client. The
+`HelloController` is intentionally a no-dependency placeholder so
+the static spec task has something to scan today.

@@ -1,14 +1,18 @@
 plugins {
     id "archipelago.spring-service"
-    // PoC plugin: generates OpenAPI spec without forking the app (no DB required).
-    // See dev-log/openapi-static-gen-poc.md. NOT yet integrated into archipelago.spring-service.
-    id "archipelago.spring-service-openapi-poc"
+    // Opt-in plugin: adds spring-boot-starter-web +
+    // springdoc-openapi-starter-webmvc-ui to the consumer's
+    // implementation config and registers a
+    // `generateOpenApiDocsStatic` task. The service is a BFF with web
+    // endpoints, so it applies; a headless service (worker, batch,
+    // gRPC) would skip this plugin. See
+    // dev-log/openapi-static-gen-poc-pickup.md for the design.
+    id "archipelago.spring-service-openapi"
 }
 
-// PoC: the staticOpenApi DSL needs the consumer's @SpringBootApplication
+// The staticOpenApi DSL needs the consumer's @SpringBootApplication
 // FQCN. The plugin wrapper does not introspect bytecode to discover
-// the main class; we set it explicitly here. See
-// dev-log/openapi-static-gen-poc-pickup.md for the design.
+// the main class; we set it explicitly here.
 staticOpenApi {
     mainClass = 'com.archipelago.pagination.example.ExampleApplication'
 }
@@ -17,13 +21,11 @@ staticOpenApi {
 description = 'examples-pagination-spring-service — standalone paginated table example (BFF)'
 
 dependencies {
-    // PoC: archipelago.spring-service's configureDependencies is supposed
-    // to add spring-boot-starter-web + springdoc-openapi-starter-webmvc-ui
-    // but that body is commented out in the plugin. For the PoC we add them
-    // here directly so the runtimeClasspath has what StaticOpenApiGenMain needs.
-    def sbVersion = project.findProperty('spring-boot.version') ?: '3.4.5'
-    implementation "org.springframework.boot:spring-boot-starter-web:${sbVersion}"
-    implementation "org.springdoc:springdoc-openapi-starter-webmvc-ui:2.8.8"
+    // spring-boot-starter-web and springdoc-openapi-starter-webmvc-ui
+    // are added by archipelago.spring-service-openapi (above); consumers
+    // do not declare them. springdoc-openapi-starter-common lands
+    // transitively from -webmvc-ui.
+
 
     // Framework's vendor-neutral JPA conventions (entity base, repository
     // marker, JPA-side pagination adapter, auditing + transaction config,
@@ -60,23 +62,14 @@ dependencies {
     // does not apply the dependency-management plugin — pin explicitly).
     runtimeOnly 'org.postgresql:postgresql:42.7.4'
 
-    // PoC: springdoc-openapi-starter-common is needed by the static
-    // OpenAPI generator child JVM (it calls org.springdoc.core.* classes
-    // at runtime). The webmvc starter pulls in springdoc-openapi-common
-    // (the parent), not -starter-common (the autoconfig-bearing module).
-    // Added here as runtimeOnly; not part of production app bootstrap.
-    runtimeOnly 'org.springdoc:springdoc-openapi-starter-common:2.8.8'
-
-    // PoC: spring-test is needed by the static OpenAPI generator
-    // child JVM to construct a MockServletContext (so
-    // WebMvcAutoConfiguration's resourceHandlerMapping factory
-    // method doesn't fail with "No ServletContext set"). The
-    // MockServletContext class lives in spring-test. Pulled as
-    // runtimeOnly so the production app classpath is unchanged
-    // — only the child JVM the static-openapi task forks gets it.
-    // Already a testImplementation dep, but we need it on
-    // runtimeClasspath too. Version follows the same Spring-Boot
-    // BOM coordinate the testImplementation uses.
+    // spring-test is needed by the static OpenAPI generator child JVM
+    // to construct a MockServletContext (so WebMvcAutoConfiguration's
+    // resourceHandlerMapping factory method doesn't fail with "No
+    // ServletContext set"). MockServletContext lives in spring-test.
+    // Already a testImplementation dep via spring-boot-starter-test, but
+    // we also need it on runtimeClasspath so the forked child JVM can
+    // resolve it. Version follows the same Spring Boot 3.4 BOM
+    // coordinate as the testImplementation.
     runtimeOnly 'org.springframework:spring-test:6.2.6'
 
 

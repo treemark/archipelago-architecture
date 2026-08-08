@@ -74,3 +74,24 @@ environment issue, not a code issue.
 
 The `:core:spring:pagination` library tests do **not** require Docker
 and run on any host.
+
+## Local Postgres (docker compose)
+
+For running the spring-service against a real Postgres without
+Testcontainers (e.g. when iterating with `./gradlew ... :bootRun`),
+start the included `docker-compose.yaml`:
+
+```bash
+cd examples/pagination
+docker compose up -d            # start on localhost:5432
+# ... ./gradlew :examples:pagination:spring-service:bootRun ...
+docker compose down             # stop (keeps data in named volume)
+docker compose down -v          # stop + drop the named volume
+```
+
+The compose defaults (`postgres` / `postgres` /
+`pagination_example` on port `5432`) match
+`spring-service/src/main/resources/application.yml` exactly, so
+`bootRun` connects with no `POSTGRES_*` env-var overrides. The
+integration tests above still use Testcontainers and do not touch
+this compose service.
