@@ -59,62 +59,48 @@ dependencies {
     api 'org.springframework.boot:spring-boot-gradle-plugin:3.4.5'
     api 'io.spring.gradle:dependency-management-plugin:1.1.7'
 
-    // Required so SpringServicePlugin can `plugins.apply('org.springdoc.openapi-gradle-plugin')`
-    // on consumer modules. Same `api` (not `implementation`) rationale as the spring-boot
-    // dependency above — the gradle plugin artifact must be on the consumer's plugin
-    // classpath, not just on build-plugin's compile classpath. Pairs with
-    // springdoc-openapi-starter-webmvc-ui:2.8.8 already declared on the consumer's
-    // implementation classpath by SpringServicePlugin.configureDependencies.
-    // Note: the plugin ID is `org.springdoc.openapi-gradle-plugin` but the LIBRARY
-    // artifact (this dep) is `org.springdoc:springdoc-openapi-gradle-plugin` — the
-    // former is just a Gradle plugin-marker, the latter is the actual implementation
-    // jar that the marker points at. Pinned to 1.9.0, the gradle-plugin 1.9.x line
-    // that targets springdoc-openapi 2.x.
-    api 'org.springdoc:springdoc-openapi-gradle-plugin:1.9.0'
+    // (The old `org.springdoc:springdoc-openapi-gradle-plugin:1.9.0` `api` dep that
+    // SpringServicePlugin used to apply `org.springdoc.openapi-gradle-plugin` was
+    // removed when the OpenAPI generation path moved to archipelago.spring-service-openapi,
+    // which uses Springdoc 2.x programmatically via OpenAPIService.build() and does
+    // not need the gradle plugin artifact.)
 
-    // PoC: static OpenAPI spec generation (no app fork, no DB).
-    // The build-plugin's StaticOpenApiGenMain (child JVM entry point)
-    // needs springdoc-openapi-starter-common at runtime to call
-    // OpenAPIService.getOpenApi() programmatically. We declare it
-    // `compileOnly` so the build-plugin's compile classpath can import
-    // io.swagger.v3.oas.models.OpenAPI and org.springdoc.core.*, but
-    // the jar is NOT shipped on every consumer's plugin classpath —
-    // the consumer's own runtimeClasspath provides it at the moment
-    // the child JVM forks. Pinned to 2.8.8 to match the consumer's
-    // springdoc-openapi-starter-webmvc-ui version (see
-    // SpringServicePlugin.configureDependencies).
+    // Static OpenAPI spec generation (no app fork, no DB). The build-plugin's
+    // SpringOpenApiMain (child JVM entry point) imports io.swagger.v3.oas.models
+    // and org.springdoc.core.* to call OpenAPIService.build() programmatically.
+    // `compileOnly` so the build-plugin's compile classpath can resolve these
+    // symbols, but the jar is NOT shipped on every consumer's plugin classpath —
+    // the consumer's own runtimeClasspath (which gets springdoc via
+    // archipelago.spring-service-openapi) provides it at child-JVM fork time.
+    // Pinned to 2.8.8 to match the consumer's springdoc-openapi-starter-webmvc-ui
+    // version.
     compileOnly 'org.springdoc:springdoc-openapi-starter-common:2.8.8'
 
     // AnnotationConfigWebApplicationContext (the Spring web ApplicationContext
-    // we use in the child JVM). springdoc-openapi-starter-common is a
-    // compileOnly dep so the build-plugin can import OpenAPIService and
-    // SpringDocConfiguration classes; the consumer's runtimeClasspath
-    // provides them at child-JVM fork time.
+    // we use in the child JVM). compileOnly for the same reason as the
+    // springdoc entry above; the consumer's runtimeClasspath provides it at
+    // child-JVM fork time.
     compileOnly 'org.springframework:spring-web:6.2.5'
 
     // DefaultListableBeanFactory supertype for StubbingListableBeanFactory.
-    // compileOnly so the build-plugin can extend it; the consumer's
-    // runtimeClasspath provides it at child-JVM fork time. Pinned to
-    // 6.2.5 to match the spring-web version above (Spring Boot 3.4.x
-    // manages spring-framework 6.2.x via its BOM).
+    // compileOnly for the same reason as spring-web; pinned to 6.2.5 to match
+    // (Spring Boot 3.4.x manages spring-framework 6.2.x via its BOM).
     compileOnly 'org.springframework:spring-beans:6.2.5'
 
     // AnnotationConfigWebApplicationContext supertype for
-    // StubbingWebApplicationContext. compileOnly for the same reason
-    // as spring-beans above. Spring-web pulls this transitively at
-    // runtime, but the build-plugin's compile classpath doesn't
-    // resolve transitives, so declare it explicitly.
+    // StubbingWebApplicationContext. compileOnly for the same reason as
+    // spring-beans; spring-web pulls this transitively at runtime, but the
+    // build-plugin's compile classpath doesn't resolve transitives, so declare
+    // it explicitly.
     compileOnly 'org.springframework:spring-context:6.2.5'
 
-    // MockServletContext — used by StaticOpenApiGenMain to bind a
-    // no-op ServletContext to the StubbingWebApplicationContext so
-    // WebMvcAutoConfiguration's resourceHandlerMapping factory
-    // method doesn't fail with "No ServletContext set". The
-    // consumer (not the build-plugin) pulls spring-test as a
-    // runtimeOnly dep on its own runtimeClasspath; the
-    // build-plugin only needs it at compile time. Pinned to
-    // 6.2.6 to match the consumer's spring-boot 3.4.5 BOM
-    // version.
+    // MockServletContext — used by SpringOpenApiMain to bind a no-op
+    // ServletContext to the StubbingWebApplicationContext so
+    // WebMvcAutoConfiguration's resourceHandlerMapping factory method doesn't
+    // fail with "No ServletContext set". The consumer pulls spring-test as a
+    // runtimeOnly dep on its own runtimeClasspath; the build-plugin only needs
+    // it at compile time. Pinned to 6.2.6 to match the consumer's Spring Boot
+    // 3.4.5 BOM version.
     compileOnly 'org.springframework:spring-test:6.2.6'
 
     // Jakarta Servlet API — MockServletContext implements
@@ -149,16 +135,17 @@ gradlePlugin {
             id = "archipelago.spring-service"
             implementationClass = "com.archipelago.plugins.spring.SpringServicePlugin"
         }
-        // PoC plugin: registers a `generateOpenApiDocsStatic` task that
-        // produces the OpenAPI spec without forking the Spring Boot app
-        // (no DB, no Redis, no Kafka, no servlet container). See
-        // dev-log/openapi-static-gen-poc.md for the design rationale and
-        // SpringServicePlugin to confirm this PoC is NOT yet integrated
-        // into archipelago.spring-service — applied directly to the
-        // example's build.gradle for now.
-        springServiceOpenApiPocPlugin {
-            id = "archipelago.spring-service-openapi-poc"
-            implementationClass = "com.archipelago.plugins.spring.StaticOpenApiGenPlugin"
+        // Opt-in plugin for archipelago.spring-service consumers that have web
+        // endpoints. Registers `generateOpenApiDocsStatic` which produces
+        // openapi.json + openapi.yaml by scanning the runtime classpath via
+        // a stubbing Spring context (no app fork, no DB, no servlet container).
+        // Adds `spring-boot-starter-web` + `springdoc-openapi-starter-webmvc-ui`
+        // to the consumer's `implementation` config; consumers do not need to
+        // declare them. See dev-log/openapi-static-gen-poc-pickup.md for the
+        // design.
+        springServiceOpenApiPlugin {
+            id = "archipelago.spring-service-openapi"
+            implementationClass = "com.archipelago.plugins.spring.SpringOpenApiPlugin"
         }
         pulumiPlugin {
             id = "archipelago.pulumi"

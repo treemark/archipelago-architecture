@@ -4,30 +4,25 @@ import org.gradle.api.Plugin
 import org.gradle.api.Project
 
 /**
- * PoC plugin that registers a {@code generateOpenApiDocsStatic} task
- * on the consumer. The task produces the OpenAPI spec without forking
- * the Spring Boot application — no DB, no servlet container, no
- * external services. See
- * {@code dev-log/openapi-static-gen-poc-pickup.md} for the design.
+ * Opt-in plugin for {@code archipelago.spring-service} consumers
+ * that have web endpoints. Adds the web + springdoc stack to the
+ * consumer's {@code implementation} classpath and registers a
+ * {@code generateOpenApiDocsStatic} task that produces the OpenAPI
+ * spec without forking the consumer's Spring Boot application.
  *
- * <p><b>Scope (intentional PoC boundary):</b> this plugin is
- * separate from {@code archipelago.spring-service} and from
- * {@code SpringServicePlugin.groovy}. Consumers apply it
- * <b>in addition to</b> the existing {@code archipelago.spring-service}
- * plugin during the PoC. The old fork-based
- * {@code generateOpenApiDocs} task continues to run; the new
- * {@code generateOpenApiDocsStatic} produces a parallel
- * {@code build/openapi/openapi.{json,yaml}}. If the PoC is green,
- * the user will decide whether to (a) remove the old behaviour from
- * {@code SpringServicePlugin} and merge this plugin in, or (b) keep
- * this as an opt-in alternative.
+ * <p><b>Why opt-in:</b> a {@code spring-service} module can be
+ * headless — scheduled workers, message consumers, batch jobs, gRPC
+ * servers, etc. — and should not be forced to depend on
+ * {@code spring-boot-starter-web}. Apply this plugin on top of
+ * {@code archipelago.spring-service} only when the service exposes
+ * web endpoints and you want an OpenAPI spec for them.
  *
  * <p>Usage:
  *
  * <pre>{@code
  * plugins {
  *     id 'archipelago.spring-service'
- *     id 'archipelago.spring-service-openapi-poc'   // PoC
+ *     id 'archipelago.spring-service-openapi'
  * }
  * }</pre>
  *
@@ -44,14 +39,34 @@ import org.gradle.api.Project
  * <pre>{@code
  * staticOpenApi {
  *     mainClass         = 'com.archipelago.pagination.example.ExampleApplication'
- *     basePackages      = ['com.archipelago.pagination.example']   // deprecated
  *     realBeanPrefixes  = ['com.archipelago.pagination.example']   // auto-included by default for the project group
  * }
  * }</pre>
+ *
+ * <p>What this plugin does to the consumer:
+ * <ol>
+ *   <li>Adds {@code spring-boot-starter-web} and
+ *       {@code springdoc-openapi-starter-webmvc-ui} as
+ *       {@code implementation} dependencies (versions follow the
+ *       same {@code spring-boot.version} / {@code springdoc.version}
+ *       Gradle properties the rest of the framework reads).</li>
+ *   <li>Registers the {@code generateOpenApiDocsStatic} task. The
+ *       task's outputs ({@code build/openapi/openapi.json} and
+ *       {@code build/openapi/openapi.yaml}) are exposed via the
+ *       {@code archives} configuration so a sibling
+ *       {@code react-ui} module can declare them as a
+ *       {@code generateApiClient} input.</li>
+ *   <li>Wires {@code bootJar.dependsOn 'generateOpenApiDocsStatic'}
+ *       so the spec is always up-to-date when the executable jar is
+ *       built. Set
+ *       {@code tasks.named('generateOpenApiDocsStatic') { enabled = false }}
+ *       from the consumer to opt out of the bootJar edge without
+ *       disabling the spec task entirely.</li>
+ * </ol>
  */
-class StaticOpenApiGenPlugin implements Plugin<Project> {
+class SpringOpenApiPlugin implements Plugin<Project> {
 
-    /** DSL block for the PoC's configuration. */
+    /** DSL block for the spec generator's configuration. */
     static class StaticOpenApiExtension {
         /**
          * The consumer's {@code @SpringBootApplication} FQCN. Required.
@@ -63,14 +78,6 @@ class StaticOpenApiGenPlugin implements Plugin<Project> {
          * beans.
          */
         String mainClass = ''
-
-        /**
-         * Deprecated. Comma-separated packages for Springdoc to
-         * scan. With {@code mainClass} set, Springdoc derives the
-         * scan root from the main class's package automatically.
-         * Kept for back-compat with the previous PoC's DSL.
-         */
-        List<String> basePackages = []
 
         /**
          * Additional package prefixes to add to the stubbing
@@ -85,15 +92,33 @@ class StaticOpenApiGenPlugin implements Plugin<Project> {
     }
 
     void apply(Project project) {
+        // Add the web + springdoc stack to the consumer's compile
+        // classpath. springdoc-openapi-starter-webmvc-ui brings
+        // springdoc-openapi-starter-common transitively, so the
+        // child JVM (which only needs -starter-common at runtime)
+        // gets it automatically. The Spring Boot version follows
+        // the same `spring-boot.version` Gradle property the rest
+        // of the framework uses; springdoc is pinned to 2.8.8 to
+        // match the build-plugin's `compileOnly` reference (see
+        // build-plugin/build.gradle).
+        def sbVersion     = project.findProperty('spring-boot.version') ?: '3.4.5'
+        def springdocVer  = project.findProperty('springdoc.version')   ?: '2.8.8'
+        project.dependencies {
+            implementation "org.springframework.boot:spring-boot-starter-web:${sbVersion}"
+            implementation "org.springdoc:springdoc-openapi-starter-webmvc-ui:${springdocVer}"
+        }
+
         // Register the DSL extension. Consumers override
         // `mainClass` via the `staticOpenApi { ... }` block.
         def ext = project.extensions.create('staticOpenApi', StaticOpenApiExtension)
 
         // Register the task. The class is on the build-plugin classloader;
         // the consumer never needs to import it directly.
-        def genTask = project.tasks.register('generateOpenApiDocsStatic', StaticOpenApiGenTask) {
+        def genTask = project.tasks.register('generateOpenApiDocsStatic', SpringOpenApiTask) {
             group       = 'documentation'
-            description = 'PoC: generates OpenAPI spec without forking the Spring Boot app.'
+            description = 'Generates the OpenAPI spec by scanning the runtime classpath. ' +
+                'Does NOT boot the Spring Boot application, so it does not require a database ' +
+                'or any other external service to be running.'
 
             // Output directory. Note: `outputDir` is a `DirectoryProperty`;
             // we use `.set()` not `=` to mutate it (the property itself
@@ -107,9 +132,6 @@ class StaticOpenApiGenPlugin implements Plugin<Project> {
             // require classpath scanning); consumers set it in
             // the `staticOpenApi { mainClass = '...' }` block.
             mainClass.set(ext.mainClass)
-
-            // Deprecated: kept for back-compat.
-            basePackages.set(ext.basePackages)
 
             // The real-bean whitelist. The default
             // StubbingListableBeanFactory.DEFAULT_REAL_BEAN_PREFIXES
@@ -147,22 +169,21 @@ class StaticOpenApiGenPlugin implements Plugin<Project> {
             dependsOn 'compileJava', 'processResources'
         }
 
+        // Expose the spec as a resolvable artifact so react-ui
+        // build.gradle can reference it without hardcoding a path:
+        //   def openapiSpec = project(':my-island-spring-service')
+        //       .tasks.named('generateOpenApiDocsStatic').get().outputs.files
+        project.artifacts {
+            archives genTask
+        }
 
-        // NOTE: We deliberately do NOT re-wire `bootJar.dependsOn`
-        // here. The PoC leaves the old fork-based `generateOpenApiDocs`
-        // as the bootJar edge (added by `SpringServicePlugin`); the
-        // new static task is invoked manually via
-        // `./gradlew generateOpenApiDocsStatic` or wired up to whatever
-        // downstream task the consumer wants.
-        //
-        // The PoC's verification is:
-        //   1. `./gradlew :examples:pagination:spring-service:generateOpenApiDocsStatic`
-        //      succeeds WITHOUT a database running.
-        //   2. The produced `build/openapi/openapi.{json,yaml}` is
-        //      well-formed and contains the expected DTOs / controllers.
-        //
-        // Once verified, the next session (separate from this PoC)
-        // will decide whether to swap the bootJar edge over to this
-        // task or to keep both behaviours.
+        // Produce the spec before the executable jar is built so
+        // the contract artifact is always in sync with the service
+        // implementation. Consumers that want to skip the spec step
+        // can do so with:
+        //   tasks.named('generateOpenApiDocsStatic') { enabled = false }
+        project.tasks.named('bootJar').configure {
+            dependsOn genTask
+        }
     }
 }

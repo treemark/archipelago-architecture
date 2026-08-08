@@ -18,13 +18,13 @@ import java.util.List;
 import java.util.Locale;
 
 /**
- * Child-JVM entry point for the static OpenAPI spec generation
- * PoC.
+ * Child-JVM entry point for the static OpenAPI spec generator
+ * registered by {@code archipelago.spring-service-openapi}.
  *
  * <p>Runs in a forked JVM with the consumer's full
  * {@code runtimeClasspath} on the system classloader. The
- * build-plugin's {@code StaticOpenApiGenTask} is responsible for
- * launching this main class; consumers do not invoke it directly.
+ * {@code SpringOpenApiTask} is responsible for launching this main
+ * class; consumers do not invoke it directly.
  *
  * <p><b>Strategy:</b> bring up the consumer's full
  * {@code @SpringBootApplication} context via
@@ -44,11 +44,6 @@ import java.util.Locale;
  *       consumer's {@code @SpringBootApplication} FQCN. Used to
  *       register the configuration class with
  *       {@link StubbingWebApplicationContext}.</li>
- *   <li>{@code --base-packages <pkg1,pkg2,...>} — <i>optional,
- *       deprecated</i>. Comma-separated packages for Springdoc
- *       to scan. Not needed when {@code --main-class} is
- *       supplied (Springdoc uses the main class's package by
- *       default).</li>
  *   <li>{@code --output-dir <path>} — <b>required</b>. Directory
  *       to write {@code openapi.json} and {@code openapi.yaml}
  *       into.</li>
@@ -59,9 +54,9 @@ import java.util.Locale;
  *       conventionally added here.</li>
  * </ul>
  */
-public final class StaticOpenApiGenMain {
+public final class SpringOpenApiMain {
 
-    private StaticOpenApiGenMain() {
+    private SpringOpenApiMain() {
         // entry point
     }
 
@@ -98,7 +93,7 @@ public final class StaticOpenApiGenMain {
                 "--main-class '" + parsed.mainClass
                 + "' was not found on the runtime classpath. "
                 + "Check that the consumer's spring-service module is "
-                + "on the staticOpenApi runtimeClasspath.", e);
+                + "on the archipelago.spring-service-openapi runtimeClasspath.", e);
         }
         if (!isConfigurationClass(mainClass)) {
             // Walk the class's declared annotations and their
@@ -106,11 +101,7 @@ public final class StaticOpenApiGenMain {
             // simple `Configuration.class.isAssignableFrom(mainClass)`
             // check only works for direct annotation, NOT for
             // meta-annotation (e.g. @SpringBootApplication, which
-            // is itself @Configuration). See the diagnostic
-            // branch in the original simple check — it was
-            // catching this exact case (declared annotation was
-            // @SpringBootApplication, but isAssignableFrom was
-            // false).
+            // is itself @Configuration).
             StringBuilder diag = new StringBuilder();
             diag.append("--main-class '").append(parsed.mainClass)
                 .append("' is not a @Configuration class. ")
@@ -141,8 +132,7 @@ public final class StaticOpenApiGenMain {
         // start a servlet container — the MockServletContext is
         // just enough to satisfy the MVC autoconfig's contract.
         // MockServletContext comes from spring-test, which the
-        // consumer pulls in as a runtimeOnly dep (see
-        // examples/pagination/spring-service/build.gradle).
+        // consumer pulls in as a runtimeOnly dep.
         ctx.setServletContext(new MockServletContext());
 
         try {
@@ -180,7 +170,7 @@ public final class StaticOpenApiGenMain {
             String yaml = Yaml.pretty().writeValueAsString(openApi);
             Files.writeString(outDir.resolve("openapi.yaml"), yaml);
 
-            System.out.println("StaticOpenApiGen: wrote "
+            System.out.println("SpringOpenApi: wrote "
                 + outDir.resolve("openapi.json") + " and "
                 + outDir.resolve("openapi.yaml"));
         } finally {
@@ -315,21 +305,18 @@ public final class StaticOpenApiGenMain {
     /** Tiny argument parser — keeps this class self-contained. */
     static final class Args {
         final String mainClass;
-        final List<String> basePackages;
         final Path outputDir;
         final List<String> realBeanPrefixes;
 
-        private Args(String mainClass, List<String> basePackages,
-                     Path outputDir, List<String> realBeanPrefixes) {
+        private Args(String mainClass, Path outputDir,
+                     List<String> realBeanPrefixes) {
             this.mainClass = mainClass;
-            this.basePackages = basePackages;
             this.outputDir = outputDir;
             this.realBeanPrefixes = realBeanPrefixes;
         }
 
         static Args parse(String[] argv) {
             String main = null;
-            List<String> packages = null;
             Path out = null;
             List<String> realBeanPrefixes = null;
             for (int i = 0; i < argv.length; i++) {
@@ -338,11 +325,6 @@ public final class StaticOpenApiGenMain {
                         if (++i >= argv.length) throw new IllegalArgumentException(
                             "--main-class requires an argument");
                         main = argv[i];
-                    }
-                    case "--base-packages" -> {
-                        if (++i >= argv.length) throw new IllegalArgumentException(
-                            "--base-packages requires an argument");
-                        packages = List.of(argv[i].split(","));
                     }
                     case "--output-dir" -> {
                         if (++i >= argv.length) throw new IllegalArgumentException(
@@ -366,7 +348,7 @@ public final class StaticOpenApiGenMain {
             if (out == null) {
                 throw new IllegalArgumentException("--output-dir is required");
             }
-            return new Args(main, packages, out,
+            return new Args(main, out,
                 realBeanPrefixes == null ? List.of() : realBeanPrefixes);
         }
     }

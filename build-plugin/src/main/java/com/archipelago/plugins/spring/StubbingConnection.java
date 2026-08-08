@@ -6,11 +6,11 @@ import java.lang.reflect.Proxy;
 import java.sql.Connection;
 
 /**
- * Proxy {@link Connection} used by the static OpenAPI spec generation
- * child JVM. Hibernate's startup validation calls
- * {@link Connection#isValid(int)} to decide whether to skip a schema
- * check; this proxy returns {@code false} so Hibernate moves on
- * without trying to talk to a real database.
+ * Proxy {@link Connection} used by the static OpenAPI spec generator
+ * (see {@code archipelago.spring-service-openapi}). Hibernate's
+ * startup validation calls {@link Connection#isValid(int)} to decide
+ * whether to skip a schema check; this proxy returns {@code false}
+ * so Hibernate moves on without trying to talk to a real database.
  *
  * <p>Working methods:
  * <ul>

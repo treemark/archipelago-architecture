@@ -29,8 +29,7 @@ import java.util.List;
  * doesn't have. The stubbing bean factory short-circuits those
  * lookups so the OpenAPI scan completes cleanly.
  *
- * <p>Usage from the child JVM (see
- * {@code StaticOpenApiGenMain}):
+ * <p>Usage from the child JVM (see {@code SpringOpenApiMain}):
  * <pre>{@code
  * StubbingWebApplicationContext ctx = new StubbingWebApplicationContext(
  *     Arrays.asList("com.archipelago.pagination.example")

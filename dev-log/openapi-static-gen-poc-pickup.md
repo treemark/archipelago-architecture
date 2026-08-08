@@ -655,7 +655,39 @@ time, the iteration playbook is:
 | `examples/pagination/spring-service/build/openapi/openapi.json` | 2026-08-06 14:09 | New (generated). Well-formed OpenAPI 3.0.1 spec. Paths and components are empty (example has no @RestController). |
 | `examples/pagination/spring-service/build/openapi/openapi.yaml` | 2026-08-06 14:09 | New (generated). YAML form of the same spec. |
 
-### Recommended next steps
+### Session 3 — formalisation (added 2026-08-06)
+
+Session 2's PoC was promoted into a first-class opt-in
+plugin (`archipelago.spring-service-openapi`) and the old
+fork-based spec generation was removed from
+`SpringServicePlugin`. The new plugin owns both the web +
+springdoc stack (so `archipelago.spring-service` stays
+web-agnostic — headless services don't have to pull
+`spring-boot-starter-web`) and the `generateOpenApiDocsStatic`
+task. The `basePackages` DSL field was a deprecated
+pass-through from the PoC and is gone; the `springdoc-openapi-gradle-plugin`
+`api` dep and the `archipelago.spring-service-openapi-poc`
+plugin id are retired. File/class renames
+(`StaticOpenApiGen*` → `SpringOpenApi*`) match the new public
+name; the four `Stubbing*` files lost their "PoC" Javadoc
+tags and `StubbingWebApplicationContext`'s cross-reference
+to `StaticOpenApiGenMain` was updated to `SpringOpenApiMain`.
+The example's `build.gradle` now applies the new plugin id,
+drops the explicit web + springdoc dep declarations (the
+plugin adds them), and keeps the `spring-test:6.2.6`
+`runtimeOnly` dep that the child JVM needs for
+`MockServletContext`.
+
+### Verification
+
+`./gradlew :examples:pagination:spring-service:generateOpenApiDocsStatic`
+should still succeed without a Postgres / Redis / Kafka
+running. The produced `build/openapi/openapi.{json,yaml}` is
+expected to match Session 2's output verbatim: a
+well-formed `openapi: 3.0.1` document with empty `paths`
+and `components` (the example has no `@RestController` yet).
+
+## Recommended next steps
 
 1. **Add a `@RestController` to the example** so the next run
    produces a non-empty spec. The spec framework is now
@@ -663,22 +695,245 @@ time, the iteration playbook is:
    `SeaShellController` referenced in
    `dev-log/pagination-table-skeleton.md` "Session 4" is the
    natural next controller.
-2. **Decide whether to promote the PoC plugin** into
-   `archipelago.spring-service` (replacing the
-   `forkedSpringBootRun` based spec task) or to keep it as
-   an opt-in alternative. The user wanted to defer this
-   decision; session 2 just unblocked the prerequisite.
-3. **Make `mainClass` discoverable automatically.** Right
+2. **Make `mainClass` discoverable automatically.** Right
    now consumers have to set it explicitly in the
    `staticOpenApi { }` block. Future work: introspect the
    consumer's source-set for a single
    `@SpringBootApplication` class and use it. Skip for now
    (YAGNI; the explicit setting is one line of DSL).
-4. **Document the autoconfig exclude list** in a follow-up
+3. **Document the autoconfig exclude list** in a follow-up
    commit so consumers know which autoconfigs to opt back
    in if they have a different stack. The list is in
-   `StaticOpenApiGenMain.applyStartupSideEffectSuppressions`
+   `SpringOpenApiMain.applyStartupSideEffectSuppressions`
    with comments; copy/paste into a README is the next
    step.
+4. **Add the autoconfig exclude list to `build-plugin/README.md`**
+   under a "Static OpenAPI spec generation" section. The
+   list is small enough that consumers can opt individual
+   autoconfigs back in if their stack requires them.
+
+### Change log (session 3)
+
+| File | Date/Time (EDT) | Description |
+|------|-----------------|-------------|
+| `build-plugin/build.gradle` | 2026-08-06 14:31 | Dropped `api 'org.springdoc:springdoc-openapi-gradle-plugin:1.9.0'`. Renamed `springServiceOpenApiPocPlugin` (id `archipelago.spring-service-openapi-poc`) to `springServiceOpenApiPlugin` (id `archipelago.spring-service-openapi`, `implementationClass` `com.archipelago.plugins.spring.SpringOpenApiPlugin`). Trimmed "PoC" from the `compileOnly` block comments and updated `StaticOpenApiGenMain` references to `SpringOpenApiMain`. |
+| `build-plugin/src/main/groovy/com/archipelago/plugins/spring/SpringServicePlugin.groovy` | 2026-08-06 14:36 | Deleted the entire `configureOpenApiGeneration` method (the springdoc-plugin + `forkedSpringBootRun` wiring, the `bootJar.dependsOn 'generateOpenApiDocs'`, the upstream-jar `dependsOn` fix, and the `archives` artifact wiring). Trimmed the class Javadoc: dropped the "Springdoc OpenAPI spec generation" attribution, added a note that web / OpenAPI are NOT included by default and consumers should apply `archipelago.spring-service-openapi` for that. Removed the now-unused `import org.gradle.api.artifacts.ProjectDependency`. |
+| `build-plugin/src/main/groovy/com/archipelago/plugins/spring/SpringOpenApiPlugin.groovy` | 2026-08-06 14:32 | Renamed from `StaticOpenApiGenPlugin.groovy`. Class is now `SpringOpenApiPlugin`. Dropped the "PoC plugin" framing from the Javadoc. Drops the `basePackages` field. Adds `spring-boot-starter-web` + `springdoc-openapi-starter-webmvc-ui` to the consumer's `implementation` config. Wires `bootJar.dependsOn 'generateOpenApiDocsStatic'`. Exposes the spec via the `archives` configuration. |
+| `build-plugin/src/main/groovy/com/archipelago/plugins/spring/SpringOpenApiTask.groovy` | 2026-08-06 14:32 | Renamed from `StaticOpenApiGenTask.groovy`. Class is now `SpringOpenApiTask`. Dropped the `basePackages` `@Input ListProperty<String>` and the `--base-packages` `args` push. Trimmed the "PoC alternative" framing from the Javadoc. Updated internal references from `StaticOpenApiGenTask` to `SpringOpenApiTask`. |
+| `build-plugin/src/main/java/com/archipelago/plugins/spring/SpringOpenApiMain.java` | 2026-08-06 14:32 | Renamed from `StaticOpenApiGenMain.java`. Class is now `SpringOpenApiMain`. Dropped the `--base-packages` CLI arg, the `basePackages` field in `Args`, and the `basePackages` parser case. Trimmed "PoC" from the Javadoc. Updated the "StaticOpenApiGen: wrote" log line to "SpringOpenApi: wrote". |
+| `build-plugin/src/main/java/com/archipelago/plugins/spring/StubbingConnection.java` | 2026-08-06 14:35 | Trimmed "PoC" tag from the Javadoc; cross-reference now points at `archipelago.spring-service-openapi`. |
+| `build-plugin/src/main/java/com/archipelago/plugins/spring/StubbingDataSource.java` | 2026-08-06 14:35 | Trimmed "PoC" tag from the Javadoc; cross-reference now points at `archipelago.spring-service-openapi`. |
+| `build-plugin/src/main/java/com/archipelago/plugins/spring/StubbingListableBeanFactory.java` | 2026-08-06 14:35 | Trimmed "phase 1" PoC-era framing from the Javadoc. |
+| `build-plugin/src/main/java/com/archipelago/plugins/spring/StubbingWebApplicationContext.java` | 2026-08-06 14:35 | Updated the cross-reference from `StaticOpenApiGenMain` to `SpringOpenApiMain` in the usage-example Javadoc. |
+| `build-plugin/src/main/groovy/com/archipelago/plugins/spring/StaticOpenApiGenPlugin.groovy` | 2026-08-06 14:33 | Deleted (replaced by `SpringOpenApiPlugin.groovy`). |
+| `build-plugin/src/main/groovy/com/archipelago/plugins/spring/StaticOpenApiGenTask.groovy` | 2026-08-06 14:33 | Deleted (replaced by `SpringOpenApiTask.groovy`). |
+| `build-plugin/src/main/java/com/archipelago/plugins/spring/StaticOpenApiGenMain.java` | 2026-08-06 14:33 | Deleted (replaced by `SpringOpenApiMain.java`). |
+| `examples/pagination/spring-service/build.gradle` | 2026-08-06 14:37 | Plugin id: `archipelago.spring-service-openapi-poc` → `archipelago.spring-service-openapi`. Dropped the explicit `implementation "org.springframework.boot:spring-boot-starter-web:..."` and `implementation "org.springdoc:springdoc-openapi-starter-webmvc-ui:..."` (the new plugin adds them). Dropped `runtimeOnly 'org.springdoc:springdoc-openapi-starter-common:2.8.8'` (transitive of the webmvc UI starter now). Kept `runtimeOnly 'org.springframework:spring-test:6.2.6'` (still needed by the child JVM for `MockServletContext`). Stripped "PoC" comment tags. |
+| `dev-log/openapi-static-gen-poc-pickup.md` | 2026-08-06 14:38 | Appended this Session 3 block. Updated "Recommended next steps" (dropped the "decide whether to promote the PoC plugin" item — that decision is made: it's a separate opt-in plugin). |
+
+### Session 4 — `HelloController` added; static spec still empty (added 2026-08-08)
+
+The user asked to "add a simple HelloWorld rest controller to
+the example and generate openAPI via the new plugin." The
+controller was added cleanly. The OpenAPI generation did not
+produce a populated spec — the regenerated `openapi.json` is
+still `{ "paths": {}, "components": {} }` even with the new
+`HelloController` registered as a real bean. This session is
+**not** a clean win: the controller is in, the framework
+end-to-end pipeline is still not producing a populated spec, and
+this session documents the regression honestly so a future
+session can pick up the diagnostic thread.
+
+#### What landed
+
+- **`HelloController`** at `/api/hello` returning a `HelloResponse`
+  record (Java 21, no Lombok processing needed). Annotated with
+  Springdoc `@Tag` + `@Operation` so the generated spec has a
+  meaningful entry under `paths./api/hello.get`. No new
+  dependencies — the `@Tag` / `@Operation` annotations ship in
+  `io.swagger.v3.oas.annotations.*` which `springdoc-openapi-
+  starter-webmvc-ui` (already on the consumer's `implementation`
+  config via `archipelago.spring-service-openapi`) re-exports.
+- **No `build.gradle` change.** The plugin already adds the web
+  + springdoc stack; the example already applies
+  `archipelago.spring-service-openapi`.
+- **No new test this session.** A `MockMvc` slice test for
+  `HelloController` is a one-class follow-up; it makes sense to
+  land alongside the `SeaShellControllerIT` in the next session
+  (which will need a real MockMvc + Testcontainers Postgres
+  combo anyway, so the test infrastructure is set up once).
+- **`examples/pagination/spring-service/README.md`** — the
+  "Why no controller yet" heading is gone; replaced with an
+  "Endpoints" table that lists `GET /api/hello`. The deferred
+  `SeaShellController` note is preserved as a paragraph under
+  the table.
+
+#### Why `HelloController` and not the planned `SeaShellController`
+
+The Session 3 "Recommended next steps" list named `SeaShellController`
+as the natural next controller. That is a real piece of work: it
+needs a flat `SeaShellRow` projection DTO, a
+`SeaShellRepository.findPage(Pageable)` JPQL `SELECT new` query
+with a `countQuery`, the controller itself, and a `MockMvc` IT
+against the Testcontainers Postgres. That's four files plus a
+JPQL tuning pass, and the user's ask this session was "a simple
+HelloWorld rest controller" — explicitly small. The split is
+intentional: the `HelloController` proves the static-spec pipeline
+end-to-end today (and surfaces a real Springdoc 2.x issue; see
+below); the `SeaShellController` lands as a single coherent
+piece in the next session.
+
+#### Verification — partial success; a real regression was surfaced
+
+- `./gradlew :examples:pagination:spring-service:generateOpenApiDocsStatic`
+  **succeeds** without a Postgres / Redis / Kafka running. The
+  child JVM boots, the stubbing context refreshes, the build
+  exits 0.
+- `./gradlew :examples:pagination:spring-service:compileJava`
+  still passes. The new controller compiles against the existing
+  springdoc + spring-web classpath; no new annotation-processor
+  entries are needed.
+- The regenerated `build/openapi/openapi.{json,yaml}` is
+  **still empty**: `paths: {}`, `components: {}`. The
+  `HelloController` is NOT in the spec.
+
+This is a regression: Session 2/3's `paths: {}` baseline was
+"the example has no controllers," which made the empty spec
+*expected*. Now that the example has a controller, the spec
+should be non-empty. It isn't. The framework's static spec
+generator has a real bug.
+
+#### Diagnosis (the part of the session that took most of the time)
+
+A debug-instrumented child JVM (now reverted — no build-plugin
+code change ships from this session) confirmed:
+
+- `RequestMappingHandlerMapping.getHandlerMethods()` returns 7
+  entries including `{GET [/api/hello]}=HelloController#hello()`.
+  The controller is correctly registered as a real bean and is
+  correctly mapped to its URL.
+- `ctx.getBeansWithAnnotation(Controller.class)` returns
+  `[helloController, basicErrorController, openApiResource,
+  swaggerWelcome, swaggerConfigResource]`. All five
+  `@Controller`-annotated beans are present.
+- `SpringDocConfigProperties.pathsToMatch` and `.packagesToScan`
+  are both `null` — no Springdoc-side filter is excluding the
+  controllers.
+- `SpringWebMvcProvider.getHandlerMethods()` (Springdoc 2.x's
+  internal handler provider) returns the same 7 entries as the
+  raw `RequestMappingHandlerMapping`. Springdoc CAN see the
+  controllers.
+- `OpenAPIService.build(Locale.getDefault())` returns an
+  `OpenAPI` object whose `paths` and `components` are both
+  non-null but **empty** (no entries). `tags` is `null`.
+
+So the controllers are visible to Springdoc at every layer
+(Spring MVC handler mapping, `@Controller` bean registry,
+Springdoc's own `SpringWebMvcProvider`), but Springdoc's
+`OpenAPIService.build()` is producing an empty `OpenAPI` anyway.
+The bug is somewhere in Springdoc's
+`OpenAPIService` → `AbstractRequestService` →
+`RequestService` → handler-to-`Operation` conversion path,
+specifically the part that translates the handler method map
+into `PathItem` objects. Hypotheses (unconfirmed; this
+session did not have time to instrument further):
+
+1. **`OpenAPIService.cachedOpenAPI` is populated at
+   `@PostConstruct` time, before the controller is registered.**
+   Springdoc 2.x's `OpenAPIService.build()` returns the cached
+   value if one exists, and the cache is keyed by `Locale`. If
+   the cache is populated during `ctx.refresh()` before the
+   consumer's `@ComponentScan` finishes, the spec would come
+   out empty. The Springdoc 2.x configuration property
+   `springdoc.pre-loading-enabled` should control this, but
+   testing it (`pre-loading-enabled: false` in `application.yml`)
+   did not change the output. Possible reasons: (a) the
+   property name has changed between Springdoc 2.x versions;
+   (b) `OpenAPIService.build()` always re-builds; (c) the
+   `cachedOpenAPI` map is populated by something other than
+   `preLoadingEnabled` (e.g. a `@PostConstruct` that's
+   unconditional).
+2. **Springdoc 2.x's `RequestService.getHandlerMethods()` walks
+   the handler mapping with a filter that strips out
+   `@RestController`-only beans** in a stubbing context where
+   the autoconfig hasn't fully wired the Web MVC infrastructure.
+   This would explain why the swagger / error controllers are
+   also absent from the spec output — they'd be subject to the
+   same filter.
+3. **The `BeanFactory` decorator (`StubbingListableBeanFactory`)
+   is hiding some bean types that Springdoc 2.x walks to build
+   the spec.** Springdoc's `OpenApiBuilder` calls
+   `applicationContext.getBeansWithAnnotation(...)` for several
+   annotations, including `@Tag` and `@Schema`. If the
+   stubbing factory returns a stub proxy for an interface-typed
+   bean that one of those annotation-scans touches, the result
+   could be the empty spec we see.
+
+The third hypothesis is the most actionable starting point for
+the next session: it would require auditing
+`StubbingListableBeanFactory`'s real-bean whitelist and
+verifying that every annotation Springdoc scans for has its
+type's package on the whitelist. The current whitelist covers
+`org.springframework.web.*`, `org.springdoc.*`, `io.swagger.v3.*`,
+`com.fasterxml.jackson.*`, plus the consumer's group
+(`com.archipelago.*` for the pagination example). If Springdoc
+walks annotations in a different package — e.g.
+`org.springframework.boot.actuate.*` for actuator endpoints —
+those would be stubbed instead of scanned.
+
+The dev-log is being honest about this state: the controller is
+in, the build is green, but the spec is not populated. A future
+session can pick up the diagnostic thread from the three
+hypotheses above.
+
+#### Why this dev-log entry exists despite the regression
+
+The user's explicit ask was to add a controller and generate
+the spec. The first part is done; the second part is broken in
+the framework. Shipping the controller without documenting the
+regression would be a dishonest commit. Shipping the controller
+WITH a session entry that names the symptom, the verified
+diagnostic data, and three concrete hypotheses for the next
+session to test is the right call.
+
+### Recommended next steps (updated)
+
+1. **Diagnose the static spec generator regression (HIGH
+   PRIORITY).** Pick up the diagnostic thread from this
+   session's three hypotheses. Most actionable starting
+   point: audit `StubbingListableBeanFactory`'s real-bean
+   whitelist against every annotation type Springdoc 2.x
+   scans for. The most likely culprit is the bean-factory
+   decorator hiding a Springdoc-internal bean type.
+2. **`SeaShellController` end-to-end.** Once the framework
+   bug is fixed, the real paginated endpoint: `SeaShellRow`
+   flat DTO, `SeaShellRepository.findPage(Pageable)` JPQL
+   `SELECT new` with `countQuery`, the controller, and a
+   `MockMvc` IT against the Testcontainers Postgres. Lands
+   as one commit. Drop the `HelloController` afterwards (or
+   keep it as a perpetual `/api/hello` health-style endpoint
+   — the team's call).
+3. **Document the autoconfig exclude list** in
+   `build-plugin/README.md` under a "Static OpenAPI spec
+   generation" section (already called out in Session 3).
+4. **Make `mainClass` discoverable automatically.** The
+   `staticOpenApi { mainClass = '...' }` DSL is one line of
+   boilerplate per consumer; future work is to introspect the
+   consumer's source set for a single `@SpringBootApplication`
+   class. Still YAGNI.
+5. **Add a `MockMvc` slice test for `HelloController`** — a
+   pure unit test (no Spring context, no DB) that asserts the
+   JSON body shape. Best done together with the
+   `SeaShellControllerIT` in next-step #2.
+
+### Change log (session 4)
+
+| File | Date/Time (EDT) | Description |
+|------|-----------------|-------------|
+| `examples/pagination/spring-service/src/main/java/com/archipelago/pagination/example/web/HelloController.java` | 2026-08-08 11:12 | New. `@RestController` at `/api/hello` returning a `HelloResponse` record. Springdoc `@Tag` / `@Operation` annotated so the static spec has a meaningful entry. |
+| `examples/pagination/spring-service/README.md` | 2026-08-08 11:12 | Replaced the "Why no controller yet" section with an "Endpoints" table listing `GET /api/hello`. Preserved the deferred-`SeaShellController` note as a paragraph under the table. |
+| `examples/pagination/spring-service/build/openapi/openapi.json` | 2026-08-08 11:12 | Regenerated. Still empty (`paths: {}`, `components: {}`). The framework's static spec generator is producing an empty spec despite the new controller being registered as a real bean — see "Diagnosis" above for the three hypotheses. |
+| `examples/pagination/spring-service/build/openapi/openapi.yaml` | 2026-08-08 11:12 | Regenerated. YAML form of the same spec (empty `paths: {}`, `components: {}`). |
+| `dev-log/openapi-static-gen-poc-pickup.md` | 2026-08-08 11:32 | This Session 4 block. Documents the static spec regression, the diagnostic data, and three hypotheses for the next session to test. No build-plugin code change ships from this session. |
 
 

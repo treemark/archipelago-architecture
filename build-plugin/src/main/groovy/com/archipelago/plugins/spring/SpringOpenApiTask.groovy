@@ -14,13 +14,13 @@ import org.gradle.api.tasks.TaskAction
 
 /**
  * Gradle task that produces the OpenAPI spec without forking the
- * consumer's Spring Boot application. The PoC alternative to the
- * official {@code org.springdoc.openapi-gradle-plugin}'s
- * {@code generateOpenApiDocs} task.
+ * consumer's Spring Boot application. Registered by
+ * {@code archipelago.spring-service-openapi}; consumers do not
+ * apply this class directly.
  *
  * <p>How it works: forks a child JVM whose classpath is the
  * consumer's {@code runtimeClasspath} plus the build-plugin jar
- * (so {@link StaticOpenApiGenMain} is on the classpath). The child
+ * (so {@link SpringOpenApiMain} is on the classpath). The child
  * JVM boots a {@link StubbingWebApplicationContext} with the
  * consumer's full {@code @SpringBootApplication} registered, then
  * calls {@code OpenAPIService.build()} to produce the spec. No
@@ -35,11 +35,6 @@ import org.gradle.api.tasks.TaskAction
  *       invalidate the task's incremental output.</li>
  *   <li>{@link #getMainClass} — the consumer's
  *       {@code @SpringBootApplication} FQCN. Required.</li>
- *   <li>{@link #getBasePackages} — comma-separated packages for
- *       Springdoc to scan. Deprecated — the
- *       {@code @SpringBootApplication} already determines the
- *       scan root. Kept for back-compat with the previous PoC's
- *       DSL.</li>
  *   <li>{@link #getRealBeanPrefixes} — additional package
  *       prefixes to add to the stubbing factory's real-bean
  *       whitelist. Optional. Conventionally the consumer's own
@@ -61,7 +56,7 @@ import org.gradle.api.tasks.TaskAction
  * mutable types ("Property of type X is writable" — see
  * https://docs.gradle.org/8.14/userguide/validation_problems.html#mutable_type_with_setter).
  */
-class StaticOpenApiGenTask extends DefaultTask {
+class SpringOpenApiTask extends DefaultTask {
 
     @InputFiles
     final ConfigurableFileCollection runtimeClasspath
@@ -71,16 +66,12 @@ class StaticOpenApiGenTask extends DefaultTask {
 
     @Input
     @Optional
-    final ListProperty<String> basePackages
-
-    @Input
-    @Optional
     final ListProperty<String> realBeanPrefixes
 
     @OutputDirectory
     final DirectoryProperty outputDir
 
-    StaticOpenApiGenTask() {
+    SpringOpenApiTask() {
         group = 'documentation'
         description = 'Generates the OpenAPI spec by scanning the runtime classpath. ' +
             'Does NOT boot the Spring Boot application, so it does not require a database ' +
@@ -93,7 +84,6 @@ class StaticOpenApiGenTask extends DefaultTask {
         // runtimeClasspath.setFrom(...)) is the supported pattern.
         this.runtimeClasspath   = project.files()
         this.mainClass          = project.objects.property(String.class)
-        this.basePackages       = project.objects.listProperty(String.class)
         this.realBeanPrefixes   = project.objects.listProperty(String.class)
         this.outputDir          = project.objects.directoryProperty()
     }
@@ -102,14 +92,14 @@ class StaticOpenApiGenTask extends DefaultTask {
     void generate() {
         if (runtimeClasspath.isEmpty()) {
             throw new IllegalStateException(
-                "StaticOpenApiGenTask requires a non-empty runtimeClasspath. " +
+                "SpringOpenApiTask requires a non-empty runtimeClasspath. " +
                 "The plugin wrapper should have set this to the project's " +
                 "runtimeClasspath configuration; if you see this error, the " +
                 "plugin wiring is broken.")
         }
         if (!mainClass.isPresent() || mainClass.get().trim().isEmpty()) {
             throw new IllegalStateException(
-                "StaticOpenApiGenTask requires a mainClass (the consumer's " +
+                "SpringOpenApiTask requires a mainClass (the consumer's " +
                 "@SpringBootApplication FQCN). Set it via the staticOpenApi { } " +
                 "DSL or by directly configuring the task's mainClass property.")
         }
@@ -122,7 +112,7 @@ class StaticOpenApiGenTask extends DefaultTask {
         //      source-set's runtimeClasspath explicitly).
         //   2. The consumer's dependencies — so Springdoc can find
         //      the @RestController / @Schema classes to scan.
-        //   3. The build-plugin's own jar — so StaticOpenApiGenMain
+        //   3. The build-plugin's own jar — so SpringOpenApiMain
         //      is on the classpath.
         // Capture the consumer's @SpringBootApplication FQCN into a
         // local variable BEFORE the `javaexec { }` closure. Inside the
@@ -159,7 +149,7 @@ class StaticOpenApiGenTask extends DefaultTask {
             // compile fails with "cannot modify final field mainClass
             // outside of constructor".
             classpath = childClasspath
-            delegate.mainClass = 'com.archipelago.plugins.spring.StaticOpenApiGenMain'
+            delegate.mainClass = 'com.archipelago.plugins.spring.SpringOpenApiMain'
             standardOutput = System.out
             errorOutput = System.err
 
@@ -168,12 +158,6 @@ class StaticOpenApiGenTask extends DefaultTask {
             // above on why `mainClass` inside this closure would
             // resolve to the spec, not the task.
             args '--main-class', consumerMainClass
-
-            // Back-compat: still accept basePackages if the consumer
-            // set them, but the new path is via --main-class.
-            if (basePackages.isPresent() && !basePackages.get().isEmpty()) {
-                args '--base-packages', basePackages.get().join(',')
-            }
 
             if (realBeanPrefixes.isPresent() && !realBeanPrefixes.get().isEmpty()) {
                 args '--real-bean-prefixes', realBeanPrefixes.get().join(',')
@@ -187,7 +171,7 @@ class StaticOpenApiGenTask extends DefaultTask {
     /**
      * Returns a single-file collection pointing at the build-plugin's
      * own jar. This is the jar that contains
-     * {@link StaticOpenApiGenMain}, so it must be on the child JVM's
+     * {@link SpringOpenApiMain}, so it must be on the child JVM's
      * classpath.
      */
     private FileCollection getBuildPluginClasspath() {
@@ -196,10 +180,10 @@ class StaticOpenApiGenTask extends DefaultTask {
         // classes. We use a class we know is in the build-plugin (this
         // task's own class), extract its location, and add the file://
         // URL as a classpath entry.
-        URL location = StaticOpenApiGenTask.class.protectionDomain.codeSource.location
+        URL location = SpringOpenApiTask.class.protectionDomain.codeSource.location
         if (location == null || !'file'.equals(location.protocol)) {
             throw new IllegalStateException(
-                "Cannot determine build-plugin jar location for the StaticOpenApiGen " +
+                "Cannot determine build-plugin jar location for the SpringOpenApi " +
                 "child JVM classpath. ProtectionDomain was: " + location)
         }
         return project.files(new File(location.toURI()))

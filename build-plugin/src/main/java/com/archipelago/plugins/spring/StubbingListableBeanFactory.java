@@ -20,16 +20,16 @@ import java.util.stream.Stream;
 
 /**
  * {@link DefaultListableBeanFactory} subclass used by the static
- * OpenAPI spec generation child JVM. It returns a no-op
- * {@link Proxy}-backed bean for any {@code getBean(Class<T>)}
- * lookup that:
+ * OpenAPI spec generator (see {@code archipelago.spring-service-openapi}).
+ * It returns a no-op {@link Proxy}-backed bean for any
+ * {@code getBean(Class<T>)} lookup that:
  *
  * <ol>
  *   <li>is not satisfied by Spring's normal bean registry (the
  *       autoconfig layer has had a chance to register its beans
  *       — anything it wanted to register is already there), AND</li>
  *   <li>the requested type is an interface (we don't fake
- *       class-typed beans in phase 1; see
+ *       class-typed beans; see
  *       {@code dev-log/openapi-static-gen-poc-pickup.md} Q1), AND</li>
  *   <li>the requested type's package prefix is NOT on the
  *       real-bean whitelist (a deny-by-default for stubbing;

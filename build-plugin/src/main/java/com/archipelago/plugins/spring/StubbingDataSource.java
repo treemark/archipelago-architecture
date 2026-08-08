@@ -9,10 +9,10 @@ import java.sql.SQLException;
 import java.util.logging.Logger;
 
 /**
- * Proxy {@link DataSource} used by the static OpenAPI spec generation
- * child JVM. Hibernate (or any other consumer that asks for a
- * {@code DataSource}) gets this proxy; every
- * {@link DataSource#getConnection()} call returns a
+ * Proxy {@link DataSource} used by the static OpenAPI spec generator
+ * (see {@code archipelago.spring-service-openapi}). Hibernate (or
+ * any other consumer that asks for a {@code DataSource}) gets this
+ * proxy; every {@link DataSource#getConnection()} call returns a
  * {@link StubbingConnection} whose {@code isValid(int)} returns
  * {@code false}. That is enough for Hibernate to skip its startup
  * validation and move on without touching a real database.
