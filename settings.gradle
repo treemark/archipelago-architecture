@@ -29,6 +29,8 @@ include("core:pulumi")
 include("examples")
 include("examples:pagination")
 include("examples:pagination:spring-service")
+include("examples:hello")
+include("examples:hello:spring-service")
 // examples:pagination:react-ui is intentionally NOT included yet. The directory
 // exists as a build.gradle stub from earlier scaffolding; the React UI side of
 // the pagination example is deferred to a follow-up session.

@@ -7,6 +7,7 @@ import io.swagger.v3.oas.models.OpenAPI;
 import org.springdoc.core.service.OpenAPIService;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.mock.web.MockServletContext;
+import org.springframework.web.context.support.AnnotationConfigWebApplicationContext;
 
 
 import java.io.File;
@@ -42,8 +43,8 @@ import java.util.Locale;
  * <ul>
  *   <li>{@code --main-class <fqcn>} — <b>required</b>. The
  *       consumer's {@code @SpringBootApplication} FQCN. Used to
- *       register the configuration class with
- *       {@link StubbingWebApplicationContext}.</li>
+ *       register the configuration class with the chosen
+ *       {@code ApplicationContext}.</li>
  *   <li>{@code --output-dir <path>} — <b>required</b>. Directory
  *       to write {@code openapi.json} and {@code openapi.yaml}
  *       into.</li>
@@ -51,7 +52,23 @@ import java.util.Locale;
  *       <i>optional</i>. Additional package prefixes (beyond
  *       {@link StubbingListableBeanFactory#DEFAULT_REAL_BEAN_PREFIXES})
  *       that must be real. The consumer's own group is
- *       conventionally added here.</li>
+ *       conventionally added here. Ignored when
+ *       {@code --bean-factory=real} (the real factory has no
+ *       whitelist to extend).</li>
+ *   <li>{@code --bean-factory <mode>} — <i>optional</i>. Selects
+ *       the {@code ApplicationContext} used to boot the consumer.
+ *       {@code stubbing} (default) installs a
+ *       {@link StubbingListableBeanFactory} so unresolvable
+ *       external-service beans are no-op proxies (no DB / Redis /
+ *       Kafka / etc. needed). {@code real} uses a plain
+ *       {@link org.springframework.web.context.support.AnnotationConfigWebApplicationContext}
+ *       — same code path as a normal Spring Boot boot, no stubbing
+ *       layer. The {@code real} mode is the control arm of the
+ *       diagnostic experiment documented in
+ *       {@code dev-log/openapi-static-gen-poc-pickup.md} Session 5;
+ *       it is not intended for production use (it will try to
+ *       connect to whatever the consumer's autoconfig wants to
+ *       connect to).</li>
  * </ul>
  */
 public final class SpringOpenApiMain {
@@ -68,17 +85,30 @@ public final class SpringOpenApiMain {
         // external service during `ctx.refresh()`. The stubbing
         // factory is the primary defense — these properties are
         // the backup for autoconfigs that probe before any
-        // getBean() lookup hits us.
+        // getBean() lookup hits us. Applied in BOTH bean-factory
+        // modes: the REAL control arm of the diagnostic experiment
+        // runs the same code path and benefits from the same
+        // suppressions, so the only variable between the two
+        // arms is the bean factory itself.
         applyStartupSideEffectSuppressions();
 
-        // Build the stubbing web context with the augmented
-        // real-bean whitelist. The defaults already cover Spring
-        // web + springdoc + Jackson; the consumer's group (when
-        // supplied via --real-bean-prefixes) is added so the
-        // consumer's own @RestController / @Service classes
-        // resolve to real beans, not stubs.
-        StubbingWebApplicationContext ctx =
-            new StubbingWebApplicationContext(parsed.realBeanPrefixes);
+        // Build the context. STUBBING mode installs the
+        // StubbingListableBeanFactory (no external services
+        // needed); REAL mode uses a plain
+        // AnnotationConfigWebApplicationContext (the real
+        // bean factory — control arm of the diagnostic
+        // experiment in Session 5).
+        //
+        // Typed as AnnotationConfigWebApplicationContext (the
+        // least-specific supertype both arms share) so the
+        // downstream register(...) / setServletContext(...) /
+        // refresh() / close() calls resolve to the right
+        // methods. ConfigurableWebApplicationContext doesn't
+        // expose register(...), which lives on
+        // AbstractApplicationContext / the
+        // AnnotationConfig*-specific subclass.
+        AnnotationConfigWebApplicationContext ctx = createContext(
+            parsed.beanFactory, parsed.realBeanPrefixes);
 
         // Register the consumer's @SpringBootApplication. It is
         // itself a @Configuration (via @SpringBootApplication's
@@ -176,6 +206,34 @@ public final class SpringOpenApiMain {
         } finally {
             ctx.close();
         }
+    }
+
+    /**
+     * Builds the {@link ConfigurableWebApplicationContext} for
+     * the chosen bean-factory mode. The two arms return
+     * structurally identical contexts (both
+     * {@link AnnotationConfigWebApplicationContext} subtypes that
+     * support {@code register()} and {@code refresh()}) but
+     * differ in which {@code DefaultListableBeanFactory}
+     * subclass is installed.
+     *
+     * <p>STUBBING returns a {@link StubbingWebApplicationContext}
+     * whose {@code createBeanFactory()} returns a
+     * {@link StubbingListableBeanFactory} (no-op proxies for
+     * unresolvable interface types).
+     *
+     * <p>REAL returns a plain
+     * {@link AnnotationConfigWebApplicationContext} whose
+     * {@code createBeanFactory()} returns a vanilla
+     * {@code DefaultListableBeanFactory} (the same one Spring
+     * uses in a normal {@code SpringApplication.run} boot).
+     */
+    private static AnnotationConfigWebApplicationContext createContext(
+            BeanFactoryMode mode, List<String> realBeanPrefixes) {
+        if (mode == BeanFactoryMode.REAL) {
+            return new AnnotationConfigWebApplicationContext();
+        }
+        return new StubbingWebApplicationContext(realBeanPrefixes);
     }
 
     /**
@@ -302,23 +360,51 @@ public final class SpringOpenApiMain {
     }
 
 
+    /** Selects which {@code ApplicationContext} subclass boots the consumer. */
+    enum BeanFactoryMode {
+        /** Default. Installs {@link StubbingListableBeanFactory}. */
+        STUBBING,
+        /**
+         * Control arm of the diagnostic experiment. Uses a plain
+         * {@link AnnotationConfigWebApplicationContext} (no
+         * stubbing layer). Will try to connect to whatever the
+         * consumer's autoconfig wants to connect to.
+         */
+        REAL;
+
+        static BeanFactoryMode parse(String s) {
+            if (s == null || s.isEmpty() || "stubbing".equalsIgnoreCase(s)) {
+                return STUBBING;
+            }
+            if ("real".equalsIgnoreCase(s)) {
+                return REAL;
+            }
+            throw new IllegalArgumentException(
+                "--bean-factory must be 'stubbing' or 'real' (got: " + s + ")");
+        }
+    }
+
     /** Tiny argument parser — keeps this class self-contained. */
     static final class Args {
         final String mainClass;
         final Path outputDir;
         final List<String> realBeanPrefixes;
+        final BeanFactoryMode beanFactory;
 
         private Args(String mainClass, Path outputDir,
-                     List<String> realBeanPrefixes) {
+                     List<String> realBeanPrefixes,
+                     BeanFactoryMode beanFactory) {
             this.mainClass = mainClass;
             this.outputDir = outputDir;
             this.realBeanPrefixes = realBeanPrefixes;
+            this.beanFactory = beanFactory;
         }
 
         static Args parse(String[] argv) {
             String main = null;
             Path out = null;
             List<String> realBeanPrefixes = null;
+            BeanFactoryMode beanFactory = BeanFactoryMode.STUBBING;
             for (int i = 0; i < argv.length; i++) {
                 switch (argv[i]) {
                     case "--main-class" -> {
@@ -336,6 +422,11 @@ public final class SpringOpenApiMain {
                             "--real-bean-prefixes requires an argument");
                         realBeanPrefixes = Arrays.asList(argv[i].split(","));
                     }
+                    case "--bean-factory" -> {
+                        if (++i >= argv.length) throw new IllegalArgumentException(
+                            "--bean-factory requires an argument");
+                        beanFactory = BeanFactoryMode.parse(argv[i]);
+                    }
                     default -> throw new IllegalArgumentException(
                         "Unknown argument: " + argv[i]);
                 }
@@ -349,7 +440,8 @@ public final class SpringOpenApiMain {
                 throw new IllegalArgumentException("--output-dir is required");
             }
             return new Args(main, out,
-                realBeanPrefixes == null ? List.of() : realBeanPrefixes);
+                realBeanPrefixes == null ? List.of() : realBeanPrefixes,
+                beanFactory);
         }
     }
 }

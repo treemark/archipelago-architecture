@@ -77,7 +77,13 @@ public class StubbingWebApplicationContext extends AnnotationConfigWebApplicatio
         // wired. We pass it through to the super-super constructor
         // (DefaultListableBeanFactory(BeanFactory parent)) so that
         // any parent beans remain visible to `getBean` lookups.
-        return new StubbingListableBeanFactory(realBeanPrefixes);
+        // The factory's defaults (both real-bean and evict
+        // prefixes) are sufficient for the static-spec child JVM;
+        // the consumer's own group is added via the real-bean
+        // whitelist by the SpringOpenApiPlugin's wiring.
+        return new StubbingListableBeanFactory(
+            realBeanPrefixes,
+            StubbingListableBeanFactory.DEFAULT_EVICT_BEAN_PREFIXES);
     }
 
     /** Returns the effective real-bean whitelist. */

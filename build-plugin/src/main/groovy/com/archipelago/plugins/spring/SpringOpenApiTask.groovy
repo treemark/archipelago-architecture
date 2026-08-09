@@ -68,6 +68,20 @@ class SpringOpenApiTask extends DefaultTask {
     @Optional
     final ListProperty<String> realBeanPrefixes
 
+    /**
+     * Selects the {@code ApplicationContext} subclass the child
+     * JVM uses to boot the consumer. {@code stubbing} (default)
+     * installs the {@code StubbingListableBeanFactory} so
+     * unresolvable external-service beans are no-op proxies.
+     * {@code real} uses a plain
+     * {@code AnnotationConfigWebApplicationContext} — the control
+     * arm of the diagnostic experiment in
+     * {@code dev-log/openapi-static-gen-poc-pickup.md} Session 5.
+     */
+    @Input
+    @Optional
+    final Property<String> beanFactory
+
     @OutputDirectory
     final DirectoryProperty outputDir
 
@@ -85,6 +99,7 @@ class SpringOpenApiTask extends DefaultTask {
         this.runtimeClasspath   = project.files()
         this.mainClass          = project.objects.property(String.class)
         this.realBeanPrefixes   = project.objects.listProperty(String.class)
+        this.beanFactory        = project.objects.property(String.class)
         this.outputDir          = project.objects.directoryProperty()
     }
 
@@ -121,6 +136,17 @@ class SpringOpenApiTask extends DefaultTask {
         // field, because the closure delegate is the spec. Hoisting
         // to a local sidesteps the name collision entirely.
         String consumerMainClass = mainClass.get()
+
+        // Same hoisting pattern for beanFactory: a `beanFactory`
+        // reference inside the `javaexec { }` closure would
+        // resolve to... nothing on the spec, but reading the
+        // Property through a local is consistent and avoids the
+        // temptation of a bare-name reference that might shadow
+        // a future spec field. Default is 'stubbing' (matches
+        // the child JVM's default in SpringOpenApiMain.Args).
+        String consumerBeanFactory = beanFactory.isPresent()
+            ? beanFactory.get()
+            : 'stubbing'
 
         // Project's own compiled main source set. This is the
         // `main` source-set's runtimeClasspath (which IS the project's
@@ -162,6 +188,15 @@ class SpringOpenApiTask extends DefaultTask {
             if (realBeanPrefixes.isPresent() && !realBeanPrefixes.get().isEmpty()) {
                 args '--real-bean-prefixes', realBeanPrefixes.get().join(',')
             }
+
+            // Bean-factory mode. The hoisted local defaults to
+            // 'stubbing' (matches the child JVM's own default, so
+            // existing consumers see no behavioural change). Pass
+            // it unconditionally so the child JVM can validate the
+            // value against its enum, surfacing typos as a
+            // IllegalArgumentException at task time rather than
+            // a silently-incorrect mode.
+            args '--bean-factory', consumerBeanFactory
 
             args '--output-dir', outputDir.get().asFile.absolutePath
         }

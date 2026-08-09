@@ -89,6 +89,19 @@ class SpringOpenApiPlugin implements Plugin<Project> {
          * resolve to real beans, not stubs.
          */
         List<String> realBeanPrefixes = []
+
+        /**
+         * Selects the {@code ApplicationContext} subclass the
+         * child JVM uses to boot the consumer.
+         * {@code 'stubbing'} (default) installs a
+         * {@code StubbingListableBeanFactory} so unresolvable
+         * external-service beans are no-op proxies. {@code 'real'}
+         * uses a plain {@code AnnotationConfigWebApplicationContext}
+         * — the control arm of the diagnostic experiment in
+         * {@code dev-log/openapi-static-gen-poc-pickup.md} Session
+         * 5. Most consumers should leave this at the default.
+         */
+        String beanFactory = 'stubbing'
     }
 
     void apply(Project project) {
@@ -149,6 +162,13 @@ class SpringOpenApiPlugin implements Plugin<Project> {
                 effectivePrefixes.add(projectGroup)
             }
             realBeanPrefixes.set(effectivePrefixes)
+
+            // Bean-factory mode. 'stubbing' (default) installs
+            // the stubbing layer; 'real' uses a plain
+            // AnnotationConfigWebApplicationContext — the
+            // control arm of the diagnostic experiment. Most
+            // consumers should leave this at the default.
+            beanFactory.set(ext.beanFactory)
 
             // Wire the consumer's runtimeClasspath. We resolve it at task
             // execution time (lazy), so any project dependency that lands

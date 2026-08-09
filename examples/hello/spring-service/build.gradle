@@ -1,0 +1,90 @@
+plugins {
+    id "archipelago.spring-service"
+    // Opt-in plugin: adds spring-boot-starter-web +
+    // springdoc-openapi-starter-webmvc-ui to the consumer's
+    // implementation config and registers a
+    // `generateOpenApiDocsStatic` task. The service is a BFF with web
+    // endpoints, so it applies; a headless service (worker, batch,
+    // gRPC) would skip this plugin. See
+    // dev-log/openapi-static-gen-poc-pickup.md for the design.
+    id "archipelago.spring-service-openapi"
+}
+
+// The staticOpenApi DSL needs the consumer's @SpringBootApplication
+// FQCN. The plugin wrapper does not introspect bytecode to discover
+// the main class; we set it explicitly here. The Session 5/6
+// diagnostic experiment uses StubbingExampleApplication as the
+// mainClass for the static-spec generator; the original
+// ExampleApplication remains the production main class (used by
+// bootJar and bootRun). See dev-log/openapi-static-gen-poc-pickup.md
+// for the experiment's design.
+staticOpenApi {
+    mainClass = 'com.archipelago.hello.example.ExampleApplication'
+}
+
+
+description = 'examples-pagination-spring-service — standalone paginated table example (BFF)'
+
+dependencies {
+    // spring-boot-starter-web and springdoc-openapi-starter-webmvc-ui
+    // are added by archipelago.spring-service-openapi (above); consumers
+    // do not declare them. springdoc-openapi-starter-common lands
+    // transitively from -webmvc-ui.
+
+
+    // Framework's JPA-agnostic pagination contract (PaginationRequest,
+    // PaginationResponse, PaginationMapper). Also pulled in transitively by
+    // :core:spring:jpa, but kept explicit so this service's dependency graph
+    // is readable without chasing transitive chains.
+    implementation project(':core:spring:pagination')
+
+
+
+    // Spring Boot version for the testcontainers dep below. The JPA lib
+    // uses the same property to pin its own deps; we read it again here
+    // because the example's build.gradle is a separate script with its
+    // own local scope.
+    def springBootVersion = project.findProperty('spring-boot.version')
+
+
+    runtimeOnly 'org.springframework:spring-test:6.2.6'
+
+    // Mockito-core is required by the stubbing bean factory
+    // (see StubbingListableBeanFactory) to create stub instances
+    // of concrete classes (HikariDataSource, FlywayInitializer,
+    // EntityManagerFactory, etc.) when the autoconfig layer tries
+    // to instantiate them. JDK Proxy.newProxyInstance only works
+    // for interfaces; the chokepoint createBean(...) override
+    // uses Mockito.mock(Class) for concrete classes. Mockito 5+
+    // uses the inline mock-maker by default in mockito-core, so
+    // the legacy mockito-inline artifact is no longer needed.
+    // The pagination example already pulls in Mockito via
+    // spring-boot-starter-test (testImplementation), but the
+    // stubbing factory needs it on the main classpath too. The
+    // version follows the Spring Boot 3.4 BOM (Mockito 5.14.2).
+    implementation 'org.mockito:mockito-core:5.14.2'
+
+
+    // Test runner + Testcontainers. The integration test uses JUnit Jupiter
+    // (`@Test` from `org.junit.jupiter.api`, `@DynamicPropertySource` from
+    // `org.springframework.test.context`, `@SpringBootTest` from
+    // `spring-boot-test`). The spring-boot-starter-test brings in JUnit
+    // Jupiter, AssertJ, Mockito, and the Spring TestContext framework; the
+    // JPA lib intentionally does not propagate it as `api` (it would
+    // leak Testcontainers + spring-boot-test onto every consumer's main
+    // classpath), so each consumer wires it in testImplementation.
+    testImplementation "org.springframework.boot:spring-boot-starter-test:${springBootVersion}"
+    testImplementation 'org.testcontainers:junit-jupiter:1.20.4'
+    testImplementation 'org.testcontainers:postgresql:1.20.4'
+}
+
+// Include `*IT` integration-test classes in the standard `test` task. The
+// default Gradle include patterns are `*Test` and `*Tests`; the `*IT`
+// suffix (Maven-Failsafe convention) is used here for tests that spin up
+// real infrastructure (Testcontainers Postgres) and would be slow enough
+// to warrant a separate `integrationTest` task in a larger project. For
+// the example, a single `test` task that runs everything is sufficient.
+tasks.named('test') {
+    useJUnitPlatform()
+    include '**/*Test.class', '**/*Tests.class', '**/*IT.class'
+}
