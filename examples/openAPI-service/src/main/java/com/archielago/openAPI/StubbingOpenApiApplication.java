@@ -1,88 +1,439 @@
 package com.archielago.openAPI;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.SerializationFeature;
+import io.swagger.v3.core.util.Yaml;
+import io.swagger.v3.oas.models.OpenAPI;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springdoc.core.service.OpenAPIService;
+import org.springdoc.webmvc.api.OpenApiWebMvcResource;
 import org.springframework.boot.autoconfigure.SpringBootApplication;
 import org.springframework.boot.builder.SpringApplicationBuilder;
 import org.springframework.context.ConfigurableApplicationContext;
+import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.method.HandlerMethod;
+import org.springframework.web.servlet.mvc.method.RequestMappingInfo;
+import org.springframework.web.servlet.mvc.method.annotation.RequestMappingHandlerMapping;
 
-import java.util.List;
+import java.io.File;
+
+import java.lang.reflect.Field;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.Paths;
+import java.util.Locale;
+import java.util.Map;
+
 
 /**
- * Sanity-test boot of the pagination example with the
- * {@code StubbingListableBeanFactory} installed in place of
- * the default {@code DefaultListableBeanFactory}.
+ * Boots the example's Spring context with the local
+ * {@link StubbingServletWebApplicationContext} (which installs the
+ * no-arg {@link StubbingListableBeanFactory}) and, after refresh,
+ * serialises the resulting Springdoc OpenAPI spec to
+ * {@code openapi.json} and {@code openapi.yaml} in a caller-supplied
+ * output directory.
  *
- * <p>This is the IDE-boot arm of the diagnostic experiment in
- * {@code dev-log/openapi-static-gen-poc-pickup.md} Session 6.
- * Run this {@code main(...)} directly (e.g. from the IDE with
- * the run-config targeting this class) and the resulting
- * Spring Boot service should boot cleanly even with no
- * Postgres / Redis / Kafka running — the stubbing factory
- * short-circuits the autoconfig layer's external-service
- * lookups, the {@code StubbingDataSource} returns a
- * {@code Connection} proxy whose {@code isValid()} returns
- * {@code false}, and Flyway / Hibernate skip their connection
- * probes.
+ * <p>This is the IDE-boot arm of the static OpenAPI spec
+ * generation experiment. The build-plugin's
+ * {@code archipelago.spring-service-openapi} task does the same
+ * work in a forked child JVM via
+ * {@code com.archipelago.plugins.spring.SpringOpenApiMain}; this
+ * {@code main(...)} is a single-JVM equivalent that's
+ * convenient for local debugging (no Gradle task wrapper, no
+ * child JVM, no classpath surgery — just run this class from the
+ * IDE and inspect the output files).
  *
- * <p>The consumer's own group
- * ({@code com.archipelago.pagination.example.}) is added to
- * the stubbing factory's real-bean whitelist via the
- * {@code StubbingServletWebApplicationContext} constructor
- * argument so the example's
- * {@code @RestController} / {@code @Service} classes resolve
- * to real beans, not stubs. Without that, the
- * {@code HelloController} would be a JDK proxy and Spring MVC
- * wouldn't pick up its {@code @RequestMapping} annotations
- * (Spring's handler mapper inspects the actual bean class,
- * not the proxy interface).
+ * <p><b>Command-line arguments:</b>
+ * <ul>
+ *   <li>{@code --output-dir <path>} — <i>optional</i>. Directory
+ *       to write {@code openapi.json} and {@code openapi.yaml}
+ *       into. Created if missing. Relative paths are resolved
+ *       against the JVM's working directory. If omitted,
+ *       defaults to the JVM's working directory
+ *       ({@code new File(".").toPath()}).</li>
+ *   <li>Any additional arguments are passed through to
+ *       {@link SpringApplicationBuilder#run(String...)} verbatim
+ *       (Spring Boot's own CLI handling — e.g. {@code --server.port=0}).</li>
+ * </ul>
  *
+ * <p>After {@code run(args)} returns, the resulting
+ * {@link ConfigurableApplicationContext} is used to look up the
+ * Springdoc {@link OpenAPIService} bean, the {@code OpenAPI}
+ * model is built via {@code service.build(Locale.getDefault())},
+ * and the JSON + YAML serialisations are written to
+ * {@code <outputDir>/openapi.json} and
+ * {@code <outputDir>/openapi.yaml}. The context is then
+ * {@link ConfigurableApplicationContext#close() closed} so the
+ * JVM can exit cleanly.
+ *
+ * <p><b>Implementation note (Session 14):</b> the
+ * {@code OpenAPIService.build(Locale)} entry point is a no-op
+ * for path population by design — it sets up the
+ * {@code OpenAPI} skeleton (info, components, paths container)
+ * but the actual handler-walking happens in Springdoc's web
+ * layer ({@code OpenApiWebMvcResource.openapiJson(...)}),
+ * which is the same code path the production
+ * {@code GET /v3/api-docs} endpoint uses. To produce a
+ * populated spec in the static-spec context (no servlet
+ * container), this {@code main(...)} calls
+ * {@code openapiJson(null, "", Locale.getDefault())} directly
+ * on the {@code OpenApiWebMvcResource} bean — the same method
+ * the {@code @GetMapping("/v3/api-docs")} handler invokes. The
+ * returned JSON {@code byte[]} is deserialised back to an
+ * {@code OpenAPI} model and re-serialised to JSON (pretty) and
+ * YAML for the output files.
+
+ *
+ * <p><b>No servlet container:</b> per
+ * {@code dev-log/openapi-hello-base-approach.md} Session 12, the
+ * local {@link StubbingServletWebApplicationContext} extends
+ * {@code GenericWebApplicationContext}, not Spring Boot's
+ * {@code ServletWebServerApplicationContext}, so no web server
+ * ever starts. {@code GET /api/hello} will not respond on 8080
+ * — the spec is the only output. The 8080 server question is a
+ * separate follow-up session.
  */
 @SpringBootApplication
 public class StubbingOpenApiApplication {
 
+    private static final Logger log = LoggerFactory.getLogger(StubbingOpenApiApplication.class);
+
     public static void main(String[] args) {
+        // Parse --output-dir before handing the remaining args to
+        // SpringApplicationBuilder.run(...). Spring Boot's own
+        // argument parser (SpringApplication.run) is invoked by
+        // run(...) under the hood; we don't want it to see our
+        // --output-dir and complain about an unknown argument, so
+        // we filter it out before delegating.
+        Path outputDir = parseOutputDir(args);
+        String[] springArgs = stripOutputDirArg(args);
+
         // Install the stubbing context. The real-bean whitelist
-        // includes the consumer's own package so the
-        // HelloController (and any future @Service classes) are
-        // real beans, not stub proxies. The consumer's own
-        // group is "com.archipelago.pagination.example.".
+        // includes the consumer's own package so HelloController
+        // (and any future @Service classes) are real beans, not
+        // stub proxies. The consumer's own group is
+        // "com.archielago.openAPI.".
         //
-        // We use SpringApplicationBuilder.contextFactory(...)
-        // to install the StubbingServletWebApplicationContext.
-        // The factory's return type is widened to
+        // We use SpringApplicationBuilder.contextFactory(...) to
+        // install the StubbingServletWebApplicationContext. The
+        // factory's return type is widened to
         // ConfigurableApplicationContext (the
         // SpringApplicationBuilder generic signature is
         // Supplier<? extends ConfigurableApplicationContext>);
-        // without the explicit return-type widening, Java's
-        // type inference can't resolve the method reference
-        // because GenericWebApplicationContext's superclass
-        // chain doesn't unify with the expected wildcard
-        // capture. The static helper method avoids the
-        // lambda-vs-generics issue.
-        new SpringApplicationBuilder(StubbingOpenApiApplication.class)
+        // without the explicit return-type widening, Java's type
+        // inference can't resolve the method reference because
+        // GenericWebApplicationContext's superclass chain doesn't
+        // unify with the expected wildcard capture. The static
+        // helper method avoids the lambda-vs-generics issue.
+        ConfigurableApplicationContext ctx = new SpringApplicationBuilder(StubbingOpenApiApplication.class)
             .contextFactory(StubbingOpenApiApplication::createStubbingContext)
-            .run(args);
+            .run(springArgs);
+
+        // Session 14 diagnostic. Prints four data points to the
+        // log: (1) the size + keys of RequestMappingHandlerMapping's
+        // handler map, (2) the size + keys of the @RestController
+        // bean scan, (3) the state of the OpenAPIService's private
+        // cachedOpenAPI map (via reflection — used to distinguish
+        // "cache pre-populated with empty spec" from "cache empty
+        // before build() and populated by build()"), and (4) the
+        // final state of the OpenAPI model's paths map after
+        // service.build(). Together these pinpoint which layer of
+        // the Spring → Spring MVC → Springdoc chain is dropping the
+        // HelloController. See dev-log/openapi-hello-base-approach.md
+        // Session 14 for the analysis. The print itself is verbose
+        // but free — no exception swallowing, no behavior change
+        // beyond an INFO log per run.
+        printDiagnostics(ctx);
+
+        try {
+            // Session 14 fix. Springdoc 2.x's OpenAPIService.build(Locale)
+            // is a NO-OP-with-info: it sets up the OpenAPI skeleton
+            // (info, components, paths containers) but does NOT walk
+            // the handler mappings to populate paths. The path
+            // population happens in the web layer
+            // (OpenApiWebMvcResource.getOpenApi(...) → getPaths(...) →
+            // calculatePath(...)). The diagnostic run this session
+            // confirmed: RequestMappingHandlerMapping sees 7 handlers
+            // including {GET [/api/hello]}; OpenAPIService.cachedOpenAPI
+            // is empty before build(); build() returns an OpenAPI whose
+            // paths map is empty. The fix is to call the web layer's
+            // openapiJson(...) entry point directly (the same code path
+            // the production /v3/api-docs endpoint uses), then
+            // deserialize the JSON byte[] back to an OpenAPI model for
+            // the YAML round-trip.
+            //
+            OpenApiWebMvcResource openApiResource =
+                ctx.getBean(OpenApiWebMvcResource.class);
+            // We pass a non-null MockHttpServletRequest because
+            // OpenApiWebMvcResource.getServerUrl(req, ...) calls
+            // request.getRequestURL() unconditionally — passing
+            // null would NPE. The mock request has a fully
+            // qualified URL ("http://localhost/v3/api-docs")
+            // that produces a sensible server URL in the spec
+            // ("/v3/api-docs" is the Springdoc path; the rest
+            // becomes the "servers" entry in the OpenAPI model).
+            // spring-test (already on the implementation
+            // classpath for the MockServletContext binding) is
+            // the source of MockHttpServletRequest.
+            org.springframework.mock.web.MockHttpServletRequest mockRequest =
+                new org.springframework.mock.web.MockHttpServletRequest(
+
+                    "GET", "/v3/api-docs");
+            mockRequest.setScheme("http");
+            mockRequest.setServerName("localhost");
+            mockRequest.setServerPort(8080);
+            byte[] specBytes = openApiResource.openapiJson(
+                mockRequest, "", Locale.getDefault());
+
+
+            // The web layer returns the JSON-serialised spec as
+            // a byte[]. To produce a YAML form and to log the
+            // populated-path count, deserialise back to an
+            // OpenAPI model via Jackson. (Could short-circuit and
+            // write the byte[] directly to openapi.json, but the
+            // model round-trip lets us log paths.size() for
+            // verification and uses the same writer shape as
+            // before for the YAML side.)
+            ObjectMapper readMapper = new ObjectMapper();
+            OpenAPI openApi = readMapper.readValue(specBytes, OpenAPI.class);
+
+
+            if (openApi == null) {
+                throw new IllegalStateException(
+                    "openapiJson(...) returned null — no "
+                    + "@RestController or @Operation-annotated methods "
+                    + "were found.");
+            }
+            log.info("[diag] post-build OpenAPI.paths.size() = {}",
+                openApi.getPaths() == null ? "null" : openApi.getPaths().size());
+            for (String path : openApi.getPaths().keySet()) {
+                log.info("[diag]   path: {}", path);
+            }
+
+            // Create the output dir if missing. The directory
+            // creation is idempotent (no-op if it already exists).
+            Files.createDirectories(outputDir);
+
+            // JSON output. Write the model (re-serialised via
+            // Jackson) rather than the raw byte[] from the web
+            // layer, so the file is identical in form to the
+            // YAML (same ObjectMapper, same field order, same
+            // null-handling).
+            ObjectMapper jsonMapper = new ObjectMapper();
+            jsonMapper.enable(SerializationFeature.INDENT_OUTPUT);
+            Path jsonPath = outputDir.resolve("openapi.json");
+            jsonMapper.writeValue(jsonPath.toFile(), openApi);
+
+            // YAML output. Use swagger-core's Yaml helper — it
+            // handles the OpenAPI model's nested enums / maps
+            // more cleanly than Jackson's YAMLFactory does. Same
+            // helper the build-plugin's SpringOpenApiMain uses.
+            String yaml = Yaml.pretty().writeValueAsString(openApi);
+            Path yamlPath = outputDir.resolve("openapi.yaml");
+            Files.writeString(yamlPath, yaml);
+
+            log.info("StubbingOpenApi: wrote {} and {}", jsonPath, yamlPath);
+        } catch (RuntimeException | java.io.IOException e) {
+
+            // Surface the failure to the console before the
+            // context close in the finally block; rethrow so the
+            // JVM exits with a non-zero code and the IDE's run
+            // config marks the run as failed.
+            log.error("StubbingOpenApi: failed to write OpenAPI spec", e);
+            throw new RuntimeException(e);
+        } finally {
+            // Close the context so the JVM can exit cleanly. The
+            // stubbing context is a GenericWebApplicationContext,
+            // not a WebServerApplicationContext — there is no
+            // servlet container to stop, but closing the context
+            // releases the bean factory and any cached singletons.
+            ctx.close();
+        }
+    }
+
+    /**
+     * Parses {@code --output-dir <path>} from the argument vector.
+     * Returns the working directory if the argument is absent.
+     * Relative paths are resolved against the working directory.
+     */
+    private static Path parseOutputDir(String[] args) {
+        for (int i = 0; i < args.length; i++) {
+            if ("--output-dir".equals(args[i]) && i + 1 < args.length) {
+                String raw = args[i + 1];
+                Path resolved = Paths.get(raw);
+                if (!resolved.isAbsolute()) {
+                    resolved = new File(".").toPath().resolve(raw).normalize();
+                }
+                return resolved;
+            }
+        }
+        // Default: the JVM's working directory, expressed as an
+        // absolute path. new File(".").toPath() returns a relative
+        // path on some platforms, so normalise against the
+        // user.dir property to make the resolved openapi.json /
+        // openapi.yaml paths predictable in the log line.
+        return Paths.get(System.getProperty("user.dir"));
+    }
+
+    /**
+     * Returns the argument vector with {@code --output-dir <path>}
+     * removed, so the remaining args can be passed through to
+     * {@code SpringApplicationBuilder.run(...)} without Spring
+     * Boot's CLI parser complaining about an unknown argument.
+     * The two args (flag + value) are removed as a pair.
+     */
+    private static String[] stripOutputDirArg(String[] args) {
+        java.util.List<String> out = new java.util.ArrayList<>(args.length);
+        for (int i = 0; i < args.length; i++) {
+            if ("--output-dir".equals(args[i])) {
+                // Skip the flag and its value (if any).
+                i++;
+                continue;
+            }
+            out.add(args[i]);
+        }
+        return out.toArray(new String[0]);
+    }
+
+    /**
+     * Session 14 diagnostic. Logs four data points that, taken
+     * together, pinpoint which layer of the Spring → Spring MVC
+     * → Springdoc chain is dropping the {@code HelloController}
+     * (or, more generally, any {@code @RestController} in the
+     * scan path). Each layer is checked independently so the
+     * next session can target the fix at the right place.
+     *
+     * <ol>
+     *   <li>{@code RequestMappingHandlerMapping.getHandlerMethods()}
+     *       — the Spring MVC handler map. If empty, the
+     *       controller is not registered as an MVC handler. This
+     *       is the strongest signal that the controller is
+     *       missing at the Spring MVC layer (e.g. the
+     *       {@code @ComponentScan} didn't pick it up, or
+     *       {@code @EnableWebMvc} isn't active).</li>
+     *   <li>{@code ctx.getBeansWithAnnotation(RestController.class)}
+     *       — Spring's bean-registry scan. If empty but (1) is
+     *       populated, the controller is a handler but lost its
+     *       bean-type identity (unusual). If both are empty,
+     *       the controller is missing at the bean-factory
+     *       layer.</li>
+     *   <li>The {@code OpenAPIService.cachedOpenAPI} private
+     *       field, via reflection. The cache is a
+     *       {@code Map<Locale, OpenAPI>}. If non-null and
+     *       non-empty BEFORE {@code build()} is called, the
+     *       spec is pre-populated at {@code @PostConstruct} /
+     *       {@code afterPropertiesSet()} time — and the empty
+     *       spec symptom is the eager-cache hypothesis. If null
+     *       before {@code build()}, the cache is lazy and the
+     *       empty-spec symptom is in the conversion path
+     *       (Springdoc's request-service → {@code Operation}
+     *       conversion).</li>
+     *   <li>The final {@code OpenAPI.paths} size + keys, printed
+     *       by the {@code main(...)} caller AFTER
+     *       {@code build()} returns. (The caller logs this; this
+     *       method only logs the pre- and post-build cache
+     *       state.)</li>
+     * </ol>
+     *
+     * <p>Failures are logged at WARN and swallowed so a
+     * missing-bean or reflection failure in the diagnostic
+     * doesn't kill the main flow.
+     */
+    @SuppressWarnings({"unchecked", "rawtypes"})
+    private static void printDiagnostics(ConfigurableApplicationContext ctx) {
+        // (1) RequestMappingHandlerMapping handler map.
+        try {
+            RequestMappingHandlerMapping rmhm = ctx.getBean(RequestMappingHandlerMapping.class);
+            Map<RequestMappingInfo, HandlerMethod> handlers = rmhm.getHandlerMethods();
+            log.info("[diag] RequestMappingHandlerMapping: {} handlers", handlers.size());
+            for (RequestMappingInfo info : handlers.keySet()) {
+                log.info("[diag]   handler: {}", info);
+            }
+        } catch (Exception e) {
+            log.warn("[diag] failed to inspect RequestMappingHandlerMapping: {}", e.toString());
+        }
+
+        // (2) @RestController bean scan.
+        try {
+            Map<String, Object> restControllers = ctx.getBeansWithAnnotation(RestController.class);
+            log.info("[diag] getBeansWithAnnotation(RestController.class): {} beans", restControllers.size());
+            for (String name : restControllers.keySet()) {
+                log.info("[diag]   bean: {} -> {}", name, restControllers.get(name).getClass().getName());
+            }
+        } catch (Exception e) {
+            log.warn("[diag] failed to scan @RestController beans: {}", e.toString());
+        }
+
+        // (3) OpenAPIService.cachedOpenAPI private field — read BEFORE
+        // service.build(...) is called by the main flow. If the cache
+        // is already populated (and populated with an empty spec),
+        // the empty-spec symptom is the eager-cache hypothesis.
+        try {
+            OpenAPIService service = ctx.getBean(OpenAPIService.class);
+            // The cache field's name varies across Springdoc 2.x patch
+            // versions. Try a small set of candidates before giving up.
+            String[] candidateFieldNames = {"cachedOpenAPI", "openAPI", "cache"};
+            Field cacheField = null;
+            for (String candidate : candidateFieldNames) {
+                try {
+                    cacheField = OpenAPIService.class.getDeclaredField(candidate);
+                    break;
+                } catch (NoSuchFieldException ignored) {
+                    // try the next candidate
+                }
+            }
+            if (cacheField == null) {
+                log.info("[diag] could not find a cache field on OpenAPIService (tried: {})",
+                    String.join(", ", candidateFieldNames));
+            } else {
+                cacheField.setAccessible(true);
+                Object cacheValue = cacheField.get(service);
+                if (cacheValue == null) {
+                    log.info("[diag] OpenAPIService.{} is null BEFORE build() (lazy cache)",
+                        cacheField.getName());
+                } else if (cacheValue instanceof Map) {
+                    Map raw = (Map) cacheValue;
+                    log.info("[diag] OpenAPIService.{} is a Map of size {} BEFORE build() (eager cache)",
+                        cacheField.getName(), raw.size());
+                    for (Object key : raw.keySet()) {
+                        Object value = raw.get(key);
+                        if (value instanceof OpenAPI) {
+                            OpenAPI cached = (OpenAPI) value;
+                            log.info("[diag]   cached entry: locale={} paths.size={} tags={}",
+                                key,
+                                cached.getPaths() == null ? "null" : cached.getPaths().size(),
+                                cached.getTags() == null ? "null" : cached.getTags().size());
+                        } else {
+                            log.info("[diag]   cached entry: locale={} value={}",
+                                key, value == null ? "null" : value.getClass().getName());
+                        }
+                    }
+                } else {
+                    log.info("[diag] OpenAPIService.{} is of type {} (not a Map)",
+                        cacheField.getName(), cacheValue.getClass().getName());
+                }
+            }
+        } catch (Exception e) {
+            log.warn("[diag] failed to inspect OpenAPIService cache: {}", e.toString());
+        }
     }
 
     /**
      * Factory for the stubbing-context subclass. Returns
      * {@link ConfigurableApplicationContext} (the
-     * {@code SpringApplicationBuilder} upper bound) so
-     * generics unify cleanly. The actual runtime type is
-     * {@link StubbingServletWebApplicationContext} which
-     * installs the {@code StubbingListableBeanFactory} via
-     * its super-constructor call. Takes a
+     * {@code SpringApplicationBuilder} upper bound) so generics
+     * unify cleanly. The actual runtime type is
+     * {@link StubbingServletWebApplicationContext} which installs
+
+     * the {@code StubbingListableBeanFactory} via its
+     * super-constructor call. Takes a
      * {@code WebApplicationType} argument (the
-     * {@code contextFactory} hook's signature) and ignores
-     * it — we always want the servlet context.
+     * {@code contextFactory} hook's signature) and ignores it —
+     * we always want the servlet context.
      */
     private static ConfigurableApplicationContext createStubbingContext(
             org.springframework.boot.WebApplicationType webApplicationType) {
-        // Single-arg constructor (Session 8): the stubbing factory
-        // now uses a positive-list-only defense (no eviction pass),
-        // so the second `evictBeanPrefixes` argument is gone. The
-        // consumer's own group is added to the real-bean whitelist
-        // so HelloController (and any future @Service classes)
-        // resolve to real beans, not stub proxies.
         return new StubbingServletWebApplicationContext();
     }
 }

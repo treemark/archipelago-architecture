@@ -6,5 +6,57 @@ plugins {
 dependencies {
     def springBootVersion = project.findProperty('spring-boot.version')
     api project(":core:spring:web")
+
+    // spring-test is needed by the IDE-boot sanity test
+    // (StubbingOpenApiApplication → StubbingServletWebApplicationContext)
+    // to construct a MockServletContext so WebMvcAutoConfiguration's
+    // resourceHandlerMapping factory method doesn't fail with "No
+    // ServletContext set". The static OpenAPI spec generator child
+    // JVM has the same requirement (see dev-log/openapi-static-gen-poc-pickup.md
+    // Session 2, blocker #4) and pulls spring-test via the
+    // pagination example's `runtimeOnly` dep; this example needs it
+    // on both compile + runtime classpaths (the IDE-boot source
+    // imports org.springframework.mock.web.MockServletContext
+    // directly, so compileOnly isn't enough). MockServletContext
+    // lives in spring-test. Version follows the same Spring Boot 3.4
+    // BOM coordinate as the testImplementation path. See
+    // dev-log/openapi-hello-base-approach.md Session 12.
+    implementation 'org.springframework:spring-test:6.2.6'
+
+    // Springdoc + swagger-core: needed by StubbingOpenApiApplication
+    // to walk the context after refresh() and serialise the OpenAPI
+    // spec to openapi.json + openapi.yaml. The springdoc starter
+    // brings in the OpenAPIService bean + the io.swagger.v3.oas.models
+    // types. swagger-core brings in the Yaml helper used to write the
+    // YAML form (its nested-enum / map handling is cleaner than
+    // Jackson's YAMLFactory for the OpenAPI model). Versions track
+    // the pagination example's springdoc dep declared in
+    // examples/pagination/spring-service/build.gradle. See
+    // dev-log/openapi-hello-base-approach.md Session 13.
+    implementation 'org.springdoc:springdoc-openapi-starter-webmvc-ui:2.8.8'
+    implementation 'io.swagger.core.v3:swagger-core:2.2.22'
+
+    // JAXB API at the LEGACY 2.3.3 version (javax.* package).
+    // Jackson 2.17's POJO introspection looks for
+    // javax.xml.bind.annotation.XmlElement by name (via
+    // Class.forName) when computing POJO property metadata.
+    // Java 21 doesn't ship the javax.xml.bind module; the
+    // modern jakarta.xml.bind-api:3.0.x only has the
+    // jakarta.* package. Forcing 2.3.3 puts the javax.*
+    // classes back on the classpath so Jackson's lookup
+    // succeeds (and silently returns null — HelloResponse
+    // has no @XmlElement). The `strictly` constraint
+    // prevents Gradle from upgrading to 3.0.1 (the default
+    // conflict-resolution behaviour), which would re-introduce
+    // the javax.* / jakarta.* mismatch. This is a runtime-only
+    // concern; the build code never references JAXB types
+    // directly. See dev-log/openapi-hello-base-approach.md
+    // Session 14 for the full diagnostic thread.
+    runtimeOnly('jakarta.xml.bind:jakarta.xml.bind-api:2.3.3') {
+        version {
+            strictly '2.3.3'
+        }
+    }
 }
+
 
