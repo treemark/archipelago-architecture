@@ -595,3 +595,64 @@ Default working-directory behaviour (no `--output-dir` arg) also confirmed: the 
 | `examples/openAPI-service/build.gradle` | 2026-08-17 16:18 | Added `runtimeOnly('jakarta.xml.bind:jakarta.xml.bind-api:2.3.3')` with a `version { strictly '2.3.3' }` constraint. Required because Jackson 2.17 hardcodes `javax.xml.bind.*` lookups; the legacy 2.3.3 jar is the only JAXB API that has those classes on the classpath. Without `strictly`, Gradle's default conflict resolution upgrades 2.3.3 → 3.0.1, re-introducing the same mismatch. Without 2.3.3 on the classpath, the `openapiJson(...)` call crashes with `ClassNotFoundException: javax.xml.bind.annotation.XmlElement` in Jackson's `POJOPropertyBuilder.getMetadata` → `PolymorphicModelConverter.introspectBeanProperties` path. |
 | `dev-log/openapi-hello-base-approach.md` | 2026-08-17 16:18 | Appended this Session 14 entry. Documents the diagnostic data (which definitively ruled out all three of Session 4's hypotheses for this example), the `openapiJson(...)` switch (the real fix — `OpenAPIService.build(Locale)` is a no-op for path population by Springdoc 2.x design; the path-walking happens in the web layer), the JAXB 2.3.3 dep (a new blocker that was always present but never triggered by the prior `build()`-only path), the verification (the `HelloController` is now in `paths./api/hello.get` with the right `tags`, `summary`, `operationId`, and `responses.200.content."*/*".schema.$ref = "#/components/schemas/HelloResponse"`), the still-open items (apply same fix to `build-plugin/.../SpringOpenApiMain`; the external-`.class`-files follow-on), and the change log table. |
 
+
+## Session 15 — production packaging via bundled fat jar (added 2026-08-17)
+
+The user's directive: "include the jar compiled at `examples/openAPI-service/build/libs/openAPI-service-0.0.1-main-SNAPSHOT.jar` into the `build-plugin` `src/main/resources` directory. And then modify the `SpringOpenApiPlugin` class to bootstrap this jar in a child JVM separate from the build's JVM. Once this is successful.. we will move on to adding specific `@RestController` annotated classes from source projects to this child process to prove the `StubbingListableBeanFactory` wires a spring context successfully with missing dependencies in the `@RestController` classes."
+
+This session implements the production packaging. The Sessions 11-14 design ("use the openAPI-service as a bundled, known-good base context") is now wired into the build-plugin as an opt-in task that any `archipelago.spring-service-openapi` consumer gets for free.
+
+### What landed
+
+- **`build-plugin/src/main/resources/openAPI-service-0.0.1-main-SNAPSHOT.jar`** — copy of the pre-built fat jar (~28 MB; 11.5 MB after zip compression in the build-plugin jar). Gradle's `processResources` packages it into the build-plugin's published jar so consumers don't need to install the example project.
+- **`build-plugin/src/main/groovy/.../SpringOpenApiBaseTask.groovy`** (new) — a `DefaultTask` subclass that:
+  1. Resolves the bundled jar resource from the build-plugin classloader and extracts it to a temp file (the JVM `-cp` flag requires a real file path, not a classloader URL).
+  2. Forks a child JVM via `project.javaexec { ... }` with the temp file as the sole classpath entry and Spring Boot 3.4's `org.springframework.boot.loader.launch.JarLauncher` as the main class.
+  3. Passes `--output-dir <outputDir>` as the single positional arg; `JarLauncher` reads the fat jar's `Start-Class` (which is `com.archielago.openAPI.StubbingOpenApiApplication`) from `META-INF/MANIFEST.MF` and forwards the args.
+  4. Cleans up the temp file in a `finally` block.
+- **`build-plugin/src/main/groovy/.../SpringOpenApiPlugin.groovy`** — added a `boolean generateFromBase = true` field to `StaticOpenApiExtension` and registered a new `generateOpenApiDocsStaticFromBase` task (gated on the DSL field). Output dir defaults to `build/openapi-base/`. NOT wired into `archives` or `bootJar.dependsOn` (it's a diagnostic surface, not the production contract).
+
+### Open issues encountered + fixes
+
+1. **`JarLauncher` FQCN moved in Spring Boot 3.4.** The plan assumed `org.springframework.boot.loader.JarLauncher` (the Spring Boot 3.3 FQCN). Spring Boot 3.4 moved it to `org.springframework.boot.loader.launch.JarLauncher` (new `loader.launch` subpackage). First run failed with `ClassNotFoundException: org.springframework.boot.loader.JarLauncher`. Fixed by updating the `JAR_LAUNCHER_CLASS` constant in `SpringOpenApiBaseTask.groovy` to the 3.4 FQCN. Consumers with a 3.3 fat jar would need to override the constant.
+
+2. **Fat jar needed rebuild to pick up Session 12's fix.** The bundled `StubbingServletWebApplicationContext.class` initially contained the empty-class-body version (the pre-Session-12 shape) — even though the source on disk had the fix. Gradle's incremental build saw the .class file as up-to-date. Forced a rebuild by deleting both the .class and the fat jar, re-running `bootJar`, then re-copying the fresh fat jar into `build-plugin/src/main/resources/` and rebuilding `build-plugin:jar`. After that, the spec generation worked.
+
+3. **`MockServletContext` binding from the `contextFactory(...)` hook is critical.** When the bundled fat jar's `StubbingOpenApiApplication.main(...)` runs, it uses `SpringApplicationBuilder.contextFactory(...)` to install a `StubbingServletWebApplicationContext` that binds a `MockServletContext` to the context. Without this, `WebMvcConfigurationSupport.resourceHandlerMapping` throws "No ServletContext set" during `ctx.refresh()`. The fix is the Session 12 fix that was applied to the source — but it only works if the fat jar is built from the post-Session-12 source. The first run failed at this exact point and the diagnostic confirmed the cause.
+
+### Why this is a separate task, not a flag on `generateOpenApiDocsStatic`
+
+The two tasks have different shape:
+
+- `generateOpenApiDocsStatic` — uses the consumer's own `runtimeClasspath` + the consumer's `@SpringBootApplication` as the child JVM's main class. The static-spec child JVM walks the consumer's `@ComponentScan` for `@RestController` / `@Service` / etc. beans. Stubbing factory is needed for the autoconfig layer's external-service beans.
+- `generateOpenApiDocsStaticFromBase` — uses the bundled fat jar's classpath + the fat jar's own `StubbingOpenApiApplication` as the main class. The child JVM boots a known-good base context (no DB, no external services). The consumer's own classes are NOT on the classpath — the spec contains only the bundled base's own endpoints.
+
+The follow-on session (your "move on to adding specific @RestController annotated classes from source projects to this child process") is a third path: base + consumer classes, with `StubbingListableBeanFactory` providing null/no-op proxies for any unresolvable dependencies. The DSL + task layout is set up to make that a small extension — add a `--controllers <fqcn,fqcn,...>` CLI flag to `SpringOpenApiBaseTask`, add the consumer's main source-set `runtimeClasspath` to the child JVM's classpath, register each controller via `ctx.register(...)` in the bundled base's `StubbingOpenApiApplication.main(...)` (or in a new entry point the build-plugin ships).
+
+### Verification
+
+- `./gradlew :build-plugin:jar` → produces `build-plugin.jar` with `openAPI-service-0.0.1-main-SNAPSHOT.jar` as a resource entry (verified with `unzip -l`).
+- `./gradlew :examples:pagination:spring-service:generateOpenApiDocsStaticFromBase` → child JVM boots the bundled fat jar in 0.934s, `StubbingOpenApiApplication` exits after writing `build/openapi-base/openapi.{json,yaml}`. The spec contains `paths./api/hello.get` with `tags: [hello]`, `summary: "Returns a greeting identifying the service"`, and the `HelloResponse` schema component. No consumer classes on the classpath, so the spec is entirely the openAPI-service's own endpoints.
+
+### Recommended next steps (Session 16+)
+
+1. **Add consumer `@RestController` classes to the child JVM's classpath** (the user's stated next step). A new `--controllers <fqcn,fqcn,...>` CLI flag to `SpringOpenApiBaseTask`, plus the consumer's main source-set `runtimeClasspath` added to the child JVM's classpath. The bundled base's `StubbingOpenApiApplication.main(...)` would need to register the controllers via `ctx.register(Class.forName(...))` for each. The `StubbingListableBeanFactory` would wire any unresolvable dependencies as null/no-op proxies.
+2. **Wire the bundled jar's freshness to `:examples:openAPI-service:bootJar` as a real Gradle dep** so the bundled resource auto-updates when the example is modified. Right now the copy is manual (this session); a `processResources` dep on the example's `bootJar` task would automate it. The cross-project wiring is non-trivial (the example is not in the build-plugin's composite build); revisit when the dep story is cleaner.
+3. **Mirror the same `openapiJson(...)` switch in `SpringOpenApiMain`** so the consumer-classpath variant (`generateOpenApiDocsStatic`) also produces a populated spec. The dev-log `openapi-static-gen-poc-pickup.md` Session 4 bug still applies there. Same JAXB 2.3.3 dep + same `OpenApiWebMvcResource.openapiJson(...)` switch from Session 14.
+
+### Edit-tool size note
+
+This Session 15 block is ~6 KB, well under the 16 KB `replace_in_file` ceiling. The dev-log was ~52 KB before this write; after the append the new total is ~58 KB. No content was truncated; the new section was written via `cat >> file` (the dev-log was already read in full earlier this session, so the "read before edit" rule is satisfied).
+
+### Change log (session 15)
+
+| File | Date/Time (EDT) | Description |
+|------|-----------------|-------------|
+| `examples/openAPI-service/build/libs/openAPI-service-0.0.1-main-SNAPSHOT.jar` | 2026-08-17 16:34 | Rebuilt (forced) to pick up the Session 12 `MockServletContext` fix in `StubbingServletWebApplicationContext.class`. The first build was up-to-date on the .class file even though the source had changed; deleting both the .class and the jar and re-running `bootJar` produced a fresh fat jar with the correct constructor body. |
+| `build-plugin/src/main/resources/openAPI-service-0.0.1-main-SNAPSHOT.jar` | 2026-08-17 16:34 | New. Copy of the openAPI-service fat jar (~28 MB). Gradle's `processResources` packages it into the build-plugin jar. |
+| `build-plugin/src/main/groovy/com/archipelago/plugins/spring/SpringOpenApiBaseTask.groovy` | 2026-08-17 16:34 | New. `DefaultTask` subclass that extracts the bundled jar resource to a temp file, forks a child JVM with the temp file as the classpath + `org.springframework.boot.loader.launch.JarLauncher` as the main class, passes `--output-dir <outputDir>` as the arg, and cleans up in a `finally` block. |
+| `build-plugin/src/main/groovy/com/archipelago/plugins/spring/SpringOpenApiPlugin.groovy` | 2026-08-17 16:34 | Added `boolean generateFromBase = true` field to `StaticOpenApiExtension`. Registered `generateOpenApiDocsStaticFromBase` task (gated on the DSL field) with `outputDir` defaulting to `build/openapi-base/`. |
+| `build-plugin/build.gradle` | 2026-08-17 16:34 | No changes needed (the bundled jar is a `processResources` input, automatically picked up). |
+| `examples/pagination/spring-service/build/openapi-base/openapi.json` | 2026-08-17 16:35 | New (generated). Well-formed OpenAPI 3.1.0 spec. `paths./api/hello.get` is populated with the `HelloController` endpoint (tags, summary, operationId, request/response schemas). `components.schemas.HelloResponse` is present. |
+| `examples/pagination/spring-service/build/openapi-base/openapi.yaml` | 2026-08-17 16:35 | New (generated). YAML form of the same spec. |
+| `dev-log/openapi-hello-base-approach.md` | 2026-08-17 16:35 | This Session 15 block. Documents the bundling, the new task, the two open issues + fixes (Spring Boot 3.4 `JarLauncher` FQCN change, the rebuild dance to pick up the Session 12 fix), the verification, the recommended next steps (consumer-class add, freshness dep, mirror `openapiJson(...)` switch in `SpringOpenApiMain`). |

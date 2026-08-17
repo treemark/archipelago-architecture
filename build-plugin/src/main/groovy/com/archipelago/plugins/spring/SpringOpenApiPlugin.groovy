@@ -102,6 +102,37 @@ class SpringOpenApiPlugin implements Plugin<Project> {
          * 5. Most consumers should leave this at the default.
          */
         String beanFactory = 'stubbing'
+
+        /**
+         * When {@code true} (default), registers the
+         * {@code generateOpenApiDocsStaticFromBase} task, which
+         * runs a <b>bundled</b> Spring Boot fat jar (the
+         * openAPI-service example — a minimal Spring web +
+         * Springdoc + Jackson context with a single
+         * {@code HelloController}, no JPA / Flyway / Hikari) in a
+         * forked child JVM and produces
+         * {@code build/openapi-base/openapi.{json,yaml}}. The
+         * bundled base has no external-service dependencies, so
+         * the task does not require any infrastructure to run.
+         *
+         * <p>This is the production packaging of the
+         * hello-base design from
+         * {@code dev-log/openapi-hello-base-approach.md} Sessions
+         * 11-14. It runs alongside {@code generateOpenApiDocsStatic}
+         * (which uses the consumer's own
+         * {@code @SpringBootApplication}). Set this to
+         * {@code false} to opt out.
+         *
+         * <p>Note: the generated spec contains only the bundled
+         * base's own endpoints (e.g. the openAPI-service's
+         * {@code HelloController} at {@code /api/hello}). The
+         * consumer's own {@code @RestController} classes are
+         * <i>not</i> on the child JVM's classpath — that is a
+         * separate follow-on session. The {@code generateOpenApiDocsStatic}
+         * task is the production path that does scan the
+         * consumer's own classes.
+         */
+        boolean generateFromBase = true
     }
 
     void apply(Project project) {
@@ -204,6 +235,31 @@ class SpringOpenApiPlugin implements Plugin<Project> {
         //   tasks.named('generateOpenApiDocsStatic') { enabled = false }
         project.tasks.named('bootJar').configure {
             dependsOn genTask
+        }
+
+        // Register the bundled-base companion task
+        // (generateOpenApiDocsStaticFromBase). Runs a bundled
+        // Spring Boot fat jar (the openAPI-service example — a
+        // minimal Spring web + Springdoc + Jackson context with a
+        // single @RestController, no JPA / Flyway / Hikari) in a
+        // forked child JVM and produces
+        // build/openapi-base/openapi.{json,yaml}. See
+        // dev-log/openapi-hello-base-approach.md Sessions 11-14
+        // for the design and dev-log/openapi-static-gen-poc-pickup.md
+        // Session 15 for the production packaging. Gated on
+        // `staticOpenApi.generateFromBase` (default: true) so
+        // consumers can opt out:
+        //   staticOpenApi { generateFromBase = false }
+        //
+        // This task is intentionally NOT wired into
+        // `archives` or `bootJar.dependsOn` — it's a diagnostic
+        // / smoke-test surface, not the production contract
+        // output. The production contract is still the consumer's
+        // own `generateOpenApiDocsStatic` output above.
+        if (ext.generateFromBase) {
+            project.tasks.register('generateOpenApiDocsStaticFromBase', SpringOpenApiBaseTask) {
+                outputDir.set(project.layout.buildDirectory.dir('openapi-base'))
+            }
         }
     }
 }
