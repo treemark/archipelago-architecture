@@ -25,5 +25,6 @@
 dependencies {
     String springDataCommonsVersion = project.findProperty('spring-data-commons.version')
         ?: project.findProperty('spring-boot.version')
-    implementation "org.springframework.data:spring-data-commons:${springDataCommonsVersion}"
+    api "org.springframework.data:spring-data-commons:${springDataCommonsVersion}"
+    api project(":core:spring:web")
 }

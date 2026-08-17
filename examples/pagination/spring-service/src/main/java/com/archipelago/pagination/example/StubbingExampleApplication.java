@@ -42,7 +42,7 @@ import java.util.List;
  * ({@code HelloController}, {@code Beach}, {@code SeaShell},
  * the {@code *Repository} interfaces, etc.).
  */
-@SpringBootApplication
+//@SpringBootApplication
 public class StubbingExampleApplication {
 
     public static void main(String[] args) {

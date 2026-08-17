@@ -15,6 +15,7 @@ include("core:spring:authentication:google")
 include("core:spring:pagination")
 include("core:spring:jpa")
 include("core:spring:form")
+include("core:spring:web")
 
 include("core:react")
 include("core:react:form")
@@ -27,6 +28,7 @@ include("core:pulumi")
 // framework. Atoll (commented below) is the framework's own production-shaped
 // shell; examples are the lighter-weight demo islands.
 include("examples")
+include("examples:openAPI-service")
 include("examples:pagination")
 include("examples:pagination:spring-service")
 include("examples:hello")

@@ -1,0 +1,10 @@
+plugins {
+    id "archipelago.spring-service"
+}
+
+
+dependencies {
+    def springBootVersion = project.findProperty('spring-boot.version')
+    api project(":core:spring:web")
+}
+

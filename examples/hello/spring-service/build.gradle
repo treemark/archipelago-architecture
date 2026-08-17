@@ -7,7 +7,7 @@ plugins {
     // endpoints, so it applies; a headless service (worker, batch,
     // gRPC) would skip this plugin. See
     // dev-log/openapi-static-gen-poc-pickup.md for the design.
-    id "archipelago.spring-service-openapi"
+//    id "archipelago.spring-service-openapi"
 }
 
 // The staticOpenApi DSL needs the consumer's @SpringBootApplication
@@ -18,9 +18,9 @@ plugins {
 // ExampleApplication remains the production main class (used by
 // bootJar and bootRun). See dev-log/openapi-static-gen-poc-pickup.md
 // for the experiment's design.
-staticOpenApi {
-    mainClass = 'com.archipelago.hello.example.ExampleApplication'
-}
+//staticOpenApi {
+//    mainClass = 'com.archipelago.hello.example.HelloApplication'
+//}
 
 
 description = 'examples-pagination-spring-service — standalone paginated table example (BFF)'
@@ -36,7 +36,7 @@ dependencies {
     // PaginationResponse, PaginationMapper). Also pulled in transitively by
     // :core:spring:jpa, but kept explicit so this service's dependency graph
     // is readable without chasing transitive chains.
-    implementation project(':core:spring:pagination')
+//    implementation project(':core:spring:pagination')
 
 
 
@@ -46,8 +46,9 @@ dependencies {
     // own local scope.
     def springBootVersion = project.findProperty('spring-boot.version')
 
+    api project(":core:spring:web")
 
-    runtimeOnly 'org.springframework:spring-test:6.2.6'
+//    runtimeOnly 'org.springframework:spring-test:6.2.6'
 
     // Mockito-core is required by the stubbing bean factory
     // (see StubbingListableBeanFactory) to create stub instances
@@ -62,7 +63,7 @@ dependencies {
     // spring-boot-starter-test (testImplementation), but the
     // stubbing factory needs it on the main classpath too. The
     // version follows the Spring Boot 3.4 BOM (Mockito 5.14.2).
-    implementation 'org.mockito:mockito-core:5.14.2'
+    api 'org.mockito:mockito-core:5.14.2'
 
 
     // Test runner + Testcontainers. The integration test uses JUnit Jupiter
@@ -73,9 +74,11 @@ dependencies {
     // JPA lib intentionally does not propagate it as `api` (it would
     // leak Testcontainers + spring-boot-test onto every consumer's main
     // classpath), so each consumer wires it in testImplementation.
-    testImplementation "org.springframework.boot:spring-boot-starter-test:${springBootVersion}"
-    testImplementation 'org.testcontainers:junit-jupiter:1.20.4'
-    testImplementation 'org.testcontainers:postgresql:1.20.4'
+//    implementation "org.springframework.boot:spring-boot-starter-web:${springBootVersion}"
+
+//    testImplementation "org.springframework.boot:spring-boot-starter-test:${springBootVersion}"
+//    testImplementation 'org.testcontainers:junit-jupiter:1.20.4'
+//    testImplementation 'org.testcontainers:postgresql:1.20.4'
 }
 
 // Include `*IT` integration-test classes in the standard `test` task. The
