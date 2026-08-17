@@ -109,7 +109,19 @@ dependencies {
     // compile classpath so the new MockServletContext() call
     // resolves. Spring Boot 3.x uses Jakarta EE (not javax).
     // Pin to 6.0.0 (the version Spring Boot 3.4 manages).
-    compileOnly 'jakarta.servlet:jakarta.servlet-api:6.0.0'}
+    compileOnly 'jakarta.servlet:jakarta.servlet-api:6.0.0'
+
+    // ASM — used by SpringOpenApiBaseTask to scan the consumer's
+    // runtime classpath for @RestController-annotated classes
+    // (the package-restricted auto-scan introduced in Session 16 of
+    // dev-log/openapi-hello-base-approach.md). Implementation
+    // (not compileOnly) because the scan runs in the parent
+    // Gradle JVM at task-execution time — the build-plugin's
+    // classloader needs ASM at runtime, not just at compile
+    // time. Pinned to 9.7.1 (the last 9.x release as of 2025;
+    // ASM 9.x is binary-compatible across the 9.x line for the
+    // read-only ClassReader / Type API surface we use).
+    implementation 'org.ow2.asm:asm:9.7.1'}
 
 
 

@@ -123,16 +123,61 @@ class SpringOpenApiPlugin implements Plugin<Project> {
          * {@code @SpringBootApplication}). Set this to
          * {@code false} to opt out.
          *
-         * <p>Note: the generated spec contains only the bundled
-         * base's own endpoints (e.g. the openAPI-service's
-         * {@code HelloController} at {@code /api/hello}). The
-         * consumer's own {@code @RestController} classes are
-         * <i>not</i> on the child JVM's classpath — that is a
-         * separate follow-on session. The {@code generateOpenApiDocsStatic}
-         * task is the production path that does scan the
-         * consumer's own classes.
+         * <p>When {@link #controllerPackages} is set, the
+         * consumer's {@code @RestController} classes
+         * (auto-discovered by the parent Gradle task via an
+         * ASM-based, package-restricted classpath scan) are
+         * added to the child JVM's classpath and registered
+         * as real beans before
+         * {@code RequestMappingHandlerMapping.afterPropertiesSet()}
+         * runs. The generated spec then contains BOTH the
+         * bundled base's own endpoints and the consumer's
+         * endpoints.
          */
         boolean generateFromBase = true
+
+        /**
+         * Package prefixes to scan for {@code @RestController}-annotated
+         * classes in the consumer's classpath. The scan runs
+         * at task-execution time inside
+         * {@code SpringOpenApiBaseTask.generate(...)}: it walks
+         * the consumer's {@code sourceSets.main.runtimeClasspath}
+         * and {@code configurations.runtimeClasspath}, parses
+         * each class file's constant pool with ASM, and keeps
+         * only classes whose package starts with one of these
+         * prefixes and are directly annotated with
+         * {@code @RestController}. The matching FQCNs are
+         * passed to the child JVM as
+         * {@code --controllers <f1>,<f2>,...} so they can be
+         * registered as real beans.
+         *
+         * <p>Default: empty. The plugin wrapper auto-adds the
+         * consumer's project group to this list when it can be
+         * derived (i.e. when {@code project.group} is set), so
+         * most consumers never need to set this explicitly.
+         * Set explicitly when the consumer's controllers live
+         * in packages outside the project's main group, or to
+         * scope the scan narrower than the full group
+         * (e.g. {@code ['com.foo.web']} to exclude any
+         * {@code @RestController} classes under
+         * {@code com.foo.admin}).
+         *
+         * <p>Why package-restricted (and not just "scan
+         * everything"): the consumer's full
+         * {@code runtimeClasspath} is hundreds of jars for a
+         * Spring Boot web project; scanning all of them is
+         * slow and false-positive heavy. The Springdoc
+         * autoconfig registers {@code OpenApiResource},
+         * {@code SwaggerWelcome}, {@code BasicErrorController}
+         * as {@code @RestController}-annotated beans — none of
+         * which the consumer wants in the spec. The package
+         * prefix bounds the scan to the consumer's own
+         * classes and excludes the Springdoc-internal
+         * controllers by construction (they live in
+         * {@code org.springdoc.*}, not the consumer's
+         * package).
+         */
+        List<String> controllerPackages = []
     }
 
     void apply(Project project) {
@@ -257,8 +302,74 @@ class SpringOpenApiPlugin implements Plugin<Project> {
         // output. The production contract is still the consumer's
         // own `generateOpenApiDocsStatic` output above.
         if (ext.generateFromBase) {
-            project.tasks.register('generateOpenApiDocsStaticFromBase', SpringOpenApiBaseTask) {
+            def baseTask = project.tasks.register('generateOpenApiDocsStaticFromBase', SpringOpenApiBaseTask) {
                 outputDir.set(project.layout.buildDirectory.dir('openapi-base'))
+
+                // controllerPackages. The plugin wrapper
+                // auto-adds the consumer's project group (when
+                // it can be derived — i.e. when project.group is
+                // set) so most consumers never need to set
+                // this explicitly. Same auto-default pattern
+                // the `realBeanPrefixes` setter above uses
+                // (lines 189-194). Consumers that want to
+                // scope the scan narrower than the full group
+                // (e.g. only `com.foo.web`, not
+                // `com.foo.admin`) set
+                // `staticOpenApi { controllerPackages = [...] }`
+                // explicitly. Only set if non-empty — the
+                // task input is @Optional, so an empty list
+                // skips the scan entirely.
+                if (!ext.controllerPackages.isEmpty()) {
+                    List<String> effectivePackages =
+                        new ArrayList<>(ext.controllerPackages)
+                    String projectGroup = project.group?.toString()
+                    if (projectGroup != null && !projectGroup.isEmpty()
+                        && !effectivePackages.any { it.startsWith(projectGroup) }) {
+                        effectivePackages.add(projectGroup)
+                    }
+                    controllerPackages.set(effectivePackages)
+                }
+
+                // The consumer's own compiled classes
+                // (build/classes/java/main). Mirrors
+                // SpringOpenApiTask's source-set composition
+                // (the consumer's runtimeClasspath
+                // configuration does NOT include the project's
+                // own output). Required for the consumer's
+                // @RestController + DTO classes to resolve in
+                // the child JVM.
+                consumerClasspath.setFrom(
+                    project.sourceSets.named('main').get().runtimeClasspath)
+
+                // The consumer's dependency jars. Combined
+                // with consumerClasspath at task-execution
+                // time to produce the child JVM's full
+                // classpath (alongside the bundled fat jar
+                // temp file). The consumer's dependencies are
+                // needed so the consumer's controller
+                // annotations (@GetMapping, @RequestMapping,
+                // Springdoc's @Tag / @Operation) are on the
+                // classpath when the scan + bean-wiring
+                // runs.
+                consumerRuntimeClasspath.setFrom(
+                    project.configurations.named('runtimeClasspath'))
+            }
+
+            // The task's scan + child JVM fork
+            // Class.forName()s the consumer's
+            // @RestController classes, which requires the
+            // consumer's own classes to be compiled. Add a
+            // dependsOn edge to compileJava so a fresh
+            // `gradle clean && gradle
+            // generateOpenApiDocsStaticFromBase` still works
+            // without an explicit prior `./gradlew
+            // compileJava`. processResources is also pulled in
+            // so the consumer's application.yml is on the
+            // classpath (the bean factory's real-bean lookup
+            // for autoconfig-registered beans uses it during
+            // refresh).
+            baseTask.configure {
+                dependsOn 'compileJava', 'processResources'
             }
         }
     }

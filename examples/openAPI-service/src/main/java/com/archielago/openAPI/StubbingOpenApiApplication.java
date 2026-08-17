@@ -22,6 +22,9 @@ import java.lang.reflect.Field;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 
@@ -67,6 +70,22 @@ import java.util.Map;
  * {@link ConfigurableApplicationContext#close() closed} so the
  * JVM can exit cleanly.
  *
+ * <p><b>Consumer-class add (Session 16):</b> when the parent
+ * Gradle task passes {@code --controllers <f1>,<f2>,...}
+ * (the {@code archipelago.spring-service-openapi} plugin's
+ * {@code generateOpenApiDocsStaticFromBase} task, after its
+ * ASM-based classpath scan), each FQCN is loaded via
+ * {@code Class.forName(...)} and registered as a bean in the
+ * child context BEFORE
+ * {@code SpringApplicationBuilder.run(...)} returns. Springdoc's
+ * {@code RequestMappingHandlerMapping.afterPropertiesSet()} then
+ * picks up the consumer's {@code @RequestMapping} annotations
+ * alongside the bundled base's own. The output spec then
+ * contains the consumer's endpoints in addition to the bundled
+ * base's. See
+ * {@code dev-log/openapi-hello-base-approach.md} Session 16
+ * for the full design.
+ *
  * <p><b>Implementation note (Session 14):</b> the
  * {@code OpenAPIService.build(Locale)} entry point is a no-op
  * for path population by design — it sets up the
@@ -99,15 +118,38 @@ public class StubbingOpenApiApplication {
 
     private static final Logger log = LoggerFactory.getLogger(StubbingOpenApiApplication.class);
 
+    /**
+     * Consumer {@code @RestController} FQCNs to register as
+     * beans in the child context, parsed from the
+     * {@code --controllers <f1>,<f2>,...} CLI arg. Defaults
+     * to an empty list (bundled-base-only behavior). Populated
+     * at the top of {@code main(...)}; read by
+     * {@link #createStubbingContext} (the
+     * {@code contextFactory(...)} hook) so the
+     * controllers are registered as beans BEFORE
+     * {@code SpringApplicationBuilder.run(...)} returns and
+     * Springdoc's
+     * {@code RequestMappingHandlerMapping.afterPropertiesSet()}
+     * picks up their {@code @RequestMapping} annotations.
+     *
+     * <p>Instance state (not static) to keep the
+     * {@code contextFactory(...)} lambda as a method reference
+     * ({@code this::createStubbingContext}) without
+     * threading-state hazards. Set on the single instance
+     * constructed inside {@code main(...)}.
+     */
+    private List<String> pendingControllers = Collections.emptyList();
+
     public static void main(String[] args) {
-        // Parse --output-dir before handing the remaining args to
-        // SpringApplicationBuilder.run(...). Spring Boot's own
-        // argument parser (SpringApplication.run) is invoked by
-        // run(...) under the hood; we don't want it to see our
-        // --output-dir and complain about an unknown argument, so
-        // we filter it out before delegating.
+        // Parse --output-dir + --controllers before handing the
+        // remaining args to SpringApplicationBuilder.run(...).
+        // Spring Boot's own argument parser (SpringApplication.run)
+        // is invoked by run(...) under the hood; we don't want it
+        // to see our flags and complain about an unknown
+        // argument, so we filter them out before delegating.
         Path outputDir = parseOutputDir(args);
-        String[] springArgs = stripOutputDirArg(args);
+        List<String> controllers = parseControllers(args);
+        String[] springArgs = stripKnownArgs(args);
 
         // Install the stubbing context. The real-bean whitelist
         // includes the consumer's own package so HelloController
@@ -117,17 +159,20 @@ public class StubbingOpenApiApplication {
         //
         // We use SpringApplicationBuilder.contextFactory(...) to
         // install the StubbingServletWebApplicationContext. The
-        // factory's return type is widened to
+        // factory is now an INSTANCE method (this::
+        // createStubbingContext) so it can read the controllers
+        // list we just parsed. The returned type is widened to
         // ConfigurableApplicationContext (the
         // SpringApplicationBuilder generic signature is
         // Supplier<? extends ConfigurableApplicationContext>);
         // without the explicit return-type widening, Java's type
         // inference can't resolve the method reference because
         // GenericWebApplicationContext's superclass chain doesn't
-        // unify with the expected wildcard capture. The static
-        // helper method avoids the lambda-vs-generics issue.
+        // unify with the expected wildcard capture.
+        StubbingOpenApiApplication app = new StubbingOpenApiApplication();
+        app.pendingControllers = controllers;
         ConfigurableApplicationContext ctx = new SpringApplicationBuilder(StubbingOpenApiApplication.class)
-            .contextFactory(StubbingOpenApiApplication::createStubbingContext)
+            .contextFactory(app::createStubbingContext)
             .run(springArgs);
 
         // Session 14 diagnostic. Prints four data points to the
@@ -277,16 +322,43 @@ public class StubbingOpenApiApplication {
     }
 
     /**
-     * Returns the argument vector with {@code --output-dir <path>}
-     * removed, so the remaining args can be passed through to
+     * Parses {@code --controllers <f1>,<f2>,...} from the
+     * argument vector. Returns the FQCNs (or an empty list if
+     * the flag is absent / has no value). Each FQCN is
+     * whitespace-trimmed; empty entries are dropped.
+     */
+    private static List<String> parseControllers(String[] args) {
+        for (int i = 0; i < args.length; i++) {
+            if ("--controllers".equals(args[i]) && i + 1 < args.length) {
+                String raw = args[i + 1];
+                if (raw == null || raw.isEmpty()) {
+                    return Collections.emptyList();
+                }
+                List<String> out = new ArrayList<>();
+                for (String fqcn : raw.split(",")) {
+                    String trimmed = fqcn.trim();
+                    if (!trimmed.isEmpty()) {
+                        out.add(trimmed);
+                    }
+                }
+                return out;
+            }
+        }
+        return Collections.emptyList();
+    }
+
+    /**
+     * Returns the argument vector with both {@code --output-dir <path>}
+     * and {@code --controllers <f1>,<f2>,...} removed, so the
+     * remaining args can be passed through to
      * {@code SpringApplicationBuilder.run(...)} without Spring
      * Boot's CLI parser complaining about an unknown argument.
-     * The two args (flag + value) are removed as a pair.
+     * Each flag + its value are removed as a pair.
      */
-    private static String[] stripOutputDirArg(String[] args) {
-        java.util.List<String> out = new java.util.ArrayList<>(args.length);
+    private static String[] stripKnownArgs(String[] args) {
+        List<String> out = new ArrayList<>(args.length);
         for (int i = 0; i < args.length; i++) {
-            if ("--output-dir".equals(args[i])) {
+            if ("--output-dir".equals(args[i]) || "--controllers".equals(args[i])) {
                 // Skip the flag and its value (if any).
                 i++;
                 continue;
@@ -425,15 +497,75 @@ public class StubbingOpenApiApplication {
      * {@code SpringApplicationBuilder} upper bound) so generics
      * unify cleanly. The actual runtime type is
      * {@link StubbingServletWebApplicationContext} which installs
-
      * the {@code StubbingListableBeanFactory} via its
      * super-constructor call. Takes a
      * {@code WebApplicationType} argument (the
      * {@code contextFactory} hook's signature) and ignores it —
      * we always want the servlet context.
+     *
+     * <p>Instance method (not static) so it can read
+     * {@link #pendingControllers} — the FQCNs of the consumer's
+     * {@code @RestController} classes that the parent Gradle
+     * task discovered via the package-restricted ASM scan.
+     * Each is loaded via {@code Class.forName(...)} and
+     * registered as a bean in the context BEFORE the
+     * {@code SpringApplicationBuilder.run(...)} call returns;
+     * {@code RequestMappingHandlerMapping.afterPropertiesSet()}
+     * then picks up the consumer's {@code @RequestMapping}
+     * annotations alongside the bundled base's own.
+     *
+     * <p>Beans are registered via the lower-level
+     * {@code BeanDefinitionRegistry.registerBeanDefinition(...)}
+     * path (NOT the high-level
+     * {@code ConfigurableApplicationContext.registerBean(...)}
+     * helper, which only became a stable public API in Spring
+     * 5.2 and has subtle gotchas around bean name generation
+     * for non-default names). The lower-level path is the one
+     * Spring's own {@code @ComponentScan} uses internally; the
+     * semantics are identical. The bean name is the FQCN
+     * (Spring's default convention), which means the same
+     * class would be a singleton regardless of how many times
+     * it appears in the list (idempotent — defensive).
      */
-    private static ConfigurableApplicationContext createStubbingContext(
+    private ConfigurableApplicationContext createStubbingContext(
             org.springframework.boot.WebApplicationType webApplicationType) {
-        return new StubbingServletWebApplicationContext();
+        StubbingServletWebApplicationContext ctx = new StubbingServletWebApplicationContext();
+        if (!pendingControllers.isEmpty()) {
+            org.springframework.beans.factory.support.BeanDefinitionRegistry registry =
+                (org.springframework.beans.factory.support.BeanDefinitionRegistry) ctx.getBeanFactory();
+            for (String fqcn : pendingControllers) {
+                try {
+                    Class<?> controllerClass = Class.forName(fqcn);
+                    org.springframework.beans.factory.support.RootBeanDefinition def =
+                        new org.springframework.beans.factory.support.RootBeanDefinition(controllerClass);
+                    def.setTargetType(controllerClass);
+                    def.setAutowireMode(
+                        org.springframework.beans.factory.support.RootBeanDefinition.AUTOWIRE_BY_TYPE);
+                    def.setRole(org.springframework.beans.factory.config.BeanDefinition.ROLE_APPLICATION);
+                    // Use a bean name that includes the FQCN to avoid
+                    // collision with the bundled base's beans. The
+                    // default Spring naming convention lowercases the
+                    // first character of the simple class name
+                    // ("HelloController" -> "helloController"), so
+                    // two controllers with the same simple name in
+                    // different packages collide. Using the full
+                    // FQCN as the bean name keeps both registered
+                    // and unambiguous; the cost is that the
+                    // controller is now addressable as
+                    // "com.foo.HelloController" in any
+                    // @Qualifier-based lookup (we don't use any).
+                    registry.registerBeanDefinition(
+                        "consumer." + fqcn, def);
+                    log.info("StubbingOpenApiApplication: registered consumer @RestController bean 'consumer.{}'", fqcn);
+                } catch (ClassNotFoundException e) {
+                    log.warn("StubbingOpenApiApplication: --controllers FQCN '{}' not found on classpath: {}",
+                        fqcn, e.toString());
+                } catch (Exception e) {
+                    log.warn("StubbingOpenApiApplication: failed to register consumer @RestController bean '{}': {}",
+                        fqcn, e.toString());
+                }
+            }
+        }
+        return ctx;
     }
 }

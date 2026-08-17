@@ -18,8 +18,21 @@ plugins {
 // ExampleApplication remains the production main class (used by
 // bootJar and bootRun). See dev-log/openapi-static-gen-poc-pickup.md
 // for the experiment's design.
+//
+// controllerPackages is the Session 16 add: a list of package
+// prefixes the parent Gradle task scans for @RestController classes
+// (via ASM bytecode inspection — no class loading, no Spring
+// involvement). The matching FQCNs are added to the child JVM's
+// classpath and registered as real beans before
+// RequestMappingHandlerMapping.afterPropertiesSet() runs, so they
+// appear in the generated spec. The plugin wrapper auto-adds the
+// consumer's project group when project.group is set, so this DSL
+// entry is technically redundant here — set explicitly for
+// self-documentation. See
+// dev-log/openapi-hello-base-approach.md Session 16.
 staticOpenApi {
-    mainClass = 'com.archipelago.pagination.example.StubbingExampleApplication'
+    mainClass          = 'com.archipelago.pagination.example.ExampleApplication'
+    controllerPackages = ['com.archipelago.pagination.example']
 }
 
 
