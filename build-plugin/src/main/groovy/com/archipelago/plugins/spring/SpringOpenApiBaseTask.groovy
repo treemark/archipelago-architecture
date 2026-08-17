@@ -14,6 +14,9 @@ import org.objectweb.asm.ClassReader
 
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption
+import java.util.Collections
+import java.util.LinkedHashSet
+import java.util.LinkedList
 import java.util.jar.JarEntry
 import java.util.jar.JarFile
 
@@ -26,8 +29,8 @@ import java.util.jar.JarFile
  *
  * <p>How it works: the build-plugin bundles a pre-built copy of
  * {@code examples/openAPI-service}'s fat jar (which contains a
- * minimal Spring Boot context: Spring web + Springdoc + Jackson
- * + a single {@code HelloController}, no JPA / Flyway / Hikari /
+ * minimal Spring Boot context: Spring web + Springdoc + Jackson,
+ * zero {@code @RestController} classes, no JPA / Flyway / Hikari /
  * external services) at
  * {@code build-plugin/src/main/resources/openAPI-service-0.0.1-main-SNAPSHOT.jar}.
  * At task-execution time, this task:
@@ -35,20 +38,30 @@ import java.util.jar.JarFile
  *   <li>Extracts the bundled jar resource to a temp file on disk
  *       (the JVM {@code -cp} flag requires a real file, not a
  *       classloader resource URL).</li>
- *   <li>Forks a child JVM with the temp file as its sole
- *       classpath entry and Spring Boot's
- *       {@code org.springframework.boot.loader.JarLauncher} as
- *       the main class. {@code JarLauncher} builds a child
+ *   <li>When {@code controllerPackages} is set, runs a
+ *       package-restricted ASM scan of the consumer's
+ *       {@link #consumerClasspath} to discover
+ *       {@code @RestController}-annotated classes, then walks a
+ *       transitive closure (controllers + their method-signature
+ *       types + their supertypes) and writes the resulting
+ *       {@code .class} files into a temp directory that
+ *       preserves the package layout.</li>
+ *   <li>Forks a child JVM with {@code -cp <bundledJar>:<tempDir>}
+ *       and Spring Boot's
+ *       {@code org.springframework.boot.loader.launch.JarLauncher}
+ *       as the main class. {@code JarLauncher} builds a child
  *       classloader over the fat jar's nested
  *       {@code BOOT-INF/lib/*.jar} entries automatically — no
  *       manual extraction needed.</li>
- *   <li>Passes {@code --output-dir <build/openapi-base/>} as the
- *       only positional arg. {@code JarLauncher} forwards the
- *       remaining args to the fat jar's {@code Start-Class}
- *       ({@code com.archielago.openAPI.StubbingOpenApiApplication}),
- *       which writes {@code openapi.json} + {@code openapi.yaml}
+ *   <li>Passes {@code --output-dir <build/openapi-base/>},
+ *       {@code --controllers <f1>,<f2>,...} (when any were
+ *       found), and {@code --controller-classes-dir <tempDir>}
+ *       to the fat jar's {@code Start-Class}
+ *       ({@code com.archielago.openAPI.StubbingOpenApiApplication}).
+ *       It writes {@code openapi.json} + {@code openapi.yaml}
  *       to the output dir and exits.</li>
- *   <li>Cleans up the temp file in a {@code finally} block.</li>
+ *   <li>Cleans up the temp jar AND the temp class dir in
+ *       {@code finally} blocks.</li>
  * </ol>
  *
  * <p>Why a bundled base: the dev-log Sessions 1-10 approach
@@ -63,22 +76,18 @@ import java.util.jar.JarFile
  * external-service dependencies, and add the target project's
  * controllers to the classpath separately. Sessions 12-14
  * validated the design end-to-end via
- * {@code StubbingOpenApiApplication.main(...)}. This task is
- * the production packaging of that design.
- *
- * <p>Important — by default the consumer's own classes are
- * <i>not</i> on the child JVM's classpath; the spec contains
- * only the bundled base's own endpoints. When the consumer
- * sets {@code staticOpenApi { controllerPackages = [...] }}
- * (or the auto-default from {@code project.group} kicks in),
- * the parent task scans the consumer's classpath for
- * {@code @RestController}-annotated classes, adds the matching
- * FQCNs to the child JVM's classpath, and the child JVM
- * registers them as real beans. The spec then contains BOTH
- * the bundled base's endpoints AND the consumer's endpoints.
- * See Session 16 of
- * {@code dev-log/openapi-hello-base-approach.md} for the
- * consumer-class add.
+ * {@code StubbingOpenApiApplication.main(...)}. Session 16
+ * added the package-restricted consumer-class scan. Session 17
+ * tightened the design: instead of bringing the consumer's
+ * <i>runtime</i> classpath into the child JVM (which leaked
+ * JPA / Flyway / Hikari autoconfigs and required a long
+ * system-property belt to suppress), the child JVM now sees
+ * only the bundled fat jar plus the consumer's controller +
+ * DTO + supertype {@code .class} files. The
+ * {@code configurations.runtimeClasspath} is no longer on the
+ * child JVM at all; the JPA / Flyway / Hikari autoconfig
+ * classes are not on the classpath, so they cannot fire and the
+ * system-property belt is no longer needed.
  *
  * <p>Property shape note (Gradle 8 strict validation): the
  * {@link DirectoryProperty} is exposed via a getter-only
@@ -126,28 +135,28 @@ class SpringOpenApiBaseTask extends DefaultTask {
      * Package prefixes to scan for {@code @RestController}-annotated
      * classes. The scan is performed by the parent Gradle task
      * (not the child JVM) at task-execution time: it walks the
-     * {@link #consumerClasspath} + {@link #consumerRuntimeClasspath}
-     * jars / .class files, parses each class file's constant pool
-     * with ASM, and keeps only classes whose package starts with
-     * one of these prefixes AND are annotated with
-     * {@code @RestController}. The matching FQCNs are passed to
-     * the child JVM as {@code --controllers <f1>,<f2>,...} so the
-     * child JVM's {@code StubbingOpenApiApplication} can register
-     * them as real beans before
+     * {@link #consumerClasspath} jars / .class files, parses each
+     * class file's constant pool with ASM, and keeps only classes
+     * whose simple name ends in {@code Controller} or
+     * {@code Resource} AND whose package starts with one of
+     * these prefixes. The matching FQCNs are passed to the child
+     * JVM as {@code --controllers <f1>,<f2>,...} so the child
+     * JVM's {@code StubbingOpenApiApplication} can register them
+     * as real beans before
      * {@code RequestMappingHandlerMapping.afterPropertiesSet()}
      * runs.
      *
-     * <p>Why package-restricted: the consumer's full
-     * {@code runtimeClasspath} is hundreds of jars for a Spring
-     * Boot web project; scanning all of them is slow and
-     * false-positive heavy (Springdoc autoconfig registers
-     * {@code OpenApiResource}, {@code SwaggerWelcome},
-     * {@code BasicErrorController} as
-     * {@code @RestController}-annotated beans — none of which the
-     * consumer wants in the spec). The package prefix bounds the
-     * scan to the consumer's own classes and excludes the
-     * Springdoc-internal controllers by construction (they live
-     * in {@code org.springdoc.*}, not the consumer's package).
+     * <p>Why package-restricted AND name-suffix filtered: the
+     * consumer's own classes can be anywhere in the build output
+     * tree; a Spring Boot BFF typically has a {@code .web}
+     * package for controllers AND a {@code .stubbing} or
+     * {@code .config} package for the
+     * {@link com.archipelago.plugins.spring.StubbingListableBeanFactory}
+     * and friends (which carry {@code @Component} as a
+     * meta-annotation that the annotation-table scanner can
+     * mis-identify). The package prefix bounds the scan to the
+     * consumer's own packages; the suffix filter ensures only
+     * classes that look like MVC controllers are picked up.
      *
      * <p>Default: empty. When empty, the scan is skipped and the
      * task produces the bundled-base-only spec (no consumer
@@ -161,14 +170,25 @@ class SpringOpenApiBaseTask extends DefaultTask {
 
     /**
      * The consumer project's own compiled classes
-     * ({@code build/classes/java/main}). Required to be on the
-     * child JVM's classpath so the consumer's
-     * {@code @RestController} classes and their DTOs resolve
-     * (see {@code dev-log/openapi-hello-base-approach.md}
-     * Refinement 2: an autowire on a missing DTO throws
-     * {@code ClassNotFoundException} upstream of the bean
-     * factory's {@code getBean} chokepoint, so the factory
-     * cannot intercept it).
+     * ({@code build/classes/java/main}) and resolved
+     * dependencies. Required to be on the child JVM's classpath
+     * so the consumer's {@code @RestController} classes and
+     * their DTOs resolve.
+     *
+     * <p>Session 17 tightening: the consumer's <i>dependency
+     * jars</i> are no longer placed on the child JVM. Only the
+     * specific {@code .class} files the consumer's controllers
+     * (and their transitive type closure) need are extracted
+     * into a temp directory that preserves the package layout.
+     * The dependency jars (Spring, JPA, Flyway, etc.) stay in
+     * {@link #consumerClasspath} only because that's the
+     * FileCollection the scan reads {@code .class} files out
+     * of; the scan filters by {@code controllerPackages}, so
+     * dependency jars contribute zero entries to the closure.
+     * The point of excluding the dependency jars from the child
+     * JVM is to keep the JPA / Flyway / Hikari autoconfig
+     * classes off the classpath — those autoconfigs cannot
+     * fire if the classes that define them are not present.
      *
      * <p>Set by the plugin wrapper to
      * {@code project.sourceSets.named('main').get().runtimeClasspath},
@@ -181,22 +201,6 @@ class SpringOpenApiBaseTask extends DefaultTask {
     @Optional
     final ConfigurableFileCollection consumerClasspath
 
-    /**
-     * The consumer's dependencies (the
-     * {@code configurations.runtimeClasspath} set). Set by the
-     * plugin wrapper. Combined with
-     * {@link #consumerClasspath} at task-execution time to
-     * produce the child JVM's full classpath (alongside the
-     * bundled fat jar temp file). The consumer's dependencies
-     * are needed so the consumer's controller annotations
-     * ({@code @GetMapping}, {@code @RequestMapping},
-     * Springdoc's {@code @Tag}, {@code @Operation}) are on the
-     * classpath when the scan + bean-wiring runs.
-     */
-    @InputFiles
-    @Optional
-    final ConfigurableFileCollection consumerRuntimeClasspath
-
     SpringOpenApiBaseTask() {
         group = 'documentation'
         description = 'Generates the OpenAPI spec by running the bundled openAPI-service ' +
@@ -207,15 +211,15 @@ class SpringOpenApiBaseTask extends DefaultTask {
             'classpath and registered as beans; the spec then includes both the base endpoints ' +
             'and the consumer\'s endpoints. Output: build/openapi-base/openapi.{json,yaml}.'
 
-        this.outputDir               = project.objects.directoryProperty()
-        this.controllerPackages      = project.objects.listProperty(String.class)
-        this.consumerClasspath       = project.files()
-        this.consumerRuntimeClasspath = project.files()
+        this.outputDir          = project.objects.directoryProperty()
+        this.controllerPackages = project.objects.listProperty(String.class)
+        this.consumerClasspath  = project.files()
     }
 
     @TaskAction
     void generate() {
         File tempJarFile = null
+        File tempClassesDir = null
         try {
             // (1) Extract the bundled jar resource to a temp file.
             // The JVM's -cp flag needs a real file path; a
@@ -249,64 +253,164 @@ class SpringOpenApiBaseTask extends DefaultTask {
                 tempJarFile.length(), tempJarFile.absolutePath)
 
             // (2) Build the child JVM's classpath. Base shape is
-            // the bundled fat jar temp file (always). When the
-            // consumer provides controllerPackages, also add
-            // consumerClasspath + consumerRuntimeClasspath so the
-            // consumer's @RestController classes and their
-            // dependencies resolve in the child JVM. The
-            // consumer's own classes come BEFORE the dependencies
-            // so a DTO of the same simple name in a transitive
-            // dep cannot shadow the consumer's.
+            // ALWAYS the bundled fat jar temp file (it carries
+            // the @SpringBootApplication, Spring web, Springdoc,
+            // Jackson, and the JarLauncher). When the consumer
+            // provides controllerPackages, ALSO add a small temp
+            // directory containing only the consumer's controller
+            // + DTO + supertype .class files (no dependency jars).
+            //
+            // The child JVM's classpath therefore has exactly the
+            // autoconfig surface of the bundled base (Spring web +
+            // Springdoc + Jackson, no JPA / Flyway / Hikari). The
+            // system-property belt that Session 16 used to suppress
+            // external-service autoconfigs is no longer needed:
+            // those autoconfigs cannot fire because the classes
+            // that define them are not on the classpath.
             List<File> childClasspathFiles = [tempJarFile]
             List<String> consumerControllerFqns = []
+            String controllerClassesDirPath = null
             if (controllerPackages.isPresent() && !controllerPackages.get().isEmpty()) {
-                if (!consumerClasspath.isEmpty() || !consumerRuntimeClasspath.isEmpty()) {
-                    FileCollection combined = consumerClasspath.plus(consumerRuntimeClasspath)
-                    childClasspathFiles.addAll(combined.files)
+                if (!consumerClasspath.isEmpty()) {
+                    // (2a) Scan: package-restricted, name-suffix
+                    // filtered. Only classes that look like
+                    // Spring MVC controllers are picked up.
                     consumerControllerFqns = scanForRestControllers(
-                        combined, controllerPackages.get())
+                        consumerClasspath, controllerPackages.get())
                     logger.lifecycle(
                         "SpringOpenApiBaseTask: matched {} @RestController class(es) in packages [{}]: {}",
                         consumerControllerFqns.size(),
                         controllerPackages.get().join(','),
                         consumerControllerFqns.isEmpty() ? '(none)' : consumerControllerFqns.join(','))
+
+                    if (!consumerControllerFqns.isEmpty()) {
+                        // (2b) Transitive closure: walk each
+                        // controller's class file with ASM, collect
+                        // the type refs (superclass, interfaces,
+                        // method descriptors, field descriptors,
+                        // annotation values), and include any
+                        // in-package FQN we haven't seen yet. Repeat
+                        // until the set is stable. The result is a
+                        // small list of .class files that is
+                        // exactly what Springdoc needs to populate
+                        // the consumer's paths + schemas.
+                        List<File> consumerClassFiles = collectConsumerClassesForOpenApi(
+                            consumerControllerFqns, consumerClasspath, controllerPackages.get())
+                        logger.lifecycle(
+                            "SpringOpenApiBaseTask: transitive closure for controllers produced {} .class file(s)",
+                            consumerClassFiles.size())
+
+                        // (2c) Write the .class files to a temp
+                        // directory, preserving the package layout
+                        // so the JVM's `-cp <tempDir>` resolution
+                        // finds them. Directory shape:
+                        //   <tempDir>/com/archipelago/.../Foo.class
+                        //   <tempDir>/com/archipelago/.../Foo$Bar.class
+                        tempClassesDir = Files.createTempDirectory(
+                            'openapi-service-classes-').toFile()
+                        for (File classFile : consumerClassFiles) {
+                            // The FQN is the path relative to
+                            // consumerClasspath's build-output
+                            // root, e.g.
+                            // "com/archipelago/.../HelloController.class".
+                            // We resolve the FQN by reading the
+                            // class file's own package header (the
+                            // helper computed the File; we need to
+                            // recompute the FQN here because the
+                            // helper returns Files, not FQCNs).
+                            // Simpler: the FQN-as-relative-path is
+                            // `<package>/<SimpleName>.class` where
+                            // package is the file's package header
+                            // and SimpleName is the file's simple
+                            // name. We read it back via ASM to be
+                            // exact (handles nested records and
+                            // inner classes correctly).
+                            String relPath = fqcnToRelativePath(classFile)
+                            File outFile = new File(tempClassesDir, relPath)
+                            outFile.parentFile.mkdirs()
+                            Files.copy(classFile.toPath(), outFile.toPath(),
+                                StandardCopyOption.REPLACE_EXISTING)
+                        }
+                        // Session 18: do NOT add the temp dir
+                        // to the JVM's -cp. We pass it as the
+                        // --controller-classes-dir arg, and the
+                        // bundled base's main calls
+                        // LaunchedClassLoader.addURL(tempDir)
+                        // via reflection to add it to the
+                        // LaunchedClassLoader's URL list
+                        // (after the JVM has started, since
+                        // we can't get the dir into the
+                        // LaunchedClassLoader at JVM start
+                        // time). If we ALSO put the dir on
+                        // the JVM's -cp, the AppClassLoader
+                        // (parent of LaunchedClassLoader)
+                        // would find the class first via
+                        // parent-first delegation and the
+                        // LaunchedClassLoader would never be
+                        // the defining loader — and
+                        // AnnotationMetadata.introspect would
+                        // see empty metadata (no @RestController
+                        // on AppClassLoader's classpath). So:
+                        // -cp = <bundledJar> only; the temp
+                        // dir lives on the LaunchedClassLoader
+                        // only.
+                        controllerClassesDirPath = tempClassesDir.absolutePath
+                        logger.lifecycle(
+                            "SpringOpenApiBaseTask: wrote {} .class file(s) to {}",
+                            consumerClassFiles.size(), controllerClassesDirPath)
+                    }
                 } else {
                     logger.warn(
                         "SpringOpenApiBaseTask: controllerPackages is set ({}) but " +
-                        "consumerClasspath + consumerRuntimeClasspath are both empty. " +
-                        "The scan will find nothing; the spec will contain only the " +
-                        "bundled base's endpoints.",
+                        "consumerClasspath is empty. The scan will find nothing; the " +
+                        "spec will contain only the bundled base's endpoints.",
                         controllerPackages.get().join(','))
                 }
             }
 
-            // (3) Fork a child JVM with the assembled classpath,
-            // Spring Boot's JarLauncher as the main class,
-            // --output-dir <outputDir> as the output spec, and
-            // --controllers <fqcn,...> when the scan found
-            // matches. JarLauncher reads the fat jar's
-            // Start-Class from META-INF/MANIFEST.MF and invokes
-            // it with the remaining args, so
-            // StubbingOpenApiApplication.parseOutputDir(args) and
-            // parseControllers(args) receive our args verbatim.
+            // (3) Fork a child JVM with the assembled classpath.
+            // JarLauncher reads the fat jar's Start-Class from
+            // META-INF/MANIFEST.MF and invokes it with the
+            // remaining args, so
+            // StubbingOpenApiApplication.parseOutputDir(args) /
+            // parseControllers(args) / parseControllerClassesDir(args)
+            // receive our args verbatim.
             //
-            // System-property belt: when the consumer has
-            // external-service autoconfigs on the classpath
-            // (JPA / Flyway / Hibernate / Redis / Kafka / etc.),
-            // those autoconfigs WILL fire on the bundled base's
-            // @SpringBootApplication and try to connect to
-            // services that don't exist in this environment.
-            // The bundled base's local StubbingListableBeanFactory
-            // is a no-op placeholder (per Session 12's "leave as
-            // is" decision — the openAPI-service has no JPA /
-            // Hikari / Flyway / Redis / Kafka on its classpath
-            // on its own). The system-property belt is the
-            // defense. Mirrors the belt the build-plugin's
-            // SpringOpenApiMain (the consumer-classpath path)
-            // sets in dev-log/openapi-static-gen-poc-pickup.md
-            // Session 2, with one addition:
-            // spring.autoconfigure.exclude lists the unconditional
-            // autoconfigs that don't have a per-key toggle.
+            // No system-property belt: the new classpath shape
+            // has exactly the bundled base's autoconfig surface,
+            // and the consumer's application.yml is NOT on the
+            // classpath (only the .class files are in the temp
+            // dir; resource files stay in the consumer's own
+            // build output). Hikari / Flyway / JPA autoconfigs
+            // cannot fire because the classes that define them
+            // are not on the classpath.
+            //
+            // Session 18: the consumer's controller + DTO +
+            // supertype .class files (the temp dir) MUST be on
+            // the LaunchedClassLoader's classpath, NOT on the
+            // JVM's system classpath. Reason: the bean factory
+            // resolves the consumer's controller class via the
+            // LaunchedClassLoader, but if the temp dir is on the
+            // JVM's -cp (i.e. the AppClassLoader), then
+            // Class.forName(fqcn) from inside the bundled base
+            // loads the class via the AppClassLoader (parent-first
+            // delegation), and the resulting Class<?> has
+            // AppClassLoader as its defining loader. Spring's
+            // AnnotationMetadata.introspect(...) then can't see
+            // the controller's annotations (@RestController,
+            // @RequestMapping) because those annotation classes
+            // live in BOOT-INF/lib/spring-web-*.jar (loaded by
+            // LaunchedClassLoader), not in AppClassLoader. The
+            // metadata ends up empty, the bean is invisible to
+            // getBeansWithAnnotation(RestController.class) and
+            // to RequestMappingHandlerMapping, and the spec
+            // comes out empty. Setting -Dloader.path=<tempDir>
+            // adds the dir to the LaunchedClassLoader's URLs
+            // (per Spring Boot 3.x JarLauncher convention), so
+            // any classloader that needs the controller's class
+            // sees it on the LaunchedClassLoader — the AppClass
+            // loader doesn't see it at all (no -cp entry), so
+            // parent-first delegation can't short-circuit.
             String outputDirPath = outputDir.get().asFile.absolutePath
             List<String> controllersArg = consumerControllerFqns
             project.javaexec {
@@ -319,67 +423,65 @@ class SpringOpenApiBaseTask extends DefaultTask {
                 standardOutput = System.out
                 errorOutput = System.err
 
-                // System-property belt: only set when the scan
-                // found consumer controllers (i.e. when
-                // consumer-runtime deps are on the child JVM
-                // classpath). Without consumer deps, the
-                // bundled base alone has none of these
-                // autoconfigs and the belt is a no-op.
-                //
-                // NOTE on the YAML override problem: the
-                // consumer's application.yml is on the child
-                // JVM's classpath via processResources and
-                // Spring Boot loads it AFTER system properties,
-                // so a YAML key like
-                // `spring.flyway.enabled: true` would re-enable
-                // Flyway even if we set the system property to
-                // false. The fix is the
-                // `spring.config.exclude` property, which
-                // tells Spring Boot to skip named config files
-                // entirely. We exclude `application` so the
-                // consumer's application.yml is not loaded;
-                // the bundled base has no application.yml of
-                // its own, and the system properties below
-                // provide everything we need.
-                if (!controllersArg.isEmpty()) {
-                    systemProperty 'spring.config.exclude', 'application'
-                    systemProperty 'spring.flyway.enabled', 'false'
-                    systemProperty 'spring.jpa.hibernate.ddl-auto', 'none'
-                    systemProperty 'spring.jpa.generate-ddl', 'false'
-                    systemProperty 'spring.datasource.initialize', 'false'
-                    systemProperty 'spring.datasource.url', ''
-                    systemProperty 'spring.datasource.username', ''
-                    systemProperty 'spring.datasource.password', ''
-                    systemProperty 'spring.kafka.consumer.auto-startup', 'false'
-                    systemProperty 'spring.kafka.producer.auto-startup', 'false'
-                    systemProperty 'spring.kafka.listener.auto-startup', 'false'
-                    systemProperty 'spring.redis.repositories.enabled', 'false'
-                    systemProperty 'spring.cache.type', 'none'
-                    systemProperty 'spring.task.scheduling.pool.size', '0'
-                    systemProperty 'spring.autoconfigure.exclude',
-                        'org.springframework.boot.autoconfigure.jdbc.DataSourceAutoConfiguration,' +
-                        'org.springframework.boot.autoconfigure.orm.jpa.HibernateJpaAutoConfiguration,' +
-                        'org.springframework.boot.autoconfigure.flyway.FlywayAutoConfiguration,' +
-                        'org.springframework.boot.autoconfigure.data.jpa.JpaRepositoriesAutoConfiguration,' +
-                        'org.springframework.boot.autoconfigure.data.redis.RedisAutoConfiguration,' +
-                        'org.springframework.boot.autoconfigure.kafka.KafkaAutoConfiguration,' +
-                        'com.archipelago.core.jpa.config.JpaConfiguration'
+                // Session 18: the bundled base's main calls
+                // URLClassLoader.addURL(URL) reflectively to add
+                // the consumer's classes dir to the
+                // LaunchedClassLoader's URL list (so the consumer's
+                // class is defined by the LaunchedClassLoader, the
+                // same classloader as @RestController et al. —
+                // without this, parent-first delegation to
+                // AppClassLoader gives us an empty
+                // AnnotationMetadata). Java 17+ requires
+                // --add-opens java.base/java.net=ALL-UNNAMED for
+                // setAccessible(true) on URLClassLoader.addURL
+                // to succeed. Open the module to the unnamed
+                // module so the reflection call lands.
+                jvmArgs '--add-opens', 'java.base/java.net=ALL-UNNAMED'
+
+                if (controllerClassesDirPath != null) {
+                    // loader.path is a Spring Boot JarLauncher
+                    // convention: comma-separated list of
+                    // additional classpath entries for the
+                    // LaunchedClassLoader. We pass the temp dir
+                    // so the consumer's .class files are on the
+                    // same classloader as @RestController et al.
+                    systemProperty 'loader.path', controllerClassesDirPath
                 }
 
                 args '--output-dir', outputDirPath
                 if (!controllersArg.isEmpty()) {
                     args '--controllers', controllersArg.join(',')
+                    args '--controller-classes-dir', controllerClassesDirPath
                 }
             }
         } finally {
-            // (4) Clean up the temp file regardless of success
-            // or failure. The task's @OutputDirectory is the
-            // canonical output; the temp jar is build-plugin
-            // plumbing.
+            // (4) Clean up the temp files / directories regardless
+            // of success or failure. The task's @OutputDirectory
+            // is the canonical output; the temp jar and temp
+            // classes dir are build-plugin plumbing.
             if (tempJarFile != null && tempJarFile.exists()) {
                 tempJarFile.delete()
             }
+            if (tempClassesDir != null && tempClassesDir.exists()) {
+                deleteRecursively(tempClassesDir)
+            }
         }
+    }
+
+    /** Recursively delete a directory and all its contents.
+     *  Equivalent to Apache Commons IO's FileUtils.deleteDirectory
+     *  but we don't depend on commons-io (avoids a build-plugin
+     *  dependency just for the cleanup path). */
+    private static void deleteRecursively(File f) {
+        if (f.isDirectory()) {
+            File[] children = f.listFiles()
+            if (children != null) {
+                for (File c : children) {
+                    deleteRecursively(c)
+                }
+            }
+        }
+        f.delete()
     }
 
     // ---------------------------------------------------------------------
@@ -430,7 +532,6 @@ class SpringOpenApiBaseTask extends DefaultTask {
     private List<String> scanForRestControllers(
             FileCollection classpath, List<String> controllerPackages) {
         Set<String> matches = new TreeSet<>()
-        int scanned = 0
         for (File entry : classpath.files) {
             if (!entry.exists()) {
                 continue
@@ -438,15 +539,11 @@ class SpringOpenApiBaseTask extends DefaultTask {
             if (entry.isDirectory()) {
                 // Loose .class files in a build output directory
                 // (consumerClasspath can include build/classes/java/main).
-                scanned += scanDirectory(entry, entry, controllerPackages, matches)
+                scanDirectory(entry, entry, controllerPackages, matches)
             } else if (entry.name.endsWith('.jar')) {
-                scanned += scanJar(entry, controllerPackages, matches)
+                scanJar(entry, controllerPackages, matches)
             }
         }
-        logger.debug(
-            "SpringOpenApiBaseTask: scanForRestControllers scanned {} class entries; " +
-            "{} matched @RestController in packages {}",
-            scanned, matches.size(), controllerPackages.join(','))
         return new ArrayList<>(matches)
     }
 
@@ -457,19 +554,18 @@ class SpringOpenApiBaseTask extends DefaultTask {
      *  {@link #pathToFqcn} can compute a correct FQCN for nested
      *  {@code .class} files (the relative path from {@code root}
      *  to the file is the FQCN). */
-    private int scanDirectory(File root, File dir, List<String> controllerPackages, Set<String> matches) {
-        int count = 0
+    private void scanDirectory(File root, File dir, List<String> controllerPackages, Set<String> matches) {
         File[] files = dir.listFiles()
         if (files == null) {
-            return 0
+            return
         }
         for (File f : files) {
             if (f.isDirectory()) {
-                count += scanDirectory(root, f, controllerPackages, matches)
+                scanDirectory(root, f, controllerPackages, matches)
             } else if (f.name.endsWith('.class')) {
-                count++
                 String fqcn = pathToFqcn(root, f)
-                if (fqcn != null && packageMatches(fqcn, controllerPackages)) {
+                if (fqcn != null && packageMatches(fqcn, controllerPackages)
+                        && classSimpleNameMatches(fqcn)) {
                     try {
                         if (classHasRestController(f)) {
                             matches.add(fqcn)
@@ -481,12 +577,10 @@ class SpringOpenApiBaseTask extends DefaultTask {
                 }
             }
         }
-        return count
     }
 
     /** Scan a jar for .class entries. */
-    private int scanJar(File jar, List<String> controllerPackages, Set<String> matches) {
-        int count = 0
+    private void scanJar(File jar, List<String> controllerPackages, Set<String> matches) {
         JarFile jarFile = null
         try {
             jarFile = new JarFile(jar)
@@ -497,9 +591,9 @@ class SpringOpenApiBaseTask extends DefaultTask {
                 if (!name.endsWith('.class')) {
                     continue
                 }
-                count++
                 String fqcn = nameToFqcn(name)
-                if (fqcn == null || !packageMatches(fqcn, controllerPackages)) {
+                if (fqcn == null || !packageMatches(fqcn, controllerPackages)
+                        || !classSimpleNameMatches(fqcn)) {
                     continue
                 }
                 InputStream is = jarFile.getInputStream(entry)
@@ -522,7 +616,31 @@ class SpringOpenApiBaseTask extends DefaultTask {
                 try { jarFile.close() } catch (java.io.IOException ignored) {}
             }
         }
-        return count
+    }
+
+    /**
+     * Session 17 name-suffix filter: a class is a candidate
+     * controller only if its simple name ends in {@code Controller}
+     * or {@code Resource}. This excludes support classes that
+     * happen to be in the consumer's packages (e.g.
+     * {@code StubbingListableBeanFactory}, {@code StubbingExampleApplication},
+     * {@code ExampleApplication}) whose annotation tables might
+     * contain {@code @Component} as a meta-annotation. The
+     * annotation-table scan only sees a descriptor, not the
+     * meta-annotation relationship, so the suffix filter is
+     * the right second line of defense.
+     *
+     * <p>DTOs / records that share a name with a controller
+     * (e.g. {@code HelloController$HelloResponse} ends in
+     * {@code Response} and is therefore NOT picked up here) are
+     * added by the transitive closure
+     * ({@link #collectConsumerClassesForOpenApi}), not the scan.
+     * The scan is controller-only.
+     */
+    private static boolean classSimpleNameMatches(String fqcn) {
+        int dot = fqcn.lastIndexOf('.')
+        String simple = (dot < 0) ? fqcn : fqcn.substring(dot + 1)
+        return simple.endsWith('Controller') || simple.endsWith('Resource')
     }
 
     /**
@@ -608,5 +726,433 @@ class SpringOpenApiBaseTask extends DefaultTask {
         }
         String fqcn = entryName.substring(0, entryName.length() - '.class'.length())
         return fqcn.replace('/', '.')
+    }
+
+    // ---------------------------------------------------------------------
+    // Transitive type closure for consumer controllers (Session 17)
+    // ---------------------------------------------------------------------
+
+    /**
+     * Reads the given class file with ASM and returns the set of
+     * <i>internal-form</i> class references it makes: the
+     * superclass, every implemented interface, every method
+     * parameter + return type, every field type, and the
+     * class-typed value of every annotation (a
+     * {@code @RestController} reference on a method, for
+     * example, lives in the annotation table of the method
+     * rather than the class itself). The descriptor is the
+     * internal form (e.g. {@code Lcom/foo/Bar;}); we strip the
+     * leading {@code L} and trailing {@code ;} before returning.
+     *
+     * <p>Same SKIP_CODE | SKIP_FRAMES | SKIP_DEBUG pattern as
+     * the annotation-only scan. We register a
+     * {@link org.objectweb.asm.ClassVisitor} whose only job is
+     * to record the type refs from the constant pool; the
+     * bytecode body is irrelevant.
+     *
+     * <p>Limitations (intentional, scoped for Session 17):
+     * <ul>
+     *   <li>Generic type arguments in field / method
+     *       {@code Signature} attributes are not walked. A
+     *       field declared as
+     *       {@code List<MyDto> foo;} would record only
+     *       {@code java.util.List}, not {@code MyDto}. For the
+     *       pagination example, all DTOs are simple records
+     *       (no generics), so this is not exercised today. If
+     *       a real consumer needs it, add a
+     *       {@code visitSignature(...)} hook to the visitor.</li>
+     *   <li>Array types are recorded as their element type
+     *       (one entry per array descriptor).</li>
+     *   <li>Primitive descriptors ({@code I}, {@code J}, etc.)
+     *       are not in the set; the method/field/annotation
+     *       visitor doesn't call back for them.</li>
+     * </ul>
+     */
+    private static Set<String> classTypeNames(File classFile) {
+        FileInputStream fis = null
+        try {
+            fis = new FileInputStream(classFile)
+            return classTypeNames(fis)
+        } catch (java.io.IOException e) {
+            // Logged by the caller; a single unparseable class
+            // cannot fail the whole closure walk.
+            return Collections.emptySet()
+        } finally {
+            if (fis != null) {
+                try { fis.close() } catch (java.io.IOException ignored) {}
+            }
+        }
+    }
+
+    private static Set<String> classTypeNames(InputStream is) throws java.io.IOException {
+        byte[] bytes = is.readAllBytes()
+        ClassReader cr = new ClassReader(bytes)
+        final Set<String> refs = new TreeSet<>()
+        cr.accept(new org.objectweb.asm.ClassVisitor(
+                org.objectweb.asm.Opcodes.ASM9) {
+
+            private void addTypeRef(String descriptor) {
+                if (descriptor == null) {
+                    return
+                }
+                // Internal-form class ref: Lcom/foo/Bar;
+                if (descriptor.startsWith('L') && descriptor.endsWith(';')) {
+                    refs.add(descriptor.substring(1, descriptor.length() - 1))
+                    return
+                }
+                // Array-of-class: [Lcom/foo/Bar; or [[Lcom/foo/Bar;
+                if (descriptor.startsWith('[')) {
+                    // Strip leading '[' and recurse once via
+                    // the descriptor's tail. The tail is either
+                    // a primitive ('I', 'J', ...) or a class
+                    // ref. We only care about class refs.
+                    String tail = descriptor.replaceFirst('^\\[+', '')
+                    if (tail.startsWith('L') && tail.endsWith(';')) {
+                        refs.add(tail.substring(1, tail.length() - 1))
+                    }
+                }
+            }
+
+            @Override
+            public void visit(int version, int access, String name,
+                    String signature, String superName, String[] interfaces) {
+                if (superName != null) {
+                    refs.add(superName)
+                }
+                if (interfaces != null) {
+                    for (String iface : interfaces) {
+                        refs.add(iface)
+                    }
+                }
+            }
+
+            @Override
+            public org.objectweb.asm.FieldVisitor visitField(
+                    int access, String name, String descriptor,
+                    String signature, Object value) {
+                addTypeRef(descriptor)
+                return null
+            }
+
+            @Override
+            public org.objectweb.asm.MethodVisitor visitMethod(
+                    int access, String name, String descriptor,
+                    String signature, String[] exceptions) {
+                // Method descriptor encodes (paramTypes)retType
+                // in internal form: e.g. (Lcom/foo/A;Lcom/foo/B;)V.
+                // We parse it manually because ASM's Type helper
+                // isn't on the classpath of the build-plugin at
+                // runtime; this is a 10-line function.
+                if (descriptor != null) {
+                    int paren = descriptor.indexOf('(')
+                    int closeParen = descriptor.indexOf(')')
+                    if (paren >= 0 && closeParen > paren) {
+                        String params = descriptor.substring(paren + 1, closeParen)
+                        // Walk the parameter descriptor string,
+                        // extracting each type. The walker
+                        // handles the L...; class refs, the [
+                        // ...; array refs, and skips primitive
+                        // refs (one-char each).
+                        int i = 0
+                        while (i < params.length()) {
+                            char c = params.charAt(i)
+                            if (c == 'L') {
+                                int semi = params.indexOf(';', i)
+                                if (semi < 0) break
+                                refs.add(params.substring(i + 1, semi))
+                                i = semi + 1
+                            } else if (c == '[') {
+                                // Array: skip [ prefix, then
+                                // either a primitive char or an
+                                // L...; class ref.
+                                i++
+                                while (i < params.length() && params.charAt(i) == '[') i++
+                                if (i < params.length() && params.charAt(i) == 'L') {
+                                    int semi = params.indexOf(';', i)
+                                    if (semi < 0) break
+                                    refs.add(params.substring(i + 1, semi))
+                                    i = semi + 1
+                                } else if (i < params.length()) {
+                                    i++  // primitive
+                                }
+                            } else {
+                                // Primitive (one char: I, J, Z, ...)
+                                i++
+                            }
+                        }
+                        // Return type: everything after the
+                        // closing paren.
+                        String ret = descriptor.substring(closeParen + 1)
+                        addTypeRef(ret)
+                    }
+                }
+                if (exceptions != null) {
+                    for (String ex : exceptions) {
+                        refs.add(ex)
+                    }
+                }
+                return null
+            }
+
+            @Override
+            public org.objectweb.asm.AnnotationVisitor visitAnnotation(
+                    String descriptor, boolean visible) {
+                addTypeRef(descriptor)
+                return null
+            }
+        }, ClassReader.SKIP_CODE | ClassReader.SKIP_FRAMES | ClassReader.SKIP_DEBUG)
+        return refs
+    }
+
+    /**
+     * BFS over the consumer's controllers to compute the
+     * minimal set of {@code .class} files the child JVM needs
+     * on its classpath to populate the OpenAPI spec for the
+     * given controller FQCNs. The set includes:
+     * <ol>
+     *   <li>The controller {@code .class} files themselves.</li>
+     *   <li>Every type referenced by the controllers' method
+     *       signatures (parameters + return type) that lives
+     *       in one of {@code controllerPackages} (the closure
+     *       is bounded to the consumer's own packages — we
+     *       never pull in framework types from the consumer's
+     *       classpath; framework classes are on the bundled
+     *       base's classpath already).</li>
+     *   <li>Every superclass of (1) and (2), recursively up
+     *       to {@code java.lang.Object}. Springdoc's schema
+     *       generator walks the class hierarchy for inherited
+     *       fields / annotations and would throw
+     *       {@code NoClassDefFoundError} on a missing
+     *       intermediate class.</li>
+     * </ol>
+     *
+     * <p>Implementation: ASM byte-walk only. No class
+     * loading. Same {@link #classHasRestController} pattern we
+     * use for the initial scan, but generalised.
+     *
+     * <p>The FQN-as-package filter (the
+     * {@code packageMatches(...)} check inside the loop) is
+     * what bounds the closure: a DTO inside
+     * {@code com.archipelago.pagination.example.web} is
+     * included; a {@code java.util.List} or an
+     * {@code org.springframework.http.ResponseEntity} is not
+     * (those are framework types and live in the bundled
+     * base's classpath). For an in-package type that extends a
+     * framework type (e.g. a DTO that extends
+     * {@code org.springframework.http.ResponseEntity}), the
+     * superclass is recorded in the refs but filtered out by
+     * the package check — we don't try to put
+     * {@code ResponseEntity.class} on the classpath because
+     * the bundled base's classpath already has it.
+     */
+    private List<File> collectConsumerClassesForOpenApi(
+            List<String> controllerFqns,
+            FileCollection consumerClasspath,
+            List<String> controllerPackages) {
+        Set<String> visited = new LinkedHashSet<>()
+        LinkedList<String> queue = new LinkedList<>(controllerFqns)
+        while (!queue.isEmpty()) {
+            String fqcn = queue.poll()
+            if (!visited.add(fqcn)) {
+                continue
+            }
+            // Look up the .class file in the consumer's classpath.
+            File classFile = findClassFile(fqcn, consumerClasspath)
+            if (classFile == null) {
+                // Controller or supertype is in
+                // controllerPackages but we can't find the .class
+                // file. Either (a) the type lives in a jar
+                // we didn't scan, or (b) the FQN was wrong. Log
+                // and skip; the child JVM will fail with a
+                // noisier NoClassDefFoundError if the type is
+                // actually needed.
+                logger.warn(
+                    "SpringOpenApiBaseTask: closure walk could not locate .class for {}",
+                    fqcn)
+                continue
+            }
+            // Enqueue the type refs that are in controllerPackages.
+            // We do NOT enqueue framework types (out-of-package)
+            // because the bundled base's classpath already has
+            // them; the child JVM's classloader finds them via
+            // the bundled jar's BOOT-INF/lib/ entries.
+            try {
+                Set<String> refs = classTypeNames(classFile)
+                for (String ref : refs) {
+                    if (visited.contains(ref)) {
+                        continue
+                    }
+                    // Convert internal form (com/foo/Bar) to
+                    // FQCN (com.foo.Bar) for the package check.
+                    String refFqcn = ref.replace('/', '.')
+                    if (packageMatches(refFqcn, controllerPackages)) {
+                        queue.add(refFqcn)
+                    }
+                }
+            } catch (Exception e) {
+                logger.warn(
+                    "SpringOpenApiBaseTask: closure walk failed to read types from {}: {}",
+                    classFile.absolutePath, e.toString())
+            }
+        }
+        // Materialise the visited set as a list of Files in
+        // the same order they were added. The order is not
+        // semantically significant (the JVM classloads each
+        // class on demand), but stable order makes the
+        // lifecycle log line easier to read.
+        List<File> out = new ArrayList<>(visited.size())
+        for (String fqcn : visited) {
+            File f = findClassFile(fqcn, consumerClasspath)
+            if (f != null) {
+                out.add(f)
+            }
+        }
+        return out
+    }
+
+    /**
+     * Resolve a FQCN to a {@code .class} {@link File} within
+     * {@code classpath}. Tries loose {@code .class} files
+     * first (the consumer's build output), then a jar entry
+     * (rare for in-package types; included for robustness in
+     * case the build output isn't there). Returns null if not
+     * found.
+     *
+     * <p>Inner-class FQCNs like
+     * {@code com.archipelago.pagination.example.web.HelloController$HelloResponse}
+     * map to the file
+     * {@code <root>/com/archipelago/pagination/example/web/HelloController$HelloResponse.class}
+     * — the {@code $} is a legal file-system char on macOS /
+     * Linux, so the JVM's classloader can find it on
+     * {@code -cp <tempDir>}. The simple-name-to-path conversion
+     * (everything after the last {@code .} in the FQN) is
+     * exactly the file's simple name, including the
+     * {@code $Inner} suffix.
+     */
+    private static File findClassFile(String fqcn, FileCollection classpath) {
+        int dot = fqcn.lastIndexOf('.')
+        if (dot < 0) {
+            return null
+        }
+        // Build the relative path. Avoid Groovy's
+        // String.replace(char, char) overload confusion by
+        // using StringBuilder explicitly — Groovy's
+        // type-inference can otherwise pick the
+        // (CharSequence, CharSequence) overload and choke
+        // on a Character argument with a confusing
+        // "No signature of method" error.
+        StringBuilder pkgPath = new StringBuilder(fqcn.length())
+        for (int i = 0; i < dot; i++) {
+            char c = fqcn.charAt(i)
+            pkgPath.append(c == '.' ? File.separatorChar : c)
+        }
+        String simpleName = fqcn.substring(dot + 1)
+        String relPath = pkgPath.toString() + File.separator + simpleName + '.class'
+
+        for (File root : classpath.files) {
+            if (!root.exists()) {
+                continue
+            }
+            if (root.isDirectory()) {
+                File candidate = new File(root, relPath)
+                if (candidate.exists()) {
+                    return candidate
+                }
+            } else if (root.name.endsWith('.jar')) {
+                // Loose .class files in build output is the
+                // common path; jars on consumerClasspath are
+                // the consumer's own dependencies, which
+                // wouldn't carry the consumer's own classes
+                // (those are in build/classes). We do the
+                // jar lookup for robustness, but the
+                // controller-package filter means the result
+                // is usually null.
+                JarFile jarFile = null
+                try {
+                    jarFile = new JarFile(root)
+                    String entryName = relPath.replace(File.separatorChar, '/' as char).replace('\\', '/')
+                    JarEntry entry = jarFile.getJarEntry(entryName)
+                    if (entry != null) {
+                        // Extract to a temp file so we have a
+                        // stable File reference. The file is
+                        // extracted to the system temp dir
+                        // under our task's own temp name; it's
+                        // cleaned up when the JVM exits
+                        // (we don't own its lifecycle, but the
+                        // OS cleans /tmp periodically).
+                        File tmp = File.createTempFile('openapi-consumer-class-', '.class')
+                        InputStream is = jarFile.getInputStream(entry)
+                        try {
+                            Files.copy(is, tmp.toPath(), StandardCopyOption.REPLACE_EXISTING)
+                        } finally {
+                            is.close()
+                        }
+                        return tmp
+                    }
+                } catch (java.io.IOException ignored) {
+                    // Skip this jar; try the next root.
+                } finally {
+                    if (jarFile != null) {
+                        try { jarFile.close() } catch (java.io.IOException ignored) {}
+                    }
+                }
+            }
+        }
+        return null
+    }
+
+    /**
+     * Read a {@code .class} file's package + simple name via
+     * ASM and return the path-relative form
+     * {@code <package>/<SimpleName>.class} (e.g.
+     * {@code com/archipelago/pagination/example/web/HelloController.class}).
+     * Used by the {@code generate(...)} temp-dir writer to
+     * place each {@code .class} file at the path the JVM's
+     * {@code -cp <tempDir>} resolution expects.
+     *
+     * <p>Internal-form names from ASM are
+     * {@code com/archipelago/pagination/example/web/HelloController}
+     * (slashes, no {@code .class} suffix). We append the
+     * suffix here. For inner classes the simple name is
+     * already {@code HelloController$HelloResponse} (the
+     * {@code InnerClasses} attribute), and the file path is
+     * preserved.
+     */
+    private static String fqcnToRelativePath(File classFile) {
+        FileInputStream fis = null
+        try {
+            fis = new FileInputStream(classFile)
+            final String[] internalName = { null }
+            // InputStream.readAllBytes() is a Java 9+ method;
+            // the build-plugin's Groovy 4.0.23 runs on Java 21.
+            // Read the class into a byte[] before constructing
+            // the ClassReader so the InputStream can be closed
+            // before the visitor runs (avoid keeping the file
+            // handle open longer than needed).
+            byte[] bytes = fis.readAllBytes()
+            new ClassReader(bytes).accept(
+                new org.objectweb.asm.ClassVisitor(
+                    org.objectweb.asm.Opcodes.ASM9) {
+                    @Override
+                    public void visit(int version, int access, String name,
+                            String signature, String superName, String[] interfaces) {
+                        internalName[0] = name
+                    }
+                },
+                ClassReader.SKIP_CODE | ClassReader.SKIP_FRAMES | ClassReader.SKIP_DEBUG)
+            // internalName is "com/foo/Bar" (slashes). Convert
+            // to the file-system path form and append ".class".
+            return internalName[0] + ".class"
+        } catch (java.io.IOException e) {
+            // Defensive: a truncated or unreadable .class
+            // file. Fall back to the file's name (the .class
+            // file's simple name is the right FQN tail for the
+            // common case where the package header is missing).
+            return classFile.name
+        } finally {
+            if (fis != null) {
+                try { fis.close() } catch (java.io.IOException ignored) {}
+            }
+        }
     }
 }

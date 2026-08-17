@@ -330,29 +330,23 @@ class SpringOpenApiPlugin implements Plugin<Project> {
                     controllerPackages.set(effectivePackages)
                 }
 
-                // The consumer's own compiled classes
-                // (build/classes/java/main). Mirrors
-                // SpringOpenApiTask's source-set composition
-                // (the consumer's runtimeClasspath
-                // configuration does NOT include the project's
-                // own output). Required for the consumer's
-                // @RestController + DTO classes to resolve in
-                // the child JVM.
+                // The consumer's full main-source-set
+                // runtimeClasspath (build/classes/java/main +
+                // its main-scope dependencies). The task's
+                // scan reads .class files out of this; the
+                // dependency jars are filtered out by the
+                // controllerPackages prefix check, so the
+                // scan only sees the consumer's own classes.
+                // Session 17: the child JVM no longer sees
+                // the dependency jars directly (we extract
+                // only the consumer's controller + DTO +
+                // supertype .class files into a temp dir).
+                // The dependency jars stay in
+                // consumerClasspath only because that's the
+                // FileCollection the scan reads from; they
+                // are NOT placed on the child JVM classpath.
                 consumerClasspath.setFrom(
                     project.sourceSets.named('main').get().runtimeClasspath)
-
-                // The consumer's dependency jars. Combined
-                // with consumerClasspath at task-execution
-                // time to produce the child JVM's full
-                // classpath (alongside the bundled fat jar
-                // temp file). The consumer's dependencies are
-                // needed so the consumer's controller
-                // annotations (@GetMapping, @RequestMapping,
-                // Springdoc's @Tag / @Operation) are on the
-                // classpath when the scan + bean-wiring
-                // runs.
-                consumerRuntimeClasspath.setFrom(
-                    project.configurations.named('runtimeClasspath'))
             }
 
             // The task's scan + child JVM fork

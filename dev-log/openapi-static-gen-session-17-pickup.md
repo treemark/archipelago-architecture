@@ -461,3 +461,156 @@ non-doc artifact from this conversation thread.
 | File | Date/Time (EDT) | Description |
 |------|-----------------|-------------|
 | `dev-log/openapi-static-gen-session-17-pickup.md` | 2026-08-17 17:22 | New file. Documents (1) the user's out-of-band fix (delete the openAPI-service's `HelloController`), (2) the root cause of all three Session 16 follow-on issues (over-broad `configurations.runtimeClasspath` on the child JVM), (3) the Session 17 plan: drop `consumerRuntimeClasspath` entirely; replace with a transitive-closure walk that produces only the controller + DTO + superclass `.class` files needed for OpenAPI generation; add a name-suffix scan filter; delete the system-property belt; teach `StubbingOpenApiApplication` a new `--controller-classes-dir` arg; delete the now-dead Session 16 code. |
+| `AGENTS.md` | 2026-08-17 17:30 | New bullet: `plan_mode_respond` and `attempt_completion` responses can also be silently truncated by the IDE if they exceed the tool's payload budget. Workaround: chunk long plans; keep each `plan_mode_respond` call under ~3 KB of prose and issue follow-up calls for subsequent chunks. |
+| `build-plugin/src/main/groovy/com/archipelago/plugins/spring/SpringOpenApiBaseTask.groovy` | 2026-08-17 17:31 | Session 17 — drops the `consumerRuntimeClasspath` task input and the system-property belt in `project.javaexec`; rewrites `generate()` to extract the bundled jar to a temp file, scan the consumer's classpath (package-restricted + name-suffix filtered) for `@RestController` classes, walk a transitive closure via ASM (`classTypeNames`, `collectConsumerClassesForOpenApi`) for the controllers + their method-signature types + supertypes, write the resulting `.class` files to a temp directory preserving the package layout, and add that temp directory to the child JVM's `-cp`. New helpers: `deleteRecursively`, `classTypeNames`, `collectConsumerClassesForOpenApi`, `findClassFile`, `fqcnToRelativePath`, `classSimpleNameMatches`. Class-level Javadoc rewritten to document the new design. |
+| `build-plugin/src/main/groovy/com/archipelago/plugins/spring/SpringOpenApiPlugin.groovy` | 2026-08-17 17:33 | Drops the `consumerRuntimeClasspath.setFrom(project.configurations.named('runtimeClasspath'))` line. The `consumerClasspath` now points at `sourceSets.main.runtimeClasspath` only (its Javadoc explains the dependency jars stay there for the scan, but are NOT placed on the child JVM classpath). |
+| `examples/openAPI-service/src/main/java/com/archielago/openAPI/StubbingOpenApiApplication.java` | 2026-08-17 17:34 | New `parseControllerClassesDir(...)` parser mirrors `parseOutputDir(...)` / `parseControllers(...)`. `stripKnownArgs(...)` extended to also strip `--controller-classes-dir`. `main(...)` logs the resolved dir at INFO level. |
+| `examples/openAPI-service/build/libs/openAPI-service-0.0.1-main-SNAPSHOT.jar` | 2026-08-17 17:34 | Rebuilt via `:examples:openAPI-service:bootJar` to pick up the `--controller-classes-dir` parsing changes. |
+| `build-plugin/src/main/resources/openAPI-service-0.0.1-main-SNAPSHOT.jar` | 2026-08-17 17:34 | Re-copied from the rebuilt example fat jar (replaces the previously-copied jar from the user's earlier session-17 turn). |
+| `build-plugin/build/libs/*.jar` | 2026-08-17 17:35 | Rebuilt via `:build-plugin:jar` to pick up the `SpringOpenApiBaseTask` and `SpringOpenApiPlugin` source changes (and the re-copied bundled jar resource). |
+| `examples/pagination/spring-service/build/openapi-base/openapi.{json,yaml}` | 2026-08-17 17:35 | Produced by `:examples:pagination:spring-service:generateOpenApiDocsStaticFromBase`. The new classpath shape works end-to-end (no `NoClassDefFoundError` for JPA / Flyway / Hikari; scan + closure walk + temp dir + child JVM all ran green). The output spec has `paths.size() = 0` due to a pre-existing bean-registration bug in `StubbingOpenApiApplication.createStubbingContext` — see Session 18 first task in "Recommended next steps" below. |
+
+## Recommended next steps (Session 18+)
+
+**Direction (decided 2026-08-17 18:27):** the bundled-base path is the **sole** OpenAPI generation implementation in the framework. The consumer-classpath variant (`generateOpenApiDocsStatic`, `SpringOpenApiMain`, `SpringOpenApiTask`) is being removed entirely — not fixed, not migrated. The bundled-base task is renamed from `generateOpenApiDocsStaticFromBase` to `generateOpenApi`. The Plugin's `staticOpenApi { }` DSL keeps the same name; the underlying task class stays `SpringOpenApiBaseTask` (the class is fine; only the Gradle task name changes). The bundled-base design (Session 17 + 18) handles all current needs; the consumer-classpath variant was always a separate code path with its own JPA / Flyway / Hikari external-service dependencies, and the team has decided the bundled-base is good enough — no consumer needs the full `@SpringBootApplication` path.
+
+- [x] **Session 18 task 1** — fix the `StubbingOpenApiApplication.createStubbingContext` bean-registration path so Spring's `RequestMappingHandlerMapping` sees the consumer's `@RestController`. **DONE** (see Session 18 block below). The fix is `RootBeanDefinition` with `beanClassName` (String) + `LaunchedClassLoader.addURL(tempDir)` via reflection in `StubbingOpenApiApplication.main`, paired with the parent task NOT putting the temp dir on `-cp`. The `--add-opens java.base/java.net=ALL-UNNAMED` JVM arg is required for the reflection call. Verification: `openapi-base/openapi.json` is populated with `paths./api/hello.get` and `components.schemas.HelloResponse`.
+- [ ] **Session 19** — rename the bundled-base Gradle task from `generateOpenApiDocsStaticFromBase` to `generateOpenApi` in `SpringOpenApiPlugin.groovy`. Update the example's `build.gradle` references and the `openapi-base/` output-dir default to `openapi/`. Delete the now-dead consumer-classpath variant: `build-plugin/src/main/groovy/com/archipelago/plugins/spring/SpringOpenApiTask.groovy`, `build-plugin/src/main/groovy/com/archipelago/plugins/spring/SpringOpenApiPlugin.groovy` (replace with a renamed `generateOpenApi` registration), `build-plugin/src/main/java/com/archipelago/plugins/spring/SpringOpenApiMain.java`. Update the dev-log `openapi-static-gen-poc-pickup.md` (the Session 1-10 consumer-classpath story) to point at the bundled-base as the recommended path. Update the plugin's DSL — `staticOpenApi { }` no longer needs the `mainClass` field (the bundled base has its own `@SpringBootApplication`); `controllerPackages` stays.
+- [ ] **Session 20** — add a small Spock spec for `classTypeNames` and `collectConsumerClassesForOpenApi` (a few pagination-example fixtures would catch the `'$'-in-class-name` and `Lcom/foo/Bar;`-in-array-descriptor edge cases that the current run doesn't exercise). Add a `SignatureVisitor` hook to `classTypeNames` so the closure walk follows generic type arguments (`List<MyDto> foo;` records `MyDto` in the refs, not just `java.util.List`).
+- [ ] **Session 21 (deferred)** — drop the `printDiagnostics` helper from `StubbingOpenApiApplication` once a Session 20 run is green. The `printDiagnostics` helper costs ~100 LOC and 4 INFO log lines per run. It's load-bearing through Session 18 (the diagnostic data pinpointed the classloader mismatch that the production fix addresses) but can be deleted in a follow-up once a second consumer confirms the fix is stable.
+- [ ] **Session 22 (deferred)** — investigate the `--add-opens java.base/java.net=ALL-UNNAMED` cost. The bundled fat jar is meant to be runnable from the IDE as well as from the build-plugin's child JVM. The IDE-boot path doesn't need the `--add-opens` flag (the consumer's classes are on the same classloader as the IDE's `application[*]` classpath). One option: gate the flag on a `--static-spec-gen` CLI arg the parent task passes; another is to fork the bundled jar into a "static-spec-gen" variant and a "ide-boot" variant. For now the flag is set unconditionally; the IDE run still works because the reflection is wrapped in `try { ... } catch (Exception e) { log.warn(...) }` and degrades gracefully.
+
+### Reordering note for Session 19 (direction change 2026-08-17 18:27)
+
+The original Session 17 follow-on (see Change 7 of this doc) was "make the production `generateOpenApiDocsStatic` task work for consumers that DON'T want the bundled-base." **That story is now dropped entirely** — see the "Direction" paragraph above the Recommended next steps list. The consumer-classpath variant is being **removed**, not migrated. The new Session 19 is the rename + deletion refactor.
+
+The Session 18 follow-on story was the handler-mapping fix that's now DONE in this session. So Session 19 is unblocked on the work side (it can start as soon as the user picks it up).
+
+### Session 18 — handler-mapping registration fix (classloader mismatch)
+
+The Session 17 implementation pass produced an empty spec for a known reason: the consumer's `HelloController` was registered as a bean but invisible to `getBeansWithAnnotation(RestController.class)` and to `RequestMappingHandlerMapping`. The diagnostic run this session definitively identified the root cause: a **classloader mismatch** between the consumer's class and Spring's annotation classes.
+
+#### Root cause
+
+The child JVM (running the bundled fat jar via `JarLauncher`) has a `LaunchedClassLoader` that loads `BOOT-INF/lib/*.jar` (including Spring web with `@RestController`, `@RequestMapping`, etc.) — these are the annotation classes Springdoc needs to introspect. The consumer's compiled `.class` files are placed on the JVM's `-cp` (via the parent Gradle task) and the JVM's `AppClassLoader` is the parent of the `LaunchedClassLoader`.
+
+When `StubbingOpenApiApplication.createStubbingContext` called `Class.forName(fqcn)` to resolve the controller class, the JVM used the caller's classloader (the `LaunchedClassLoader`'s parent, the `AppClassLoader`). The `AppClassLoader` found the class on `-cp` (it had the temp dir) and returned a `Class<?>` whose **defining loader was the `AppClassLoader`**. Spring's `AnnotationMetadata.introspect(...)` then walked the class's annotations, but those annotation references (`@RestController`, `@RequestMapping`) are on the `LaunchedClassLoader`'s classpath only — the `AppClassLoader` couldn't see them. Result: empty annotation metadata, bean invisible to the registry scan and the handler mapping.
+
+The diagnostic log line that nailed it:
+```
+[diag] matching bean name = helloController
+[diag] bean class = com.archipelago.pagination.example.web.HelloController, role=0, beanClass=org.springframework.beans.factory.annotation.AnnotatedGenericBeanDefinition
+[diag] class-level annotation types = []
+```
+
+The `AnnotatedGenericBeanDefinition` was created correctly (an `AnnotatedBeanDefinition`), but its `AnnotationMetadata` was `EmptyAnnotationMetadata` — the annotation types weren't visible to the introspector.
+
+#### The fix
+
+Three coordinated changes:
+
+1. **`StubbingOpenApiApplication.createStubbingContext`** — switch from a `Class.forName(fqcn)` + manual `RootBeanDefinition` to a `RootBeanDefinition` with `beanClassName` set to the FQCN **String** (not a pre-resolved `Class<?>`). Spring resolves the `Class<?>` lazily at pre-instantiation time via the **bean factory's classloader** (which is the `LaunchedClassLoader`). This alone isn't enough — the lazy resolve goes through the `LaunchedClassLoader`'s parent-first delegation, which still returns the `AppClassLoader`-loaded class.
+
+2. **`StubbingOpenApiApplication.main`** — call `URLClassLoader.addURL(tempDir)` on the `LaunchedClassLoader` via reflection. The `addURL` method is `protected` and lives on `URLClassLoader` (superclass of `LaunchedClassLoader`); reflection finds it by walking the superclass chain. After this call, the `LaunchedClassLoader`'s URL list includes the temp dir, so when the bean factory resolves the controller class, the `LaunchedClassLoader` finds the class on its own URL list and defines it itself. The annotation classes (on `LaunchedClassLoader`) are now visible to `AnnotationMetadata.introspect(...)`.
+
+3. **`SpringOpenApiBaseTask.generate()`** — do NOT add the temp dir to the JVM's `-cp`. If we do, the `AppClassLoader` (parent of `LaunchedClassLoader`) finds the class first via parent-first delegation, and the `LaunchedClassLoader` is never the defining loader. The temp dir lives on the `LaunchedClassLoader` only (via the reflection-based `addURL`). Also added `jvmArgs '--add-opens', 'java.base/java.net=ALL-UNNAMED'` to the `javaexec` block — Java 17+ module system blocks `setAccessible(true)` on `URLClassLoader.addURL` unless that module is opened to the unnamed module.
+
+#### Three iterations to get here
+
+The fix went through three iterations, all documented in the Session 18 chat log:
+
+- **Iteration 1** — `AnnotatedBeanDefinitionReader.register(Class<?>)`. Same symptom (`class-level annotation types = []`) because the reader takes a pre-resolved `Class<?>` and uses the same introspector.
+- **Iteration 2** — `RootBeanDefinition` with `beanClassName`. Same symptom because the lazy resolve still went through `AppClassLoader` (parent-first delegation).
+- **Iteration 3 (winning)** — `RootBeanDefinition` with `beanClassName` + `LaunchedClassLoader.addURL(tempDir)` via reflection + temp dir removed from `-cp` + `--add-opens java.base/java.net=ALL-UNNAMED`. This forces the `LaunchedClassLoader` to be the defining loader.
+
+#### What worked (verified end-to-end)
+
+```
+[diag] RequestMappingHandlerMapping: 7 handlers
+[diag]   handler: {GET [/api/hello]}
+[diag] getBeansWithAnnotation(RestController.class): 3 beans
+[diag]   bean: com.archipelago.pagination.example.web.HelloController -> com.archipelago.pagination.example.web.HelloController
+[diag] post-build OpenAPI.paths.size() = 1
+[diag]   path: /api/hello
+StubbingOpenApi: wrote /Users/treemark/Development/git-repos/archipelago-architecture/examples/pagination/spring-service/build/openapi-base/openapi.json and .../openapi.yaml
+```
+
+The generated `openapi.json` (OpenAPI 3.1.0) contains:
+- `paths."/api/hello".get.tags = ["hello"]`
+- `paths."/api/hello".get.summary = "Returns a greeting identifying the service"`
+- `paths."/api/hello".get.operationId = "hello"`
+- `paths."/api/hello".get.responses.200.content."*/*".schema.$ref = "#/components/schemas/HelloResponse"`
+- `components.schemas.HelloResponse.properties.message.type = "string"`
+- `components.schemas.HelloResponse.properties.service.type = "string"`
+- `tags = [{name: "hello", description: "Smoke-test endpoints for the example BFF"}]`
+
+`openapi.yaml` is the same spec in YAML form (swagger-core's `Yaml.pretty()`).
+
+#### Lessons for Session 19+
+
+- The `printDiagnostics` helper from Session 14 was load-bearing: it pinpointed the layer dropping the controller across three hypotheses. Keep it through the next two sessions (per Session 19 task list).
+- The classloader story is subtle: in a `JarLauncher`-booted child JVM, the `LaunchedClassLoader` is a child of the `AppClassLoader`. Anything on `-cp` is visible to both; anything added via `addURL` to the `LaunchedClassLoader` is visible only to the `LaunchedClassLoader`. Spring annotation introspection requires the annotation classes to be on the **defining loader's** classpath — the loader that actually loads the class. Adding a class to `-cp` makes it visible to both loaders, but parent-first delegation defines it on the parent (`AppClassLoader`), not the child.
+- The reflection call to `addURL` walks the superclass chain (the method lives on `URLClassLoader`); `getDeclaredMethod` on the runtime class misses inherited `protected` methods. Walk superclasses explicitly.
+- Java 17+ module system: `setAccessible(true)` on `URLClassLoader.addURL` requires `--add-opens java.base/java.net=ALL-UNNAMED`. Set via `javaexec.jvmArgs(...)` in the parent Gradle task.
+- `AnnotatedBeanDefinitionReader.register(Class<?>)` does NOT help here. The reader creates an `AnnotatedGenericBeanDefinition` from the resolved `Class<?>`, but the introspector is bound to the class's defining classloader. If the class was loaded with the wrong classloader, the metadata is empty regardless of which reader path you take.
+
+#### What this session does NOT change
+
+- The `printDiagnostics` helper (~100 LOC, 4 INFO log lines per run) is kept per the user's "keep printDiagnostics for now" instruction. Follow-up to delete is in the Session 21 list.
+- `StubbingServletWebApplicationContext` and `StubbingListableBeanFactory` in the bundled base are unchanged.
+- `SpringOpenApiBaseTask.groovy` and `SpringOpenApiPlugin.groovy` are otherwise unchanged. The session 18 changes to `SpringOpenApiBaseTask` are: don't add the temp dir to `-cp`; add `--add-opens java.base/java.net=ALL-UNNAMED` jvmArg; the `loader.path` system property is left in (it's harmless — `JarLauncher` ignores it).
+- The transitive-closure walk (`classTypeNames`, `collectConsumerClassesForOpenApi`) is unchanged. It works as designed.
+- **The consumer-classpath variant (`SpringOpenApiMain`, `SpringOpenApiTask`, the `generateOpenApiDocsStatic` Gradle task) is NOT being fixed in any future session.** Per the 2026-08-17 18:27 direction change, the entire consumer-classpath variant is being **removed** in Session 19 (see the Session 19 task in the "Recommended next steps" list). The `SpringOpenApiMain` class is not being brought up to Session 18's classloader-correctness; it's being deleted.
+
+### Change log (session 18)
+
+| File | Date/Time (EDT) | Description |
+|------|-----------------|-------------|
+| `examples/openAPI-service/src/main/java/com/archielago/openAPI/StubbingOpenApiApplication.java` | 2026-08-17 18:12 | First Session 18 attempt: replaced low-level `BeanDefinitionRegistry.registerBeanDefinition(...)` + manual `RootBeanDefinition` with `AnnotatedBeanDefinitionReader.register(Class<?>)`. Spec still empty — same classloader-mismatch symptom. |
+| `examples/openAPI-service/src/main/java/com/archielago/openAPI/StubbingOpenApiApplication.java` | 2026-08-17 18:13 | Added a stronger `[diag]` block in `createStubbingContext` that logged the classloader, the bean factory's classloader, the bean-definition count before/after `register`, the bean class name + role + definition class, and the class-level annotation types. The diagnostic definitively showed `class-level annotation types = []` — empty `AnnotationMetadata` due to classloader mismatch. (User said keep `printDiagnostics` for now; the in-`createStubbingContext` diagnostics were temporary scaffolding for Session 18 root-cause investigation, but the current code keeps them.) |
+| `examples/openAPI-service/src/main/java/com/archielago/openAPI/StubbingOpenApiApplication.java` | 2026-08-17 18:15 | Second Session 18 attempt: `RootBeanDefinition` with `beanClassName` (String) instead of `setBeanClass(Class<?>)`. Spring resolves the class lazily via the factory's classloader. Spec still empty — the lazy resolve went through `AppClassLoader` (parent-first delegation) because the temp dir was on `-cp`. |
+| `examples/openAPI-service/src/main/java/com/archielago/openAPI/StubbingOpenApiApplication.java` | 2026-08-17 18:17 | Third Session 18 attempt: added a `URLClassLoader.addURL(tempDir)` reflection call in `main` (after `parseControllerClassesDir`, before `SpringApplicationBuilder.run`). First reflection call missed the inherited method (`getDeclaredMethod` only sees the runtime class, not `URLClassLoader`'s superclass). Updated to walk the superclass chain. New error: `InaccessibleObjectException: module java.base does not "opens java.net" to unnamed module`. |
+| `build-plugin/src/main/groovy/com/archipelago/plugins/spring/SpringOpenApiBaseTask.groovy` | 2026-08-17 18:19 | Added `jvmArgs '--add-opens', 'java.base/java.net=ALL-UNNAMED'` to the `javaexec` block to allow the reflection call to land. |
+| `build-plugin/src/main/groovy/com/archipelago/plugins/spring/SpringOpenApiBaseTask.groovy` | 2026-08-17 18:19 | Removed the `childClasspathFiles.add(tempClassesDir)` line so the temp dir is no longer on the JVM's `-cp`. The dir now lives on the `LaunchedClassLoader` only (via the reflection-based `addURL` in `StubbingOpenApiApplication.main`). Without this, parent-first delegation to `AppClassLoader` would still define the class on the wrong loader and `AnnotationMetadata.introspect` would return empty metadata. |
+| `examples/openAPI-service/src/main/java/com/archielago/openAPI/StubbingOpenApiApplication.java` | 2026-08-17 18:20 | Cleaned up the temporary in-`createStubbingContext` `[diag]` block (replaced the deeper diagnostic logging with a single info-level "registered consumer @RestController bean '{}' (lazy class resolve)" log line). The class-level Javadoc on `createStubbingContext` is updated to document the new registration path (Session 18 design). `printDiagnostics` is kept per the user's instruction. |
+| `build-plugin/src/main/resources/openAPI-service-0.0.1-main-SNAPSHOT.jar` | 2026-08-17 18:20 | Re-copied from the rebuilt example fat jar (now contains the Session 18 `createStubbingContext` change + the new `URLClassLoader.addURL` reflection call). |
+| `build-plugin/build/libs/*.jar` | 2026-08-17 18:20 | Rebuilt via `:build-plugin:jar` to pick up the `SpringOpenApiBaseTask` changes (the `--add-opens` JVM arg and the temp-dir-removed-from-`-cp` change). |
+| `examples/pagination/spring-service/build/openapi-base/openapi.{json,yaml}` | 2026-08-17 18:20 | Regenerated. **The spec is now populated.** `paths./api/hello.get` is present with `tags=["hello"]`, `summary`, `operationId`, and `responses.200.content."*/*".schema.$ref="#/components/schemas/HelloResponse"`. `components.schemas.HelloResponse` has the `message` and `service` properties. This is the first successful populated `openapi-base/` spec since the bundled-base task was introduced in Session 15. |
+| `dev-log/openapi-static-gen-session-17-pickup.md` | 2026-08-17 18:20 | This Session 18 block. Documents the root cause (classloader mismatch), the three iteration attempts, the final fix (RootBeanDefinition with beanClassName + LaunchedClassLoader.addURL via reflection + temp dir removed from -cp + --add-opens JVM arg), the verification log lines, the lessons for Session 19+, the open follow-ons, and this change log table. |
+
+## Summary (Session 17 implementation pass)
+
+The implementation pass landed all five Session 17 code changes end-to-end. The child JVM's classpath is now exactly the bundled base fat jar + a temp directory containing only the consumer's controller + DTO + supertype `.class` files; the JPA / Flyway / Hikari autoconfig classes are not on the classpath at all, so the Session 16 system-property belt is gone. A new `--controller-classes-dir <path>` CLI arg on the child JVM lets `StubbingOpenApiApplication` know where the temp dir lives (logging it at startup for diagnostic visibility; the JVM's app classloader finds the `.class` files via the `-cp <tempDir>` entry the parent task set).
+
+For the pagination example, the transitive-closure walk produces exactly the 2 files the design predicted: `HelloController.class` and `HelloController$HelloResponse.class`. The `openAPI-service-0.0.1-main-SNAPSHOT.jar` was rebuilt and copied to `build-plugin/src/main/resources/`; the `build-plugin:jar` was rebuilt; and `./gradlew :examples:pagination:spring-service:generateOpenApiDocsFromBase` ran green (BUILD SUCCESSFUL) with the new classpath shape and no system-property belt.
+
+### What worked (verified by the end-to-end run)
+
+- `SpringOpenApiBaseTask: extracted bundled jar (31 MB) to /var/folders/.../openapi-service-base-XXXX.jar` — the temp-jar extraction path.
+- `SpringOpenApiBaseTask: matched 1 @RestController class(es) in packages [com.archipelago.pagination.example]: com.archipelago.pagination.example.web.HelloController` — the package-restricted + name-suffix scan.
+- `SpringOpenApiBaseTask: transitive closure for controllers produced 2 .class file(s)` and `SpringOpenApiBaseTask: wrote 2 .class file(s) to /var/folders/.../openapi-service-classes-XXXX` — the closure walk + temp-dir write.
+- `StubbingOpenApiApplication: consumer classpath dir = /var/folders/.../openapi-service-classes-XXXX` — the new `--controller-classes-dir` arg flowed through.
+- `Started StubbingOpenApiApplication in 1.288 seconds` — no `NoClassDefFoundError` for JPA / Flyway / Hikari (they're not on the classpath).
+- `StubbingOpenApiApplication: registered consumer @RestController bean 'consumer.com.archipelago.pagination.example.web.HelloController'` — the bean registration path in `createStubbingContext` runs (the `consumer.` bean name is the defensive prefix from Session 16, which is now belt-and-suspenders since the openAPI-service has no controllers of its own).
+
+### What didn't work — and the follow-on for Session 18
+
+The diagnostic still reports `paths.size() = 0` in `build/openapi-base/openapi.json`. The cause is NOT in any of the Session 17 changes — it's a follow-on bug in the **pre-existing** `createStubbingContext` bean registration path:
+
+- `[diag] RequestMappingHandlerMapping: 6 handlers` — none of them is `{GET [/api/hello]}`; only Springdoc's own `/swagger-ui.html`, `/v3/api-docs`, `/v3/api-docs/swagger-config`, `/v3/api-docs.yaml`, and `/error` (x 2).
+- `[diag] getBeansWithAnnotation(RestController.class): 2 beans` — only `openApiResource` and `swaggerConfigResource`. The `consumer.com.archipelago.pagination.example.web.HelloController` bean is NOT in the set.
+
+The bean IS instantiated (the log line proves that) and its class IS `HelloController` (which is annotated with `@RestController`). But Spring's `findAnnotationOnBean` path on `RequestMappingHandlerMapping` and `getBeansWithAnnotation` doesn't see the `@RestController` metadata on the manually-registered `RootBeanDefinition`. This is a Spring annotation-post-processor limitation on the low-level `registerBeanDefinition` path that `createStubbingContext` uses. Spring's normal `@ComponentScan` / `AnnotatedBeanDefinitionReader` path runs the `ConfigurationClassPostProcessor` and `AnnotationConfigUtils` machinery that wires the annotation metadata; the `registerBeanDefinition` path bypasses that.
+
+This bug existed in the codebase before Session 17 (the Session 16 system-property belt happened to mask it because the system-property belt was the headline issue, not the handler-mapping registration). Session 17's classpath-shape work exposed it cleanly.
+
+### Lessons for Session 18
+
+- `classTypeNames` was the right call to add as a pure ASM byte-walk; the alternative (loading classes via reflection to walk the type hierarchy) would have re-introduced the original "leak autoconfigs onto the classpath" problem in a different shape.
+- The transitive-closure walk's package filter is load-bearing: the FQN `java.lang.Record` appears in the closure's refs (every record inherits from `Record`), and the package check excludes it. The bundled base's classpath provides `java.lang.Record` via the JDK. Removing the filter would pull `Record.class` into the closure and (counterintuitively) break the classpath because the bundled base's classloader would prefer our copy over the JDK's.
+- The `findClassFile` lookup uses `File.separatorChar` for the package-as-path conversion. An earlier version used Groovy's `String.replace('.', File.separatorChar)` directly, which Groovy's type-inference resolved to the `(CharSequence, CharSequence)` overload (the `Character` arg is implicitly wrapped), throwing `No signature of method: java.lang.String.replace() is applicable for argument types: (String, Character)` at task-execution time. The StringBuilder-loop replacement is the fix; one-line note in the Javadoc captures the gotcha.
+- The `--controller-classes-dir` arg is just an INFO log for now — the child JVM's classloader is populated by the parent task's `-cp <tempDir>` entry, not by this arg. The arg is useful for diagnostics (and for the dev-log's "what dir did the parent task write to" entry), but the actual classloading uses the classpath.
+
+### Reordering note for Session 18
+
+Session 17 was supposed to leave "make the production `generateOpenApiDocsStatic` task work for consumers that DON'T want the bundled-base" as the follow-on (see Change 7 of this doc). That story is now blocked behind the handler-mapping bug above. Session 18 should fix the handler-mapping bug first, then resume the production-task follow-on.

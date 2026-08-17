@@ -141,15 +141,76 @@ public class StubbingOpenApiApplication {
     private List<String> pendingControllers = Collections.emptyList();
 
     public static void main(String[] args) {
-        // Parse --output-dir + --controllers before handing the
-        // remaining args to SpringApplicationBuilder.run(...).
-        // Spring Boot's own argument parser (SpringApplication.run)
-        // is invoked by run(...) under the hood; we don't want it
+        // Parse --output-dir + --controllers +
+        // --controller-classes-dir before handing the remaining
+        // args to SpringApplicationBuilder.run(...). Spring
+        // Boot's own argument parser (SpringApplication.run) is
+        // invoked by run(...) under the hood; we don't want it
         // to see our flags and complain about an unknown
         // argument, so we filter them out before delegating.
         Path outputDir = parseOutputDir(args);
         List<String> controllers = parseControllers(args);
+        String controllerClassesDir = parseControllerClassesDir(args);
+        if (controllerClassesDir != null) {
+            log.info("StubbingOpenApiApplication: consumer classpath dir = {}", controllerClassesDir);
+        }
         String[] springArgs = stripKnownArgs(args);
+
+        // Session 18: add the consumer's classes dir to the
+        // LaunchedClassLoader's URL list BEFORE the Spring
+        // context refreshes. Reason: the parent task puts
+        // the dir on the JVM's -cp, so the AppClassLoader
+        // sees it. The LaunchedClassLoader is parent-first,
+        // so Class.forName(fqcn) (or any
+        // DefaultListableBeanFactory.resolveBeanClass(...) call)
+        // would otherwise load the class via the
+        // AppClassLoader — which does NOT have Spring's
+        // @RestController / @RequestMapping on its
+        // classpath, so AnnotationMetadata.introspect(...)
+        // returns empty metadata. To force the consumer's
+        // class to be loaded by the LaunchedClassLoader
+        // (the same loader as @RestController), we call
+        // LaunchedClassLoader.addURL(tempDir) via
+        // reflection (the method is protected). After
+        // this, the LaunchedClassLoader's URL list
+        // includes the temp dir, and the parent-first
+        // delegation is no longer needed (the class is
+        // found on the LaunchedClassLoader's own URL
+        // list).
+        if (controllerClassesDir != null) {
+            try {
+                ClassLoader cl = StubbingOpenApiApplication.class.getClassLoader();
+                // LaunchedClassLoader (Spring Boot 3.4) extends
+                // JarUrlClassLoader → URLClassLoader. The
+                // protected addURL(URL) method lives on
+                // URLClassLoader. We look it up on the supertype
+                // (URLClassLoader) because LaunchedClassLoader
+                // doesn't override it, and
+                // getDeclaredMethod on the runtime class
+                // misses inherited protected methods.
+                java.lang.reflect.Method addUrl = null;
+                for (Class<?> c = cl.getClass(); c != null; c = c.getSuperclass()) {
+                    try {
+                        addUrl = c.getDeclaredMethod("addURL", java.net.URL.class);
+                        break;
+                    } catch (NoSuchMethodException ignored) {
+                        // walk up
+                    }
+                }
+                if (addUrl == null) {
+                    log.warn("StubbingOpenApiApplication: no addURL(URL) method on {} (superclasses: {})",
+                        cl.getClass().getName(), cl.getClass().getSuperclass().getName());
+                } else {
+                    addUrl.setAccessible(true);
+                    addUrl.invoke(cl, new java.io.File(controllerClassesDir).toURI().toURL());
+                    log.info("StubbingOpenApiApplication: added consumer classes dir to {} URL list: {}",
+                        cl.getClass().getName(), controllerClassesDir);
+                }
+            } catch (Exception e) {
+                log.warn("StubbingOpenApiApplication: failed to add consumer classes dir to LaunchedClassLoader: {}",
+                    e.toString());
+            }
+        }
 
         // Install the stubbing context. The real-bean whitelist
         // includes the consumer's own package so HelloController
@@ -348,8 +409,39 @@ public class StubbingOpenApiApplication {
     }
 
     /**
-     * Returns the argument vector with both {@code --output-dir <path>}
-     * and {@code --controllers <f1>,<f2>,...} removed, so the
+     * Parses {@code --controller-classes-dir <path>} from the
+     * argument vector. Returns the absolute path or null if the
+     * flag is absent. The directory is the temp dir the parent
+     * Gradle task wrote the consumer's controller + DTO + supertype
+     * {@code .class} files into; the JVM's app classloader finds
+     * them via {@code -cp <dir>} because the parent task put the
+     * dir on the classpath. We log the value at startup for
+     * diagnostic visibility but do not load or inspect the files
+     * here — {@code Class.forName(fqcn)} (in
+     * {@link #createStubbingContext}) handles the classload via
+     * the normal classloader chain.
+     */
+    private static String parseControllerClassesDir(String[] args) {
+        for (int i = 0; i < args.length; i++) {
+            if ("--controller-classes-dir".equals(args[i]) && i + 1 < args.length) {
+                String raw = args[i + 1];
+                if (raw == null || raw.isEmpty()) {
+                    return null;
+                }
+                Path resolved = Paths.get(raw);
+                if (!resolved.isAbsolute()) {
+                    resolved = new File(".").toPath().resolve(raw).normalize();
+                }
+                return resolved.toString();
+            }
+        }
+        return null;
+    }
+
+    /**
+     * Returns the argument vector with all three of
+     * {@code --output-dir <path>}, {@code --controllers <f1>,...},
+     * and {@code --controller-classes-dir <path>} removed, so the
      * remaining args can be passed through to
      * {@code SpringApplicationBuilder.run(...)} without Spring
      * Boot's CLI parser complaining about an unknown argument.
@@ -358,7 +450,9 @@ public class StubbingOpenApiApplication {
     private static String[] stripKnownArgs(String[] args) {
         List<String> out = new ArrayList<>(args.length);
         for (int i = 0; i < args.length; i++) {
-            if ("--output-dir".equals(args[i]) || "--controllers".equals(args[i])) {
+            if ("--output-dir".equals(args[i])
+                    || "--controllers".equals(args[i])
+                    || "--controller-classes-dir".equals(args[i])) {
                 // Skip the flag and its value (if any).
                 i++;
                 continue;
@@ -514,18 +608,40 @@ public class StubbingOpenApiApplication {
      * then picks up the consumer's {@code @RequestMapping}
      * annotations alongside the bundled base's own.
      *
-     * <p>Beans are registered via the lower-level
-     * {@code BeanDefinitionRegistry.registerBeanDefinition(...)}
-     * path (NOT the high-level
-     * {@code ConfigurableApplicationContext.registerBean(...)}
-     * helper, which only became a stable public API in Spring
-     * 5.2 and has subtle gotchas around bean name generation
-     * for non-default names). The lower-level path is the one
-     * Spring's own {@code @ComponentScan} uses internally; the
-     * semantics are identical. The bean name is the FQCN
-     * (Spring's default convention), which means the same
-     * class would be a singleton regardless of how many times
-     * it appears in the list (idempotent — defensive).
+     * <p><b>Registration path (Session 18):</b> uses a
+     * {@link org.springframework.beans.factory.support.RootBeanDefinition}
+     * with {@code beanClassName} set to the FQCN String
+     * (NOT a pre-resolved {@code Class<?>}). Spring
+     * resolves the {@code Class<?>} lazily at
+     * pre-instantiation time via the bean factory's
+     * classloader, so the controller's class is loaded by
+     * the {@code LaunchedClassLoader} (the same classloader
+     * that loaded {@code @RestController} and
+     * {@code @RequestMapping}). This matters: the
+     * alternative — {@code Class.forName(fqcn)} from inside
+     * the bundled base — would load the class via the
+     * caller's classloader, which is
+     * {@code AppClassLoader} (parent-first delegation from
+     * the {@code LaunchedClassLoader}). The
+     * {@code AppClassLoader} does NOT have Spring's
+     * annotations on its classpath, so Spring's
+     * {@code AnnotationMetadata.introspect(...)} returns
+     * empty metadata and the bean is invisible to
+     * {@code getBeansWithAnnotation(RestController.class)}
+     * and to {@code RequestMappingHandlerMapping}. The
+     * Session 17 manual registration had the same symptom;
+     * the Session 18 root-cause investigation identified
+     * the classloader mismatch via a stronger
+     * {@code [diag]} log line that showed
+     * {@code class-level annotation types = []}.
+     *
+     * <p>Bean name: the FQCN of the controller class. The
+     * bundled base has no {@code @RestController}-annotated
+     * classes (the openAPI-service's own {@code HelloController}
+     * was deleted in Session 17 as the headline fix for the
+     * same-simple-name bean-name collision), so the FQCN
+     * name is unambiguous. The previous defensive
+     * {@code "consumer." + fqcn} prefix is no longer needed.
      */
     private ConfigurableApplicationContext createStubbingContext(
             org.springframework.boot.WebApplicationType webApplicationType) {
@@ -535,31 +651,41 @@ public class StubbingOpenApiApplication {
                 (org.springframework.beans.factory.support.BeanDefinitionRegistry) ctx.getBeanFactory();
             for (String fqcn : pendingControllers) {
                 try {
-                    Class<?> controllerClass = Class.forName(fqcn);
+                    // Session 18 fix. We register the controller
+                    // as a RootBeanDefinition with beanClassName
+                    // set to the FQCN String (not a resolved
+                    // Class<?>). Spring resolves the Class<?>
+                    // lazily via the bean factory's classloader
+                    // (LaunchedClassLoader) at instantiation
+                    // time. Resolving the class here via
+                    // Class.forName(fqcn) would load it via
+                    // the caller's classloader (which is the
+                    // JVM's AppClassLoader via parent-first
+                    // delegation from the bundled fat jar's
+                    // BOOT-INF/classes context) — and that
+                    // AppClassLoader does NOT have Spring's
+                    // @RestController / @RequestMapping on its
+                    // classpath, so AnnotationMetadata.introspect(...)
+                    // returns empty metadata and the bean is
+                    // invisible to getBeansWithAnnotation +
+                    // RequestMappingHandlerMapping.
+                    //
+                    // The diagnostic run this session confirmed
+                    // this hypothesis: Class.forName(fqcn)
+                    // returned a class with classloader
+                    // AppClassLoader; the bean factory's
+                    // classloader is LaunchedClassLoader. The
+                    // resulting AnnotatedGenericBeanDefinition's
+                    // class-level annotation type set was
+                    // empty. Using beanClassName + lazy resolve
+                    // sidesteps the issue.
                     org.springframework.beans.factory.support.RootBeanDefinition def =
-                        new org.springframework.beans.factory.support.RootBeanDefinition(controllerClass);
-                    def.setTargetType(controllerClass);
-                    def.setAutowireMode(
-                        org.springframework.beans.factory.support.RootBeanDefinition.AUTOWIRE_BY_TYPE);
+                        new org.springframework.beans.factory.support.RootBeanDefinition();
+                    def.setBeanClassName(fqcn);
                     def.setRole(org.springframework.beans.factory.config.BeanDefinition.ROLE_APPLICATION);
-                    // Use a bean name that includes the FQCN to avoid
-                    // collision with the bundled base's beans. The
-                    // default Spring naming convention lowercases the
-                    // first character of the simple class name
-                    // ("HelloController" -> "helloController"), so
-                    // two controllers with the same simple name in
-                    // different packages collide. Using the full
-                    // FQCN as the bean name keeps both registered
-                    // and unambiguous; the cost is that the
-                    // controller is now addressable as
-                    // "com.foo.HelloController" in any
-                    // @Qualifier-based lookup (we don't use any).
-                    registry.registerBeanDefinition(
-                        "consumer." + fqcn, def);
-                    log.info("StubbingOpenApiApplication: registered consumer @RestController bean 'consumer.{}'", fqcn);
-                } catch (ClassNotFoundException e) {
-                    log.warn("StubbingOpenApiApplication: --controllers FQCN '{}' not found on classpath: {}",
-                        fqcn, e.toString());
+                    registry.registerBeanDefinition(fqcn, def);
+                    log.info("StubbingOpenApiApplication: registered consumer @RestController bean '{}' (lazy class resolve)",
+                        fqcn);
                 } catch (Exception e) {
                     log.warn("StubbingOpenApiApplication: failed to register consumer @RestController bean '{}': {}",
                         fqcn, e.toString());
