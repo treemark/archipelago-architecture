@@ -27,8 +27,8 @@ import org.gradle.api.tasks.compile.JavaCompile
  * servers, etc.) and is not forced to depend on spring-boot-starter-web.
  * Services that expose web endpoints and want an OpenAPI spec should also
  * apply {@code archipelago.spring-service-openapi} (which adds the web +
- * springdoc stack and registers a {@code generateOpenApiDocsStatic} task
- * that produces the spec without forking the Spring Boot application).
+ * springdoc stack and registers a {@code generateOpenApi} task that produces
+ * the spec by running a bundled Spring Boot fat jar in a forked child JVM).
  *
  * <p>NOTE on publishing: spring-service modules are deployable containers, NOT
  * libraries. They do NOT apply any archipelago.publish-* plugin and have no

@@ -24,8 +24,8 @@ import java.util.jar.JarFile
  * Gradle task that produces the OpenAPI spec by running a
  * <b>bundled</b> Spring Boot fat jar in a forked child JVM.
  * Registered by {@code archipelago.spring-service-openapi} as
- * the {@code generateOpenApiDocsStaticFromBase} task; consumers
- * do not apply this class directly.
+ * the {@code generateOpenApi} task; consumers do not apply this
+ * class directly.
  *
  * <p>How it works: the build-plugin bundles a pre-built copy of
  * {@code examples/openAPI-service}'s fat jar (which contains a
@@ -209,7 +209,7 @@ class SpringOpenApiBaseTask extends DefaultTask {
             'When `staticOpenApi { controllerPackages = [...] }` is set, the consumer project\'s ' +
             '@RestController classes (scanned package-restricted) are added to the child JVM ' +
             'classpath and registered as beans; the spec then includes both the base endpoints ' +
-            'and the consumer\'s endpoints. Output: build/openapi-base/openapi.{json,yaml}.'
+            'and the consumer\'s endpoints. Output: build/openapi/openapi.{json,yaml}.'
 
         this.outputDir          = project.objects.directoryProperty()
         this.controllerPackages = project.objects.listProperty(String.class)

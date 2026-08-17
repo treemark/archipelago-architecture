@@ -1,26 +1,16 @@
 plugins {
     id "archipelago.spring-service"
-    // Opt-in plugin: adds spring-boot-starter-web +
-    // springdoc-openapi-starter-webmvc-ui to the consumer's
-    // implementation config and registers a
-    // `generateOpenApiDocsStatic` task. The service is a BFF with web
-    // endpoints, so it applies; a headless service (worker, batch,
-    // gRPC) would skip this plugin. See
-    // dev-log/openapi-static-gen-poc-pickup.md for the design.
+    // The hello example does NOT apply the openapi plugin —
+    // it's a single-endpoint smoke test (see
+    // dev-log/openapi-hello-base-approach.md) and does not need
+    // an OpenAPI spec. A future session that wants one would
+    // apply `id "archipelago.spring-service-openapi"` here and
+    // (optionally) set `staticOpenApi { controllerPackages = [...] }`
+    // in the body below. The plugin's renamed Gradle task is
+    // `generateOpenApi` (per dev-log/openapi-static-gen-session-17-pickup.md
+    // Session 19).
 //    id "archipelago.spring-service-openapi"
 }
-
-// The staticOpenApi DSL needs the consumer's @SpringBootApplication
-// FQCN. The plugin wrapper does not introspect bytecode to discover
-// the main class; we set it explicitly here. The Session 5/6
-// diagnostic experiment uses StubbingExampleApplication as the
-// mainClass for the static-spec generator; the original
-// ExampleApplication remains the production main class (used by
-// bootJar and bootRun). See dev-log/openapi-static-gen-poc-pickup.md
-// for the experiment's design.
-//staticOpenApi {
-//    mainClass = 'com.archipelago.hello.example.HelloApplication'
-//}
 
 
 description = 'examples-pagination-spring-service — standalone paginated table example (BFF)'
@@ -47,23 +37,6 @@ dependencies {
     def springBootVersion = project.findProperty('spring-boot.version')
 
     api project(":core:spring:web")
-
-//    runtimeOnly 'org.springframework:spring-test:6.2.6'
-
-    // Mockito-core is required by the stubbing bean factory
-    // (see StubbingListableBeanFactory) to create stub instances
-    // of concrete classes (HikariDataSource, FlywayInitializer,
-    // EntityManagerFactory, etc.) when the autoconfig layer tries
-    // to instantiate them. JDK Proxy.newProxyInstance only works
-    // for interfaces; the chokepoint createBean(...) override
-    // uses Mockito.mock(Class) for concrete classes. Mockito 5+
-    // uses the inline mock-maker by default in mockito-core, so
-    // the legacy mockito-inline artifact is no longer needed.
-    // The pagination example already pulls in Mockito via
-    // spring-boot-starter-test (testImplementation), but the
-    // stubbing factory needs it on the main classpath too. The
-    // version follows the Spring Boot 3.4 BOM (Mockito 5.14.2).
-    api 'org.mockito:mockito-core:5.14.2'
 
 
     // Test runner + Testcontainers. The integration test uses JUnit Jupiter

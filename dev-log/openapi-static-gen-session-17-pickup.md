@@ -614,3 +614,235 @@ This bug existed in the codebase before Session 17 (the Session 16 system-proper
 ### Reordering note for Session 18
 
 Session 17 was supposed to leave "make the production `generateOpenApiDocsStatic` task work for consumers that DON'T want the bundled-base" as the follow-on (see Change 7 of this doc). That story is now blocked behind the handler-mapping bug above. Session 18 should fix the handler-mapping bug first, then resume the production-task follow-on.
+
+### Session 19 — rename + delete consumer-classpath variant (added 2026-08-17)
+
+The user confirmed (2026-08-17 18:27, in this session) that
+the bundled-base path is the **sole** OpenAPI generation
+implementation in the framework. The consumer-classpath
+variant (`generateOpenApiDocsStatic`, `SpringOpenApiTask`,
+`SpringOpenApiMain`) is being **removed** — not fixed, not
+migrated. This session implements the rename + delete +
+output-dir-rename refactor and updates the
+`openapi-static-gen-poc-pickup.md` doc to mark the
+Session 1-10 consumer-classpath story as historical-only.
+
+#### What landed
+
+- **Gradle task renamed**: `generateOpenApiDocsStaticFromBase`
+  → `generateOpenApi` in
+  `build-plugin/src/main/groovy/com/archipelago/plugins/spring/SpringOpenApiPlugin.groovy`.
+  The class is still `SpringOpenApiBaseTask` (the class
+  is fine; only the Gradle task name changes). Output
+  dir default: `build/openapi/` (was `build/openapi-base/`,
+  now matches the `springdoc-openapi-gradle-plugin`
+  convention so the path is canonical regardless of
+  which tool the consumer used previously).
+- **DSL simplified**: the `staticOpenApi { }` block no
+  longer has `mainClass`, `realBeanPrefixes`,
+  `beanFactory`, or `generateFromBase` fields. The
+  remaining field is `controllerPackages` (the
+  package-restricted auto-scan for the consumer's
+  `@RestController` classes). The plugin wrapper still
+  auto-adds the consumer's `project.group` to the
+  list when derivable, so most consumers never set
+  it explicitly.
+- **`bootJar.dependsOn 'generateOpenApi'`** wired
+  (replaces the prior
+  `bootJar.dependsOn 'generateOpenApiDocsStatic'`
+  wiring). Specs are now produced before the
+  executable jar is built, and exposed via the
+  `archives` configuration so a sibling `react-ui`
+  module can declare them as a `generateApiClient`
+  input.
+- **Consumer-classpath variant deleted entirely**:
+  - `build-plugin/src/main/groovy/com/archipelago/plugins/spring/SpringOpenApiTask.groovy`
+  - `build-plugin/src/main/java/com/archipelago/plugins/spring/SpringOpenApiMain.java`
+  - `build-plugin/src/main/java/com/archipelago/plugins/spring/StubbingListableBeanFactory.java`
+    (build-plugin's copy; the pagination / hello /
+    openAPI-service local copies are independent)
+  - `build-plugin/src/main/java/com/archipelago/plugins/spring/StubbingWebApplicationContext.java`
+  - `build-plugin/src/main/java/com/archipelago/plugins/spring/StubbingDataSource.java`
+  - `build-plugin/src/main/java/com/archipelago/plugins/spring/StubbingConnection.java`
+- **Pagination example's local stubbing files deleted**
+  (Session 5 control-arm of the stubbing-factory
+  experiment — also dead now that the consumer-classpath
+  variant is gone):
+  - `examples/pagination/spring-service/src/main/java/com/archipelago/pagination/example/StubbingExampleApplication.java`
+  - `examples/pagination/spring-service/src/main/java/com/archipelago/pagination/example/stubbing/`
+    (the 4 `Stubbing*` files)
+  - `examples/hello/spring-service/src/main/java/com/archpelago/example/hello/beanfactory/StubbingListableBeanFactory.java`
+- **Build-plugin `compileOnly` deps dropped** (no
+  longer needed): `springdoc-openapi-starter-common`,
+  `spring-web`, `spring-beans`, `spring-context`,
+  `spring-test`, `jakarta.servlet-api`. The build-plugin
+  is now a minimal Groovy + ASM Gradle plugin; the
+  consumer's own classpath (which it gets via
+  `archipelago.spring-service-openapi`'s
+  `springdoc-openapi-starter-webmvc-ui` dep) provides
+  the Spring web + Springdoc + Jackson symbols at the
+  child JVM's runtime.
+- **Pagination example `build.gradle` cleaned up**:
+  removed `mainClass` from the `staticOpenApi` block,
+  removed the `mockito-core` `implementation` dep, and
+  removed the `spring-test:6.2.6` `runtimeOnly` dep
+  (both were only for the deleted
+  `StubbingListableBeanFactory`'s chokepoint).
+  `mockito-core` is no longer on the example's
+  classpath; the integration test still pulls in
+  `mockito-core` via `spring-boot-starter-test`
+  (`testImplementation`), which is what the test
+  classpath needs.
+- **Hello example `build.gradle` cleaned up**:
+  removed the `mockito-core` `api` dep, simplified
+  the openapi-plugin comment to point at the new
+  task name.
+
+#### What did NOT change
+
+- `StubbingOpenApiApplication.java`,
+  `StubbingServletWebApplicationContext.java`, and
+  `StubbingListableBeanFactory.java` in
+  `examples/openAPI-service/.../` are still there.
+  They are the bundled base's local `Stubbing*`
+  files and are needed by
+  `StubbingOpenApiApplication.contextFactory(...)`
+  for the `createStubbingContext` lambda. The
+  bundled base has its own copy of these — they
+  are independent of the deleted build-plugin
+  copies.
+- `StubbingOpenApiApplication.printDiagnostics(...)`
+  helper (~100 LOC) is still in place per Session 18
+  (per the Session 18/19 follow-on list). The
+  four `[diag]` log lines proved load-bearing for
+  the classloader-mismatch root-cause investigation
+  and are still useful for future consumer
+  diagnostics.
+- The Session 17 implementation work
+  (`classTypeNames`, `collectConsumerClassesForOpenApi`,
+  `--controller-classes-dir`, the LaunchedClassLoader
+  addURL reflection, the `--add-opens
+  java.base/java.net=ALL-UNNAMED` JVM arg) is
+  unchanged. The transitive-closure walk works
+  as designed.
+- The bundled fat jar
+  (`build-plugin/src/main/resources/openAPI-service-0.0.1-main-SNAPSHOT.jar`)
+  is still the production packaging. It was rebuilt
+  + re-copied in this session as a force-clean (no
+  source changes in the openAPI-service module).
+
+#### Verification (the green run)
+
+```
+$ ./gradlew :build-plugin:jar
+BUILD SUCCESSFUL in 12s
+
+$ ./gradlew :examples:pagination:spring-service:generateOpenApi
+> Task :examples:pagination:spring-service:generateOpenApi
+SpringOpenApiBaseTask: extracted bundled jar (31102706 bytes) to /var/folders/.../openapi-service-base-XXXX.jar
+SpringOpenApiBaseTask: matched 1 @RestController class(es) in packages [com.archipelago.pagination.example]: com.archipelago.pagination.example.web.HelloController
+SpringOpenApiBaseTask: transitive closure for controllers produced 2 .class file(s)
+SpringOpenApiBaseTask: wrote 2 .class file(s) to /var/folders/.../openapi-service-classes-XXXX
+[main] INFO c.a.openAPI.StubbingOpenApiApplication -- registered consumer @RestController bean 'com.archipelago.pagination.example.web.HelloController' (lazy class resolve)
+[diag] RequestMappingHandlerMapping: 7 handlers
+[diag]   handler: {GET [/api/hello]}
+[diag] getBeansWithAnnotation(RestController.class): 3 beans
+[diag]   bean: com.archipelago.pagination.example.web.HelloController
+[diag] post-build OpenAPI.paths.size() = 1
+[diag]   path: /api/hello
+StubbingOpenApi: wrote build/openapi/openapi.json and build/openapi/openapi.yaml
+BUILD SUCCESSFUL
+```
+
+The spec now lives at `build/openapi/openapi.json`
+(not `openapi-base/`). The diagnostic shape is
+identical to Session 18: 7 handlers including
+`{GET [/api/hello]}`, 3 `@RestController` beans
+including the consumer's `HelloController`, and a
+populated `paths./api/hello.get` with the
+`HelloResponse` schema component.
+
+`./gradlew :examples:pagination:spring-service:compileTestJava`
+also passes (the pagination test still compiles
+without the deleted `Stubbing*` files; the test
+classpath uses `mockito-core` via
+`spring-boot-starter-test`, which the
+testImplementation scope still provides).
+
+#### What the rename means for downstream callers
+
+The 2026-08-17 18:27 direction change decided the
+bundled-base path is the sole implementation.
+Consumers that previously used the deleted
+`generateOpenApiDocsStatic` task need to:
+
+1. Replace `tasks.named('generateOpenApiDocsStatic')`
+   with `tasks.named('generateOpenApi')` in any
+   `tasks.named(...).configure { ... }` or
+   `tasks.named(...).configure { enabled = false }`
+   call.
+2. Drop the `staticOpenApi { mainClass = '...' }`
+   line — the DSL no longer has a `mainClass` field.
+3. Update the `react-ui` module's `bff.tasks.named(...)`
+   reference (if it pointed at the deleted task name)
+   to point at `generateOpenApi`.
+4. Update any documentation / CI that referenced
+   `build/openapi-base/openapi.{json,yaml}` to point
+   at `build/openapi/openapi.{json,yaml}`.
+
+The React side's `generateOpenApiDocs` is a separate,
+unrelated task — the `springdoc-openapi-gradle-plugin`'s
+task, used by `ReactLibPlugin` /
+`ApiClientSupport` / `ReactContainerPlugin` for
+consuming the spec. The rename has no impact on the
+React side.
+
+#### Lessons for Session 20+
+
+- The `staticOpenApi { }` DSL is now a single field
+  (`controllerPackages`); the Session 20 Spock
+  spec work is correspondingly simpler — no
+  `mainClass` / `realBeanPrefixes` / `beanFactory`
+  state to fixture.
+- The build-plugin's `compileOnly` dep surface is
+  now minimal: just ASM. The consumer's own
+  classpath (which gets springdoc via
+  `archipelago.spring-service-openapi`) carries
+  the rest at the child JVM's runtime. The
+  Session 22 `--add-opens` investigation (whether
+  to gate the flag on a CLI arg for IDE-boot
+  compatibility) is still open.
+- The `printDiagnostics` helper from Session 14 is
+  still in the bundled base. Per the Session 19
+  follow-on list, deletion is deferred to a
+  Session 21 task (after a second consumer
+  confirms the fix is stable).
+
+### Change log (session 19)
+
+| File | Date/Time (EDT) | Description |
+|------|-----------------|-------------|
+| `build-plugin/src/main/groovy/com/archipelago/plugins/spring/SpringOpenApiPlugin.groovy` | 2026-08-17 18:45 | Rewritten. `staticOpenApi` DSL now has only `controllerPackages` (dropped `mainClass`, `realBeanPrefixes`, `beanFactory`, `generateFromBase`). Registers the `generateOpenApi` task (renamed from `generateOpenApiDocsStaticFromBase`; class is unchanged). Output dir default `build/openapi/` (was `build/openapi-base/`). Wires `bootJar.dependsOn 'generateOpenApi'` + `archives genTask`. Javadoc rewritten to document the new single-task design. |
+| `build-plugin/src/main/groovy/com/archipelago/plugins/spring/SpringOpenApiBaseTask.groovy` | 2026-08-17 18:46 | Class-level Javadoc and `description` updated to reference the new task name and new output dir. No source code changes. |
+| `build-plugin/src/main/groovy/com/archipelago/plugins/spring/SpringServicePlugin.groovy` | 2026-08-17 18:46 | Class-level Javadoc updated to mention `generateOpenApi` (was `generateOpenApiDocsStatic`). No source code changes. |
+| `build-plugin/build.gradle` | 2026-08-17 18:46 | Dropped 6 `compileOnly` deps that were only for the deleted `SpringOpenApiMain` and its `Stubbing*` siblings: `springdoc-openapi-starter-common:2.8.8`, `spring-web:6.2.5`, `spring-beans:6.2.5`, `spring-context:6.2.5`, `spring-test:6.2.6`, `jakarta.servlet-api:6.0.0`. Updated the `springServiceOpenApiPlugin` Javadoc to mention the new task name + the new dev-log references. |
+| `build-plugin/src/main/groovy/com/archipelago/plugins/spring/SpringOpenApiTask.groovy` | 2026-08-17 18:47 | Deleted (consumer-classpath variant). |
+| `build-plugin/src/main/java/com/archipelago/plugins/spring/SpringOpenApiMain.java` | 2026-08-17 18:47 | Deleted (consumer-classpath variant's child-JVM entry point). |
+| `build-plugin/src/main/java/com/archipelago/plugins/spring/StubbingListableBeanFactory.java` | 2026-08-17 18:47 | Deleted (was only used by the deleted `SpringOpenApiMain`). |
+| `build-plugin/src/main/java/com/archipelago/plugins/spring/StubbingWebApplicationContext.java` | 2026-08-17 18:47 | Deleted (was only used by the deleted `SpringOpenApiMain`). |
+| `build-plugin/src/main/java/com/archipelago/plugins/spring/StubbingDataSource.java` | 2026-08-17 18:47 | Deleted (was only used by the deleted `StubbingListableBeanFactory`). |
+| `build-plugin/src/main/java/com/archipelago/plugins/spring/StubbingConnection.java` | 2026-08-17 18:47 | Deleted (was only used by the deleted `StubbingDataSource`). |
+| `examples/pagination/spring-service/src/main/java/com/archipelago/pagination/example/StubbingExampleApplication.java` | 2026-08-17 18:48 | Deleted (Session 5 control-arm of the stubbing-factory experiment). |
+| `examples/pagination/spring-service/src/main/java/com/archipelago/pagination/example/stubbing/` | 2026-08-17 18:48 | Deleted (4 files: `StubbingListableBeanFactory`, `StubbingServletWebApplicationContext`, `StubbingDataSource`, `StubbingConnection`). All dead now that the consumer-classpath variant is gone. |
+| `examples/hello/spring-service/src/main/java/com/archpelago/example/hello/beanfactory/StubbingListableBeanFactory.java` | 2026-08-17 18:48 | Deleted (was only used by the Session 1-10 control arm; never wired into the hello example's actual application path). |
+| `examples/pagination/spring-service/build.gradle` | 2026-08-17 18:49 | Dropped `mainClass` from the `staticOpenApi` block. Dropped the `mockito-core:5.14.2` `implementation` dep and the `spring-test:6.2.6` `runtimeOnly` dep (both were only for the deleted `StubbingListableBeanFactory`). Plugin comment now references the new task name and the Session 17-19 dev-log entries. |
+| `examples/hello/spring-service/build.gradle` | 2026-08-17 18:50 | Dropped the `mockito-core:5.14.2` `api` dep. Updated the openapi-plugin comment to reference the new task name (`generateOpenApi`) and the Session 19 dev-log entry. |
+| `examples/openAPI-service/build/libs/openAPI-service-0.0.1-main-SNAPSHOT.jar` | 2026-08-17 18:41 | Rebuilt (no source changes in the openAPI-service module — the rebuild was a force-clean to ensure the bundled jar matches the current source). |
+| `build-plugin/src/main/resources/openAPI-service-0.0.1-main-SNAPSHOT.jar` | 2026-08-17 18:41 | Re-copied from the rebuilt example fat jar (replaces the previously-copied jar from the Session 17-18 work). |
+| `build-plugin/build/libs/*.jar` | 2026-08-17 18:42 | Rebuilt via `:build-plugin:jar` to pick up the `SpringOpenApiPlugin` rename, the dead-source deletion, the dep cleanup, and the re-copied bundled jar resource. |
+| `examples/pagination/spring-service/build/openapi/openapi.json` | 2026-08-17 18:42 | Regenerated by the new `generateOpenApi` task. Identical content to the Session 18 `openapi-base/` output (same `paths./api/hello.get`, same `components.schemas.HelloResponse`) but now lives at the canonical `build/openapi/` path. |
+| `examples/pagination/spring-service/build/openapi/openapi.yaml` | 2026-08-17 18:42 | Regenerated. YAML form of the same spec. |
+| `examples/pagination/spring-service/build/openapi-base/` | 2026-08-17 18:42 | Removed (the old `openapi-base/` dir is no longer generated; the pre-Session 19 output from the Session 18 work was on disk and was deleted as part of the build-dir cleanup). |
+| `examples/pagination/spring-service/build/openapi-control/` | 2026-08-17 18:42 | Removed (the Session 5 control-arm `generateOpenApiDocsStaticControl` task was deleted in Session 16; the on-disk output from that earlier session was deleted as part of the build-dir cleanup). |
+| `dev-log/openapi-static-gen-session-17-pickup.md` | 2026-08-17 18:55 | This Session 19 block. Documents the rename, the deletion of the consumer-classpath variant, the build-plugin dep cleanup, the pagination + hello example `build.gradle` cleanup, and the openapi-static-gen-poc-pickup.md update pointing future readers at the bundled-base path as the recommended approach. |
+| `dev-log/openapi-static-gen-poc-pickup.md` | 2026-08-17 18:55 | Updated. Added a "Status note (Session 19, 2026-08-17)" section at the top: the Sessions 1-10 consumer-classpath design documented in this file is now historical; the bundled-base path (`dev-log/openapi-hello-base-approach.md` Sessions 11-14 + `dev-log/openapi-static-gen-session-17-pickup.md` Sessions 17-19) is the sole recommended approach. The two stubbing files referenced in the body of the doc (the pagination + openAPI-service local copies) are not deleted — the pagination's `stubbing/` package was deleted in this session (its `Stubbing*` files were dead). The build-plugin's `Stubbing*` copies + `SpringOpenApiMain` are also deleted (see Session 19 change-log table above). |

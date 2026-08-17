@@ -1,5 +1,47 @@
 # OpenAPI static-generation PoC — next-session pickup
 
+> ## Status note (Session 19, 2026-08-17)
+>
+> The Sessions 1-10 consumer-classpath design documented in
+> this file is now **historical** — the consumer-classpath
+> variant was **removed** in Session 19, not migrated.
+> The **bundled-base** path
+> (`dev-log/openapi-hello-base-approach.md` Sessions 11-14
+> + `dev-log/openapi-static-gen-session-17-pickup.md`
+> Sessions 17-19) is the **sole** OpenAPI generation
+> implementation. The renamed Gradle task is
+> `generateOpenApi`; the renamed output dir is
+> `build/openapi/`. The Sessions 1-10 below (the
+> stubbing-factory + consumer-classpath story) is
+> retained for historical context — do NOT follow its
+> design for new work; follow the Session 17-19
+> design instead.
+>
+> **What was deleted in Session 19:**
+> - The build-plugin's `SpringOpenApiMain`,
+>   `SpringOpenApiTask`, and the build-plugin's
+>   `Stubbing*` copies (the consumer-classpath variant
+>   + its supporting cast).
+> - The pagination example's `stubbing/` package
+>   (4 `Stubbing*` files) and its
+>   `StubbingExampleApplication` marker class.
+> - The hello example's `StubbingListableBeanFactory`.
+> - The pagination + hello examples' `mockito-core`
+>   and `spring-test:6.2.6` deps (no longer needed
+>   by the bundled-base path).
+> - The pagination example's `staticOpenApi { mainClass = '...' }`
+>   line (the `mainClass` field is gone from the
+>   DSL; the bundled-base path doesn't need it).
+>
+> **What was kept:** the `Stubbing*` files in
+> `examples/openAPI-service/.../` (the bundled base's
+> local copies) and the bundled fat jar at
+> `build-plugin/src/main/resources/openAPI-service-0.0.1-main-SNAPSHOT.jar`
+> (the production packaging for the bundled-base
+> path). See the Session 19 change log in
+> `dev-log/openapi-static-gen-session-17-pickup.md`
+> for the full file list.
+
 ## TL;DR
 
 The PoC in `dev-log/openapi-static-gen-poc.md` reached a
