@@ -27,5 +27,6 @@ import java.util.List;
 @Data
 public class PaginationResponse<T> {
     List<T> items;
+    long start;
     long totalCount;
 }

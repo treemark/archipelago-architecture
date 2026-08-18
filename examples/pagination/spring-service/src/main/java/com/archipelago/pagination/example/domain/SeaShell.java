@@ -58,7 +58,7 @@ public class SeaShell extends ArchipelagoEntity {
     private Integer sizeDisplayOrder;
 
     @Column(name = "discovered_at", nullable = false)
-    private LocalDate discoveredAt;
+    private LocalDate discoveredOn;
 
     @ManyToOne(fetch = FetchType.LAZY, optional = false)
     @JoinColumn(name = "beach_id", nullable = false,

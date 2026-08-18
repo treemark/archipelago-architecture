@@ -20,6 +20,7 @@ import java.util.List;
 @Data
 public class PaginationRequest {
     List<SortBy> sortBy;
+    List<FilterCriteria> filterCriteria;
     long start;
     int pageSize;
 }
