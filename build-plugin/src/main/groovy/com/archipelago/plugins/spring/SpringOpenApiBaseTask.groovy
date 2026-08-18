@@ -1443,13 +1443,35 @@ class SpringOpenApiBaseTask extends DefaultTask {
                             org.objectweb.asm.Opcodes.ASM9, mv) {
                         @Override
                         public void visitCode() {
+                            super.visitCode()
+                            // <init> (constructor) prologue. The JVM
+                            // verifier requires every constructor to
+                            // invoke a super or alternative constructor
+                            // before any return. The synthetic's
+                            // superclass is hard-coded to java/lang/Object
+                            // in the enclosing visit() override, so we
+                            // call Object.<init>() here. Without this,
+                            // the verifier rejects the .class file with
+                            // "Constructor must call super() or this()
+                            // before return" (reproducible for
+                            // examples:pagination:spring-service: the
+                            // ShellPaginationController constructor
+                            // trips the verifier at child-JVM startup).
+                            if ("<init>".equals(name)) {
+                                super.visitVarInsn(org.objectweb.asm.Opcodes.ALOAD, 0)
+                                super.visitMethodInsn(
+                                    org.objectweb.asm.Opcodes.INVOKESPECIAL,
+                                    "java/lang/Object",
+                                    "<init>",
+                                    "()V",
+                                    false)
+                            }
                             // Body: bare return for void, return null
                             // for object-return. Primitives return 0
                             // (their default value) via the appropriate
                             // opcode. The one-instruction body satisfies
                             // the JVM verifier (every non-abstract
                             // method must have a return).
-                            super.visitCode()
                             org.objectweb.asm.Type ret =
                                 org.objectweb.asm.Type.getReturnType(descriptor)
                             int sort = ret.getSort()
