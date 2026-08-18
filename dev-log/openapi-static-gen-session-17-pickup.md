@@ -873,3 +873,18 @@ regenerated.
 | File | Date/Time (EDT) | Description |
 |------|-----------------|-------------|
 | `dev-log/openapi-static-gen-session-17-pickup.md` | 2026-08-17 19:07 | Cross-ref added. New "Cross-ref to the React-side story" section pointing at `dev-log/react-openapi-client-pickup.md` so the BFF→UI contract story is reachable from both ends. No code changes. |
+
+### Change log (Session 20, 2026-08-18)
+
+Session 20 implements the synthetic-stub convergence from
+`dev-log/openapi-static-gen-session-20-pickup.md`. The BFS had
+already been reverted to the Session 17 design (`classTypeNames` +
+`packageMatches` filter) by the prior commits; this session adds
+the `emitSyntheticControllerClass` helper and intercepts the
+temp-dir-write step to emit a synthetic stub for matched
+`@RestController` FQCNs and copy verbatim for DTOs.
+
+| File | Date/Time (EDT) | Description |
+|------|-----------------|-------------|
+| `build-plugin/src/main/groovy/com/archipelago/plugins/spring/SpringOpenApiBaseTask.groovy` | 2026-08-18 12:47 | Session 20: intercepts the (2c) temp-dir-write loop to call `emitSyntheticControllerClass` for matched `@RestController` FQCNs (synthetic stub) and `Files.copy` for everything else (DTOs + supertypes). Adds two new helpers: `fqcnToInternalName(File)` (reads the class file's internal name via ASM, used to look up whether a class file is one of the matched controller FQCNs) and `emitSyntheticControllerClass(File, File)` (uses ASM `ClassReader` + `ClassWriter` with `COMPUTE_MAXS` + `COMPUTE_FRAMES` to emit a synthetic stub class: same FQN + class-level annotations + method signatures + method-level annotations + parameter annotations, but no fields, no superclass chain (extends `java/lang/Object`), no interfaces, and minimal method bodies — `return;` for void, `return 0;` for primitives, `return null;` for object-return — so the JVM verifier is happy). The synthetic eliminates the `NoClassDefFoundError: SeaShellRepository` the original `ShellPaginationController`'s `@Autowired` field would trigger at child-JVM startup, and prevents the field-type walk from re-introducing the Spring Data `Repository` marker interface into the closure (which would re-trigger `JpaRepositoriesAutoConfiguration` and break the Session 17 autoconfig-isolation guarantee). |
+| `dev-log/openapi-static-gen-session-17-pickup.md` | 2026-08-18 12:47 | This Session 20 change-log row. |

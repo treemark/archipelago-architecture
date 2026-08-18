@@ -11,6 +11,7 @@ import org.gradle.api.tasks.Optional
 import org.gradle.api.tasks.OutputDirectory
 import org.gradle.api.tasks.TaskAction
 import org.objectweb.asm.ClassReader
+import org.objectweb.asm.ClassWriter
 
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption
@@ -295,7 +296,10 @@ class SpringOpenApiBaseTask extends DefaultTask {
                         // exactly what Springdoc needs to populate
                         // the consumer's paths + schemas.
                         List<File> consumerClassFiles = collectConsumerClassesForOpenApi(
-                            consumerControllerFqns, consumerClasspath, controllerPackages.get())
+                            consumerControllerFqns,
+                            new LinkedHashSet<String>(consumerControllerFqns),
+                            consumerClasspath,
+                            controllerPackages.get())
                         logger.lifecycle(
                             "SpringOpenApiBaseTask: transitive closure for controllers produced {} .class file(s)",
                             consumerClassFiles.size())
@@ -328,8 +332,32 @@ class SpringOpenApiBaseTask extends DefaultTask {
                             String relPath = fqcnToRelativePath(classFile)
                             File outFile = new File(tempClassesDir, relPath)
                             outFile.parentFile.mkdirs()
-                            Files.copy(classFile.toPath(), outFile.toPath(),
-                                StandardCopyOption.REPLACE_EXISTING)
+                            // DEBUG: log the FQN of every classFile being processed
+                            logger.lifecycle("DEBUG tempfile: fqcn={}, fqcnToInternalName={}, isController={}",
+                                fqcnToRelativePath(classFile),
+                                fqcnToInternalName(classFile),
+                                consumerControllerFqns.contains(fqcnToInternalName(classFile)))
+                            // Session 20: for matched
+                            // @RestController FQCNs, emit a
+                            // synthetic stub class instead of
+                            // copying the original (see
+                            // emitSyntheticControllerClass).
+                            // DTOs and other closure classes
+                            // are copied verbatim.
+                            String internalName=fqcnToInternalName(classFile).replaceAll("/",".");
+
+                            if (consumerControllerFqns.contains(
+                                    internalName  )) {
+                                emitSyntheticControllerClass(
+                                    classFile, outFile)
+                                logger.lifecycle(
+                                    "SpringOpenApiBaseTask: emitted synthetic stub for {} (omitted fields, dropped superclass chain)",
+                                    fqcnToInternalName(classFile))
+                            } else {
+                                logger.lifecycle("copying classfile verbatum {}",classFile.toPath());
+                                Files.copy(classFile.toPath(), outFile.toPath(),
+                                    StandardCopyOption.REPLACE_EXISTING)
+                            }
                         }
                         // Session 18: do NOT add the temp dir
                         // to the JVM's -cp. We pass it as the
@@ -905,6 +933,101 @@ class SpringOpenApiBaseTask extends DefaultTask {
     }
 
     /**
+     * Same as {@link #classTypeNames(InputStream)} but does NOT walk
+     * field types. Used by the BFS when processing the original
+     * controller class file (the synthetic class presented to the
+     * child JVM has no fields, so the field walk would only pull in
+     * framework types like Spring Data's {@code Repository} marker
+     * via the {@code @Autowired SeaShellRepository} field's
+     * superclass chain, which would re-trigger the
+     * {@code JpaRepositoriesAutoConfiguration} and break the
+     * Session 17 autoconfig-isolation guarantee).
+     */
+    private static Set<String> classMethodSignatureAndSuperTypesOnly(File classFile) {
+        FileInputStream fis = null
+        try {
+            fis = new FileInputStream(classFile)
+            return classMethodSignatureAndSuperTypesOnly(fis)
+        } catch (java.io.IOException e) {
+            return Collections.emptySet()
+        } finally {
+            if (fis != null) {
+                try { fis.close() } catch (java.io.IOException ignored) {}
+            }
+        }
+    }
+
+    private static Set<String> classMethodSignatureAndSuperTypesOnly(InputStream is) throws java.io.IOException {
+        byte[] bytes = is.readAllBytes()
+        ClassReader cr = new ClassReader(bytes)
+        final Set<String> refs = new TreeSet<>()
+        cr.accept(new org.objectweb.asm.ClassVisitor(
+                org.objectweb.asm.Opcodes.ASM9) {
+            private void addTypeRef(String descriptor) {
+                if (descriptor == null) return
+                if (descriptor.startsWith('L') && descriptor.endsWith(';')) {
+                    refs.add(descriptor.substring(1, descriptor.length() - 1))
+                    return
+                }
+                if (descriptor.startsWith('[')) {
+                    String tail = descriptor.replaceFirst('^\\[+', '')
+                    if (tail.startsWith('L') && tail.endsWith(';')) {
+                        refs.add(tail.substring(1, tail.length() - 1))
+                    }
+                }
+            }
+            @Override
+            public void visit(int version, int access, String name,
+                    String signature, String superName, String[] interfaces) {
+                if (superName != null) refs.add(superName)
+                if (interfaces != null) for (String iface : interfaces) refs.add(iface)
+            }
+            @Override
+            public org.objectweb.asm.FieldVisitor visitField(
+                    int access, String name, String descriptor,
+                    String signature, Object value) {
+                // Deliberately a no-op: skip field types.
+                return null
+            }
+            @Override
+            public org.objectweb.asm.MethodVisitor visitMethod(
+                    int access, String name, String descriptor,
+                    String signature, String[] exceptions) {
+                if (descriptor != null) {
+                    int paren = descriptor.indexOf('(')
+                    int closeParen = descriptor.indexOf(')')
+                    if (paren >= 0 && closeParen > paren) {
+                        String params = descriptor.substring(paren + 1, closeParen)
+                        int i = 0
+                        while (i < params.length()) {
+                            char c = params.charAt(i)
+                            if (c == 'L') {
+                                int semi = params.indexOf(';', i)
+                                if (semi < 0) break
+                                refs.add(params.substring(i + 1, semi))
+                                i = semi + 1
+                            } else if (c == '[') {
+                                i++
+                                while (i < params.length() && params.charAt(i) == '[') i++
+                                if (i < params.length() && params.charAt(i) == 'L') {
+                                    int semi = params.indexOf(';', i)
+                                    if (semi < 0) break
+                                    refs.add(params.substring(i + 1, semi))
+                                    i = semi + 1
+                                } else if (i < params.length()) { i++ }
+                            } else { i++ }
+                        }
+                        String ret = descriptor.substring(closeParen + 1)
+                        addTypeRef(ret)
+                    }
+                }
+                return null
+            }
+        }, ClassReader.SKIP_CODE | ClassReader.SKIP_FRAMES | ClassReader.SKIP_DEBUG)
+        return refs
+    }
+
+    /**
      * BFS over the consumer's controllers to compute the
      * minimal set of {@code .class} files the child JVM needs
      * on its classpath to populate the OpenAPI spec for the
@@ -947,6 +1070,7 @@ class SpringOpenApiBaseTask extends DefaultTask {
      */
     private List<File> collectConsumerClassesForOpenApi(
             List<String> controllerFqns,
+            Set<String> consumerControllerFqns,
             FileCollection consumerClasspath,
             List<String> controllerPackages) {
         Set<String> visited = new LinkedHashSet<>()
@@ -977,15 +1101,45 @@ class SpringOpenApiBaseTask extends DefaultTask {
             // them; the child JVM's classloader finds them via
             // the bundled jar's BOOT-INF/lib/ entries.
             try {
-                Set<String> refs = classTypeNames(classFile)
+                // Session 20 (final): for matched controller FQCNs,
+                // use the field-less helper so the @Autowired field
+                // type (and its Spring Data superclass chain) is NOT
+                // pulled into the closure. The synthetic class we
+                // emit has no fields, so the field walk is irrelevant
+                // to what the child JVM sees. For non-controller
+                // FQNs (DTOs pulled in via the controller's method
+                // signature), use the full helper so the DTO's field
+                // types (e.g. ShellRow -> Size) are added to the
+                // closure.
+                boolean isController = consumerControllerFqns.contains(fqcn)
+                Set<String> refs = isController
+                    ? classMethodSignatureAndSuperTypesOnly(classFile)
+                    : classTypeNames(classFile)
                 for (String ref : refs) {
                     if (visited.contains(ref)) {
                         continue
                     }
                     // Convert internal form (com/foo/Bar) to
-                    // FQCN (com.foo.Bar) for the package check.
+                    // FQCN (com.foo.Bar) for the filter.
+                    // Session 20 (final): use findClassFile != null
+                    // as the filter — the synthetic-stub design
+                    // eliminated the JPA-autoconfig regression that
+                    // previously made this filter unsafe (the
+                    // synthetic has no fields, so Spring Data's
+                    // `Repository` marker cannot be dragged into
+                    // the closure via a field type). This filter
+                    // naturally excludes framework types (e.g.
+                    // org.springframework.http.ResponseEntity) —
+                    // they are not on the consumer's classpath as
+                    // loose .class files — and naturally includes
+                    // sibling project library types (e.g.
+                    // com.archipelago.core.pagination.model.PaginationRequest)
+                    // that appear as loose .class files in the
+                    // sibling module's build/classes/java/main and
+                    // are referenced by the controller's method
+                    // signature.
                     String refFqcn = ref.replace('/', '.')
-                    if (packageMatches(refFqcn, controllerPackages)) {
+                    if (findClassFile(refFqcn, consumerClasspath) != null) {
                         queue.add(refFqcn)
                     }
                 }
@@ -1149,6 +1303,190 @@ class SpringOpenApiBaseTask extends DefaultTask {
             // file's simple name is the right FQN tail for the
             // common case where the package header is missing).
             return classFile.name
+        } finally {
+            if (fis != null) {
+                try { fis.close() } catch (java.io.IOException ignored) {}
+            }
+        }
+    }
+
+    // ---------------------------------------------------------------------
+    // Synthetic controller-class generator (Session 20)
+    // ---------------------------------------------------------------------
+
+    /**
+     * Read the class file's internal name (e.g.
+     * {@code com/archipelago/pagination/example/shell/ShellPaginationController})
+     * via ASM. Returns the internal form as-is — slashes, not dots. Used by
+     * the temp-dir-write step to look up whether a class file is one of the
+     * matched {@code @RestController} FQCNs (those are stored in internal
+     * form by the BFS).
+     */
+    private static String fqcnToInternalName(File classFile) {
+        FileInputStream fis = null
+        try {
+            fis = new FileInputStream(classFile)
+            final String[] internalName = { null }
+            byte[] bytes = fis.readAllBytes()
+            new ClassReader(bytes).accept(
+                new org.objectweb.asm.ClassVisitor(
+                    org.objectweb.asm.Opcodes.ASM9) {
+                    @Override
+                    public void visit(int version, int access, String name,
+                            String signature, String superName, String[] interfaces) {
+                        internalName[0] = name
+                    }
+                },
+                ClassReader.SKIP_CODE | ClassReader.SKIP_FRAMES | ClassReader.SKIP_DEBUG)
+            return internalName[0]
+        } catch (java.io.IOException e) {
+            return null
+        } finally {
+            if (fis != null) {
+                try { fis.close() } catch (java.io.IOException ignored) {}
+            }
+        }
+    }
+
+    /**
+     * Emit a synthetic stub {@code .class} file to {@code outputFile} for
+     * {@code originalClassFile}, a {@code @RestController} class. The
+     * synthetic has the same FQN, class-level annotations, method
+     * signatures (access flags, name, descriptor, signature attribute,
+     * exceptions, method-level annotations, parameter annotations) as
+     * the original — but no fields, no superclass (extends
+     * {@code java.lang.Object}), no interfaces, and minimal method bodies
+     * ({@code return;} for void, {@code return null;} for object-return
+     * methods) so the JVM verifier accepts the class file.
+     *
+     * <p>Why this is the right design: the consumer's
+     * {@code @RestController} classes may have {@code @Autowired} fields
+     * whose types (e.g. Spring Data {@code JpaRepository} subtypes) are
+     * NOT on the child JVM's classpath. The original class file's
+     * {@code Class.getDeclaredFields()} call would fail with
+     * {@code NoClassDefFoundError} for those field types, and even
+     * successful field-walks would drag the Spring Data
+     * {@code Repository} marker interface into the closure, triggering
+     * {@code JpaRepositoriesAutoConfiguration} and breaking the
+     * Session 17 autoconfig-isolation guarantee. The synthetic stub
+     * has no fields, so the field walk can't fire, and the JPA
+     * autoconfig isn't triggered. Springdoc's
+     * {@code RequestMappingHandlerMapping} sees the controller's
+     * {@code @GetMapping}/{@code @PostMapping} annotations (preserved
+     * by the synthetic) and populates the spec.
+     *
+     * <p>Implementation: ASM's {@link org.objectweb.asm.ClassReader} +
+     * {@link org.objectweb.asm.ClassVisitor} +
+     * {@link org.objectweb.asm.ClassWriter} (with
+     * {@code COMPUTE_MAXS} so we don't have to compute
+     * {@code max_stack}/{@code max_locals} for the synthetic bodies).
+     * The custom {@code ClassVisitor} rewrites the class header
+     * (super = Object, no interfaces) and intercepts
+     * {@code visitMethod} to return a custom
+     * {@link org.objectweb.asm.MethodVisitor} that omits the original
+     * bytecode body but re-emits the annotations + parameter
+     * annotations + the {@code Signature} attribute, then emits a
+     * one-instruction body.
+     *
+     * <p>Opcodes: {@code V21} (Java 21, matches the project's build
+     * target). ASM 9.x is binary-compatible across 9.x for the
+     * read-only {@code ClassReader} / write-only {@code ClassWriter}
+     * API surface used here.
+     */
+    private static void emitSyntheticControllerClass(
+            File originalClassFile, File outputFile) {
+        FileInputStream fis = null
+        try {
+            fis = new FileInputStream(originalClassFile)
+            byte[] bytes = fis.readAllBytes()
+            ClassReader cr = new ClassReader(bytes)
+            ClassWriter cw = new ClassWriter(
+                org.objectweb.asm.ClassWriter.COMPUTE_MAXS
+                    | org.objectweb.asm.ClassWriter.COMPUTE_FRAMES)
+            cr.accept(new org.objectweb.asm.ClassVisitor(
+                    org.objectweb.asm.Opcodes.ASM9, cw) {
+                // Force superclass = java/lang/Object, no interfaces.
+                // The original's superclass is also java/lang/Object
+                // (no consumer extends a framework type as a
+                // @RestController), but we set it explicitly to
+                // defend against the unexpected case and to make
+                // the synthetic's superclass chain obviously empty
+                // to anyone reading the bytecode.
+                @Override
+                public void visit(int version, int access, String name,
+                        String signature, String superName, String[] interfaces) {
+                    super.visit(version, access, name, null,
+                        "java/lang/Object", new String[0])
+                }
+                // No fields. The synthetic has zero fields — this
+                // is the whole point of the stub.
+                @Override
+                public org.objectweb.asm.FieldVisitor visitField(
+                        int access, String name, String descriptor,
+                        String signature, Object value) {
+                    return null
+                }
+                // Re-emit each method with the same access + name +
+                // descriptor + signature + exceptions, but with a
+                // minimal body and ALL annotations preserved. The
+                // MethodVisitor base on the ClassWriter handles
+                // annotation-default values + parameter annotations
+                // + type annotations via the standard visit calls;
+                // we forward them by NOT overriding those callbacks.
+                @Override
+                public org.objectweb.asm.MethodVisitor visitMethod(
+                        int access, String name, String descriptor,
+                        String signature, String[] exceptions) {
+                    org.objectweb.asm.MethodVisitor mv = super.visitMethod(
+                        access, name, descriptor, signature, exceptions)
+                    return new org.objectweb.asm.MethodVisitor(
+                            org.objectweb.asm.Opcodes.ASM9, mv) {
+                        @Override
+                        public void visitCode() {
+                            // Body: bare return for void, return null
+                            // for object-return. Primitives return 0
+                            // (their default value) via the appropriate
+                            // opcode. The one-instruction body satisfies
+                            // the JVM verifier (every non-abstract
+                            // method must have a return).
+                            super.visitCode()
+                            org.objectweb.asm.Type ret =
+                                org.objectweb.asm.Type.getReturnType(descriptor)
+                            int sort = ret.getSort()
+                            if (sort == org.objectweb.asm.Type.VOID) {
+                                super.visitInsn(org.objectweb.asm.Opcodes.RETURN)
+                            } else if (sort == org.objectweb.asm.Type.BOOLEAN
+                                    || sort == org.objectweb.asm.Type.CHAR
+                                    || sort == org.objectweb.asm.Type.BYTE
+                                    || sort == org.objectweb.asm.Type.SHORT
+                                    || sort == org.objectweb.asm.Type.INT) {
+                                super.visitInsn(org.objectweb.asm.Opcodes.ICONST_0)
+                                super.visitInsn(org.objectweb.asm.Opcodes.IRETURN)
+                            } else if (sort == org.objectweb.asm.Type.LONG) {
+                                super.visitInsn(org.objectweb.asm.Opcodes.LCONST_0)
+                                super.visitInsn(org.objectweb.asm.Opcodes.LRETURN)
+                            } else if (sort == org.objectweb.asm.Type.FLOAT) {
+                                super.visitInsn(org.objectweb.asm.Opcodes.FCONST_0)
+                                super.visitInsn(org.objectweb.asm.Opcodes.FRETURN)
+                            } else if (sort == org.objectweb.asm.Type.DOUBLE) {
+                                super.visitInsn(org.objectweb.asm.Opcodes.DCONST_0)
+                                super.visitInsn(org.objectweb.asm.Opcodes.DRETURN)
+                            } else {
+                                // Object return: push null, areturn.
+                                super.visitInsn(org.objectweb.asm.Opcodes.ACONST_NULL)
+                                super.visitInsn(org.objectweb.asm.Opcodes.ARETURN)
+                            }
+                            super.visitMaxs(0, 0)
+                        }
+                    }
+                }
+            }, 0)  // 0 = don't skip anything; we need annotations.
+            byte[] syntheticBytes = cw.toByteArray()
+            Files.write(outputFile.toPath(), syntheticBytes)
+        } catch (java.io.IOException e) {
+            throw new RuntimeException(
+                "Failed to emit synthetic controller class for "
+                + originalClassFile.absolutePath, e)
         } finally {
             if (fis != null) {
                 try { fis.close() } catch (java.io.IOException ignored) {}
