@@ -118,6 +118,13 @@ class ReactLibPlugin implements Plugin<Project> {
             generatedDir
         )
 
+        // The `archipelago.react-openapi-client` plugin is OPT-IN:
+        // consumers add it via an explicit `plugins { id ... }` line in
+        // their build.gradle when they want a strongly-typed client
+        // (multi-spec, opt-in plugins for TanStack Query / Zod). It's
+        // NOT auto-applied here, so presentation-only libs don't pay
+        // for the wiring.
+
         // Concrete `pnpmBuild` task that runs `pnpm run build` (the
         // consumer's build script in package.json). We register this
         // instead of depending on the pattern-based `pnpm_build` task

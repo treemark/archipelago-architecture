@@ -1,6 +1,8 @@
 package com.archipelago.pagination.example.domain;
 
 import com.archipelago.core.jpa.entity.ArchipelagoEntity;
+import com.archipelago.core.mockdata.generator.MockData;
+import com.archipelago.core.mockdata.generator.MockDataEnum;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.Table;
@@ -49,9 +51,11 @@ import lombok.Setter;
 @Builder
 public class Beach extends ArchipelagoEntity {
 
+    @MockData(MockDataEnum.HOBBIT_LOCATION)
     @Column(name = "name", length = 120, nullable = false)
     private String name;
 
-    @Column(name = "region", length = 40, nullable = false)
+    @MockData(MockDataEnum.ADDRESS_COUNTRY)
+    @Column(name = "region", length = 120, nullable = false)
     private String region;
 }

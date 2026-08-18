@@ -1,0 +1,340 @@
+package com.archipelago.plugins.react
+
+import org.gradle.testfixtures.ProjectBuilder
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+
+import static org.junit.Assert.assertEquals
+import static org.junit.Assert.assertFalse
+import static org.junit.Assert.assertNotNull
+import static org.junit.Assert.assertNull
+import static org.junit.Assert.assertTrue
+import static org.junit.Assert.fail
+
+/**
+ * Unit tests for {@link OpenApiClientSupport}. Uses
+ * {@link ProjectBuilder} + {@link TemporaryFolder}.
+ *
+ * Multi-spec DSL: the {@code openapiClient { specs { spec('name')
+ * { ... } } }} block is the canonical shape. Each test sets up
+ * the project, optionally adds specs, calls
+ * {@link OpenApiClientSupport#configure}, and asserts on the
+ * returned {@link OpenApiClientConfig} or the file provisioner
+ * output.
+ */
+class OpenApiClientSupportTest {
+
+    @Rule
+    public TemporaryFolder tmp = new TemporaryFolder()
+
+    private static def makeProjectWithDsl(
+        File projectDir, Map<String, ?> dsl = [:]
+    ) {
+        def project = ProjectBuilder.builder()
+            .withProjectDir(projectDir).build()
+        project.group = 'com.archipelago.test'
+        project.extensions.create('openapiClient', OpenApiClientExtension)
+        dsl.each { k, v ->
+            project.openapiClient."$k" = v
+        }
+        return project
+    }
+
+    /**
+     * Adds a 'default' spec entry directly to the extension's
+     * specs list. Avoids the closure-delegate indirection that
+     * bit us in the first pass (the `project.delegate.specFile = ...`
+     * pattern resolves to `project.getDelegate().setSpecFile(...)`
+     * which is wrong — the test method's `project` is the Gradle
+     * project, not a SpecEntry).
+     */
+    private static def addDefaultSpec(
+        def project, File specFile,
+        String bffBaseUrl = null
+    ) {
+        def entry = new OpenApiClientExtension.SpecEntry(
+            name: 'default',
+            specFile: specFile,
+            bffBaseUrl: bffBaseUrl ?: 'http://localhost:8080'
+        )
+        project.openapiClient.specs << entry
+    }
+
+    // ── configure() ────────────────────────────────────────────────
+
+    @Test
+    void configure_defaults_emptySpecsList() {
+        // No DSL, no BFF in the harness graph → empty specs list.
+        def project = makeProjectWithDsl(tmp.newFolder('react-ui'))
+        def config = OpenApiClientSupport.configure(project)
+        assertTrue('specs must be empty', config.specs.isEmpty())
+        assertEquals('fetch', config.target)
+        assertEquals('http://localhost:8080', config.bffBaseUrl)
+        assertEquals(
+            ['@hey-api/openapi-ts'],
+            config.devDependencies
+        )
+        assertEquals(
+            'outputDir default is src/api/generated',
+            new File(project.projectDir, 'src/api/generated').canonicalPath,
+            config.outputDir.canonicalPath
+        )
+    }
+
+    @Test
+    void configure_singleSpec_explicitFile() {
+        def projectDir = tmp.newFolder('react-ui')
+        def specFile = new File(projectDir, 'bff/openapi.json')
+        def project = makeProjectWithDsl(projectDir, [
+            target: 'fetch+tanstack-query'
+        ])
+        addDefaultSpec(project, specFile, 'https://bff.prod.example.com')
+        def config = OpenApiClientSupport.configure(project)
+        assertEquals(1, config.specs.size())
+        assertEquals('default', config.specs[0].name)
+        assertEquals(specFile, config.specs[0].specFile)
+        assertEquals('https://bff.prod.example.com', config.specs[0].bffBaseUrl)
+        assertEquals(
+            ['@hey-api/openapi-ts', '@hey-api/tanstack-query'],
+            config.devDependencies
+        )
+    }
+
+    @Test
+    void configure_multiSpec() {
+        def projectDir = tmp.newFolder('react-ui')
+        def defaultSpec = new File(projectDir, '../default-bff/openapi.json')
+        def coreSpec = new File(projectDir, '../core-bff/openapi.json')
+        def project = makeProjectWithDsl(projectDir, [
+            target: 'fetch+tanstack-query',
+            bffBaseUrl: 'http://localhost:8080'
+        ])
+        // Build the specs list directly (avoids the
+        // project.delegate.specFile = ... closure-delegate trap).
+        project.openapiClient.specs << new OpenApiClientExtension.SpecEntry(
+            name: 'default',
+            specFile: defaultSpec,
+            bffBaseUrl: 'http://localhost:8080'
+        )
+        project.openapiClient.specs << new OpenApiClientExtension.SpecEntry(
+            name: 'core',
+            specFile: coreSpec,
+            bffBaseUrl: 'http://localhost:9090'
+        )
+        def config = OpenApiClientSupport.configure(project)
+        assertEquals(2, config.specs.size())
+        def def_ = config.specs.find { it.name == 'default' }
+        assertNotNull(def_)
+        assertEquals(defaultSpec, def_.specFile)
+        assertEquals('http://localhost:8080', def_.bffBaseUrl)
+        def core = config.specs.find { it.name == 'core' }
+        assertNotNull(core)
+        assertEquals(coreSpec, core.specFile)
+        assertEquals('http://localhost:9090', core.bffBaseUrl)
+    }
+
+    @Test
+    void configure_namedEntryWithoutSpecFileIsDropped() {
+        def project = makeProjectWithDsl(tmp.newFolder('react-ui'))
+        project.openapiClient.specs {
+            spec('core') { bffBaseUrl = 'http://localhost:9090' }
+        }
+        def config = OpenApiClientSupport.configure(project)
+        assertTrue(
+            'Non-default named spec without specFile must be dropped',
+            config.specs.isEmpty()
+        )
+    }
+
+    @Test
+    void configure_invalidTargetThrows() {
+        def project = makeProjectWithDsl(tmp.newFolder('react-ui'), [
+            target: 'not-a-real-target'
+        ])
+        try {
+            OpenApiClientSupport.configure(project)
+            fail('Expected IllegalArgumentException')
+        } catch (IllegalArgumentException e) {
+            assertTrue(e.message.contains('not-a-real-target'))
+        }
+    }
+
+    // ── hasAnySpec() ──────────────────────────────────────────────
+
+    @Test
+    void hasAnySpec_emptyListReturnsFalse() {
+        def config = new OpenApiClientConfig(
+            specs: [], outputDir: tmp.newFolder('out'),
+            target: 'fetch', bffBaseUrl: 'x',
+            devDependencies: []
+        )
+        assertFalse(OpenApiClientSupport.hasAnySpec(config))
+    }
+
+    @Test
+    void hasAnySpec_nonEmptyListReturnsTrue() {
+        def config = new OpenApiClientConfig(
+            specs: [new OpenApiClientExtension.SpecEntry(
+                name: 'default',
+                specFile: tmp.newFile('openapi.json'),
+                bffBaseUrl: 'x'
+            )],
+            outputDir: tmp.newFolder('out'),
+            target: 'fetch', bffBaseUrl: 'x',
+            devDependencies: []
+        )
+        assertTrue(OpenApiClientSupport.hasAnySpec(config))
+    }
+
+    // ── provisionOpenApiTsConfig() ────────────────────────────────
+
+    @Test
+    void provisionOpenApiTsConfig_writesFileWithInputsMap() {
+        def projectDir = tmp.newFolder('react-ui')
+        def specFile = new File(projectDir, 'bff/openapi.json')
+        def project = makeProjectWithDsl(projectDir, [
+            target: 'fetch+tanstack-query'
+        ])
+        addDefaultSpec(project, specFile)
+        def config = OpenApiClientSupport.configure(project)
+        def configFile = OpenApiClientSupport.provisionOpenApiTsConfig(
+            project, config, project.logger
+        )
+        assertTrue(configFile.exists())
+        def text = configFile.text
+        assertTrue("Must declare inputs: ${text}", text.contains('inputs:'))
+        assertTrue("Must declare default: ${text}", text.contains('default:'))
+        assertTrue(text.contains('@hey-api/openapi-ts'))
+        assertTrue(text.contains('@hey-api/typescript'))
+        assertTrue(text.contains('@hey-api/sdk'))
+        assertTrue(text.contains('@hey-api/tanstack-query'))
+        assertFalse("Must NOT declare @hey-api/zod: ${text}",
+            text.contains('@hey-api/zod'))
+    }
+
+    @Test
+    void provisionOpenApiTsConfig_noSpecsIsNoOp() {
+        def projectDir = tmp.newFolder('react-ui-no-bff')
+        def project = makeProjectWithDsl(projectDir)
+        def config = OpenApiClientSupport.configure(project)
+        def result = OpenApiClientSupport.provisionOpenApiTsConfig(
+            project, config, project.logger
+        )
+        assertNull(result)
+        assertFalse(
+            new File(projectDir, 'openapi-ts.config.ts').exists()
+        )
+    }
+
+    @Test
+    void provisionOpenApiTsConfig_existingFileIsPreserved() {
+        def projectDir = tmp.newFolder('react-ui')
+        def specFile = new File(projectDir, 'bff/openapi.json')
+        def project = makeProjectWithDsl(projectDir)
+        addDefaultSpec(project, specFile)
+        def config = OpenApiClientSupport.configure(project)
+        def configFile = new File(projectDir, 'openapi-ts.config.ts')
+        def handEdited = "// hand-edited\n"
+        configFile.text = handEdited
+        OpenApiClientSupport.provisionOpenApiTsConfig(
+            project, config, project.logger
+        )
+        assertEquals(handEdited, configFile.text)
+    }
+
+    // ── patchPackageJson() ─────────────────────────────────────────
+
+    @Test
+    void patchPackageJson_addsDevDepsAndGenerateApiScript() {
+        def projectDir = tmp.newFolder('react-ui')
+        def pkg = new File(projectDir, 'package.json')
+        pkg.text = '''\
+            {
+              "name": "test-react-ui",
+              "version": "0.0.1",
+              "scripts": { "build": "tsc" },
+              "devDependencies": { "typescript": "^5.4.0" }
+            }
+            '''
+        def specFile = new File(projectDir, '../bff/build/openapi/openapi.json')
+        def project = makeProjectWithDsl(projectDir, [
+            target: 'fetch+tanstack-query'
+        ])
+        addDefaultSpec(project, specFile)
+        def config = OpenApiClientSupport.configure(project)
+        OpenApiClientSupport.patchPackageJson(
+            project, config, project.logger
+        )
+        def text = pkg.text
+        assertTrue(text.contains('"@hey-api/openapi-ts"'))
+        assertTrue(text.contains('"@hey-api/tanstack-query"'))
+        assertTrue(text.contains('openapi-ts -o'))
+        assertTrue(text.contains('--config ./openapi-ts.config.ts'))
+    }
+
+    @Test
+    void patchPackageJson_isIdempotent() {
+        def projectDir = tmp.newFolder('react-ui')
+        def pkg = new File(projectDir, 'package.json')
+        pkg.text = '{ "name": "t", "version": "0.0.1" }'
+        def specFile = new File(projectDir, 'spec.json')
+        def project = makeProjectWithDsl(projectDir)
+        addDefaultSpec(project, specFile)
+        def config = OpenApiClientSupport.configure(project)
+        OpenApiClientSupport.patchPackageJson(
+            project, config, project.logger
+        )
+        def first = pkg.text
+        OpenApiClientSupport.patchPackageJson(
+            project, config, project.logger
+        )
+        assertEquals(first, pkg.text)
+    }
+
+    @Test
+    void patchPackageJson_noSpecsIsNoOp() {
+        def projectDir = tmp.newFolder('react-ui-no-bff-pkg')
+        def pkg = new File(projectDir, 'package.json')
+        def pkgText = '{ "name": "t", "version": "0.0.1" }'
+        pkg.text = pkgText
+        def project = makeProjectWithDsl(projectDir)
+        def config = OpenApiClientSupport.configure(project)
+        OpenApiClientSupport.patchPackageJson(
+            project, config, project.logger
+        )
+        assertEquals(pkgText, pkg.text)
+    }
+
+    @Test
+    void patchPackageJson_missingPackageJsonThrows() {
+        def projectDir = tmp.newFolder('react-ui-no-pkg')
+        def specFile = new File(projectDir, 'spec.json')
+        def project = makeProjectWithDsl(projectDir)
+        addDefaultSpec(project, specFile)
+        def config = OpenApiClientSupport.configure(project)
+        try {
+            OpenApiClientSupport.patchPackageJson(
+                project, config, project.logger
+            )
+            fail('Expected IllegalStateException')
+        } catch (IllegalStateException e) {
+            assertTrue(e.message.contains('package.json'))
+        }
+    }
+
+    // ── VALID_TARGETS surface ─────────────────────────────────────
+
+    @Test
+    void validTargets_containsExpectedValues() {
+        assertTrue(OpenApiClientSupport.VALID_TARGETS.contains('fetch'))
+        assertTrue(
+            OpenApiClientSupport.VALID_TARGETS.contains('fetch+tanstack-query')
+        )
+        assertTrue(OpenApiClientSupport.VALID_TARGETS.contains('fetch+zod'))
+        assertTrue(
+            OpenApiClientSupport.VALID_TARGETS.contains('fetch+tanstack-query+zod')
+        )
+        assertFalse(OpenApiClientSupport.VALID_TARGETS.contains(''))
+    }
+}

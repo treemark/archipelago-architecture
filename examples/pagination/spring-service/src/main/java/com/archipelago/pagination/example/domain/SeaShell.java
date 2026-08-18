@@ -1,6 +1,8 @@
 package com.archipelago.pagination.example.domain;
 
 import com.archipelago.core.jpa.entity.ArchipelagoEntity;
+import com.archipelago.core.mockdata.generator.MockData;
+import com.archipelago.core.mockdata.generator.MockDataEnum;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.EnumType;
@@ -39,12 +41,15 @@ import java.time.LocalDate;
 @Builder
 public class SeaShell extends ArchipelagoEntity {
 
+    @MockData(MockDataEnum.DOG_BREED)
     @Column(name = "species", length = 80, nullable = false)
     private String species;
 
+    @MockData(MockDataEnum.COLOR_NAME)
     @Column(name = "color", length = 40, nullable = false)
     private String color;
 
+    @MockData()
     @Enumerated(EnumType.STRING)
     @Column(name = "size", length = 10, nullable = false)
     private Size size;

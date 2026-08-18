@@ -75,6 +75,13 @@ class ReactContainerPlugin implements Plugin<Project> {
             generatedDir
         )
 
+        // The `archipelago.react-openapi-client` plugin is OPT-IN:
+        // consumers add it via an explicit `plugins { id ... }` line in
+        // their build.gradle when they want a strongly-typed client
+        // (multi-spec, opt-in plugins for TanStack Query / Zod). It's
+        // NOT auto-applied here, so containers without a BFF (e.g. a
+        // static landing page) don't pay for the wiring.
+
         // Concrete `pnpmBuild` task (replaces the pattern-based `pnpm_build`
         // reference which is only resolvable at invocation time). The npm
         // `prebuild` hook in package.json also calls `pnpm run generate:api`,

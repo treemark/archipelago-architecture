@@ -8,12 +8,13 @@
     "prebuild": "npm run generate:api",
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
-    "generate:api": "openapi-typescript ../atoll-spring-service/build/openapi/openapi.json -o src/api/generated/index.ts"
+    "generate:api": "openapi-ts -i ../atoll-spring-service/build/openapi/openapi.json -o src/api/generated --config ./openapi-ts.config.ts"
   },
   "dependencies": {
     "react": "^18.2.0",
     "react-dom": "^18.2.0",
-    "@treemark/core-react-lib": "^0.0.1-main-SNAPSHOT"
+    "@treemark/core-react-lib": "^0.0.1-main-SNAPSHOT",
+    "@tanstack/react-query": "^5.59.0"
   },
   "devDependencies": {
     "typescript": "^5.4.0",
@@ -21,7 +22,8 @@
     "@vitejs/plugin-react": "^4.2.0",
     "@module-federation/vite": "^1.0.0",
     "@module-federation/enhanced": "^0.6.0",
-    "openapi-typescript": "^7.0.0"
+    "@hey-api/openapi-ts": "^0.66.0",
+    "@hey-api/tanstack-query": "^0.1.0"
   },
   "peerDependencies": {
     "react": "*",

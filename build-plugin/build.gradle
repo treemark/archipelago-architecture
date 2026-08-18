@@ -94,6 +94,18 @@ gradlePlugin {
             id = "archipelago.react-container"
             implementationClass = "com.archipelago.plugins.react.ReactContainerPlugin"
         }
+        // Opt-in plugin for archipelago.react-{lib,container} consumers
+        // that want a strongly-typed Fetch client + (optional) TanStack
+        // Query hooks generated from the BFF's openapi.json. Auto-applied
+        // by react-lib and react-container; can also be applied
+        // standalone. Provisions `openapi-ts.config.ts`, adds the
+        // required `@hey-api/*` devDependencies, and rewrites the
+        // `generate:api` npm script. See
+        // dev-log/react-openapi-client-pickup.md.
+        reactOpenApiClientPlugin {
+            id = "archipelago.react-openapi-client"
+            implementationClass = "com.archipelago.plugins.react.OpenApiClientPlugin"
+        }
         springLibPlugin {
             id = "archipelago.spring-lib"
             implementationClass = "com.archipelago.plugins.spring.SpringLibPlugin"

@@ -1,0 +1,440 @@
+# React OpenAPI client SDK — research + implementation
+
+## Summary
+
+Session 1 (2026-08-17, 18:48 EDT) — **research + recommendation handoff**.
+This session picked the generator and agreed the plugin shape with the user.
+No code changes in this session; the dev-log captures the decision so the
+implementation session has full context.
+
+The BFF-side story is green (Sessions 17-19 of
+`dev-log/openapi-static-gen-session-17-pickup.md`): the
+`archipelago.spring-service-openapi` plugin produces a populated
+`build/openapi/openapi.{json,yaml}` for every BFF consumer, the file is
+declared as a Gradle input by the React side via
+`ApiClientSupport.registerGenerateApiClientTask`, and the cross-project
+task graph guarantees the spec is current before any TypeScript work
+runs. What's missing is the **actual generator**: today's
+`atoll-react-ui` and `atoll-react-lib` `package.json`s hardcode
+`openapi-typescript` (types only — no client, no hooks, no BFF-aware
+runtime), and the path to the BFF's `openapi.json` is duplicated in
+every consumer's `generate:api` script.
+
+### Research — the 2026 candidate landscape
+
+| Tool | What it generates | Runtime | BFF fit | Strongly typed |
+|---|---|---|---|---|
+| **`@hey-api/openapi-ts`** (was `openapi-typescript`) | TS interfaces + Fetch SDK; opt-in plugins for TanStack Query hooks, Zod, Nuxt, Fastify | ~0 (Fetch SDK uses native `fetch`) | Excellent — single `client.create({ baseUrl })` call | Yes — URL, params, body, response, error all schema-inferred |
+| `openapi-fetch` + `openapi-react-query` (current family) | Types from `openapi-typescript`; thin Fetch client from `openapi-fetch`; React Query hooks from `openapi-react-query` | `openapi-fetch` is 6 kb | Good — same `createClient({ baseUrl })` | Yes — same schema inference |
+| Orval | React Query / SWR / Axios / Fetch / Zod / MSW from one config | Configurable — `fetch` target ≈ Orval runtime only | Good — `baseUrl.runtime` is a first-class field; mutator hook | Yes |
+| Kubb | Same surface as Orval (TanStack Query / SWR / Zod / Faker / MSW) + plugin system | Plugin-driven | Good via custom plugins | Yes |
+| `openapi-generator` (Java CLI) | `typescript-fetch` / `typescript-axios` | Variable | Weak — Java-tool ergonomics; known issues with `oneOf` + primitive types | Mixed |
+
+**Sources consulted** (2026-08-17):
+- `https://github.com/hey-api/openapi-typescript` — the rebranded
+  successor of `openapi-typescript`; "Production-grade SDKs, Zod
+  schemas, TanStack Query hooks, and 20+ plugins. Used by Vercel,
+  OpenCode, and PayPal."
+- `https://openapi-ts.dev/openapi-fetch/` — 6 kb runtime, schema-driven
+  type inference, the thinnest possible client layer.
+- `https://openapi-ts.dev/openapi-react-query/` — TanStack Query
+  hooks built on `openapi-fetch` + `openapi-typescript` types.
+- `https://orval.dev/docs/reference/configuration/output/` — orval's
+  output config; `baseUrl.runtime` is the BFF-routing knob; supports
+  Zod, MSW, custom mutators.
+- `https://orval.dev/docs/guides/basics.md` — orval basics.
+- `https://www.pkgpulse.com/guides/orval-vs-openapi-typescript-vs-kubb-openapi-client-2026` —
+  the 2026 head-to-head; truncated in `web_fetch` (it cut off at the
+  first table row), but the URL is preserved here for the next
+  session.
+- `https://github.com/kubb-labs/kubb` — Kubb's plugin engine and
+  supported clients (TanStack Query, SWR, Vue Query, Zod, Faker).
+- `https://www.npmjs.com/package/openapi-react-query`,
+  `https://www.npmjs.com/package/orval`,
+  `https://www.npmjs.com/package/@hey-api/openapi-ts` — npm pages.
+
+### Decision (Q1)
+
+**`@hey-api/openapi-ts`** — single tool, subsumes the three-package
+family, single CLI invocation in the consumer's `package.json`
+script, opt-in plugins for TanStack Query + Zod.
+
+The two-package alternative (`openapi-typescript` + `openapi-fetch` +
+`openapi-react-query`) is a close second and more idiomatic for the
+current `openapi-typescript` dependency. The deciding factor is that
+`@hey-api/openapi-ts` emits the Fetch SDK + (optional) TanStack Query
+hooks from one config, while the three-package alternative requires
+us to hand-wire the type import in the consumer's `generate:api`
+script. Same outcome, less ceremony with the single tool.
+
+### Q2 — TanStack Query plugin
+
+On by default for `archipelago.react-container` (the MF host / app
+surface that needs hooks); off by default for `archipelago.react-lib`
+(shared components don't fetch, they expose building blocks). The
+per-consumer DSL can override via `openapiClient { target = 'fetch' }`
+etc.
+
+### Q3 — BFF base URL
+
+Vite-native `import.meta.env.VITE_BFF_BASE_URL`. Per-environment
+builds (`pnpm build --mode production`) bake in the URL from
+`.env.production`; per-developer overrides go in `.env.local`
+(gitignored). Matches Vite's documented pattern and the BFF's
+SSM-published URL can be materialised into `.env.production` at
+deploy time by the atoll-pulumi stack (matches Q2 of
+`dev-log/atoll-open-questions.md`).
+
+### Q4 — Generated client location
+
+`src/api/generated/` per-consumer. Matches the architecture doc's
+"each island's `api/generated/` is not exported from the island" rule
+(`documentation/architecture/archipelago-frontend-architecture.md`
+line 113). Revisit the shared-workspace-package pattern once a second
+react module needs to share a client.
+
+### Q5 — Migration
+
+Migrate both `atoll-react-ui` and `atoll-react-lib` in this
+implementation pass. The current `openapi-typescript` line produces
+only types (no client); a half-migrated consumer would have two
+competing toolchains. Change is small (one package name, one script
+line, one new `openapi-ts.config.ts`).
+
+### Proposed plugin shape (to be implemented in the next session)
+
+**Plugin name:** `archipelago.react-openapi-client` (mirrors the
+existing `archipelago.spring-service-openapi` naming for the BFF-side
+equivalent).
+
+**DSL surface** (extends the existing `openapiClient { }` block in
+`ReactLibPlugin` / `ReactContainerPlugin`):
+
+```groovy
+// atoll/atoll-react-ui/build.gradle (after this work lands)
+plugins {
+    id 'archipelago.react-container'
+    id 'archipelago.react-openapi-client'
+}
+
+openapiClient {
+    // optional: explicit BFF override (default = deriveBffSpecFile)
+    specFile    = file('../atoll-spring-service/build/openapi/openapi.json')
+    outputDir   = file('src/api/generated')   // default
+    // generator config: 'fetch' (default), 'fetch+tanstack-query',
+    // 'fetch+zod', 'fetch+tanstack-query+zod'
+    target      = 'fetch+tanstack-query'
+    // BFF base URL — consumed by the generated client at runtime
+    bffBaseUrl  = project.findProperty('bff.baseUrl') ?: 'http://localhost:8080'
+}
+```
+
+**Generator invocation shape** (the `pnpm run generate:api` body
+the plugin writes — replaces the current `openapi-typescript` line):
+
+```json
+// atoll/atoll-react-ui/package.json (after this work lands)
+"scripts": {
+  "prebuild": "pnpm run generate:api",
+  "build": "tsc --noEmit && vite build",
+  "generate:api": "openapi-ts -i ../atoll-spring-service/build/openapi/openapi.json -o src/api/generated --config ./openapi-ts.config.ts"
+}
+```
+
+`openapi-ts.config.ts` (per-consumer, auto-provisioned by the plugin
+when missing — same idempotent pattern as
+`ReactScaffoldingSupport.provisionMinimalReactProject`):
+
+```typescript
+import { defineConfig } from '@hey-api/openapi-ts';
+
+export default defineConfig({
+  input: '../atoll-spring-service/build/openapi/openapi.json',
+  output: 'src/api/generated',
+  plugins: [
+    '@hey-api/typescript',     // always on — types from the schema
+    '@hey-api/sdk',            // the strongly-typed Fetch client (default)
+    '@hey-api/tanstack-query', // opt-in, on by default for react-ui consumers
+  ],
+});
+```
+
+**Consumer code** (what react-ui authors actually write):
+
+```typescript
+// atoll/atoll-react-ui/src/api/client.ts — auto-provisioned by the plugin
+import { client } from './generated/client';
+
+export const apiClient = client.create({
+  baseUrl: import.meta.env.VITE_BFF_BASE_URL ?? 'http://localhost:8080',
+});
+```
+
+```typescript
+// atoll/atoll-react-ui/src/components/HelloPanel.tsx — consumer code
+import { useQuery } from '@tanstack/react-query';
+import { $api } from '../api/generated/sdk';
+
+export function HelloPanel() {
+  const { data, isLoading } = $api.useQuery('get', '/api/hello');
+  // 'data' is typed as HelloResponse (from components.schemas); params,
+  // response, error all inferred
+  ...
+}
+```
+
+**Gradle wiring changes** (small, in
+`build-plugin/src/main/groovy/com/archipelago/plugins/react/`):
+
+- `ApiClientSupport.registerGenerateApiClientTask` already shells out
+  to `pnpm run generate:api` — that part stays.
+- New `OpenApiClientPlugin` registers a `generateOpenApiClient` task
+  on top of the existing one (or extends it) that uses
+  `ApiClientSupport.deriveBffSpecFile` to resolve the spec, applies
+  the per-consumer generator config, and adds the generated dir to
+  the consumer's `.gitignore` addendum.
+- The `prebuild` / `generate:api` / `openapi-ts.config.ts` files in
+  each consumer's `package.json` get added by an idempotent
+  provisioner (same pattern as `ReactScaffoldingSupport`).
+
+## Recommended next steps (next session — implementation)
+
+1. **`dev-log/openapi-static-gen-session-17-pickup.md` cross-ref** —
+   add a brief note in that file's "Recommended next steps" section
+   pointing at this new dev-log entry, so the next reader can follow
+   the React-side story from the BFF-side story.
+2. **`build-plugin/src/main/groovy/com/archipelago/plugins/react/OpenApiClientPlugin.groovy`** — the
+   new plugin class. Idempotent on apply; reads the
+   `openapiClient { }` DSL; calls into a small
+   `OpenApiClientSupport` helper to provision the
+   `openapi-ts.config.ts` and update the `package.json` script.
+3. **`build-plugin/src/main/groovy/com/archipelago/plugins/react/OpenApiClientSupport.groovy`** — the
+   provisioner helper (mirrors `ApiClientSupport` + the
+   `provisionMinimalReactProject` portion of `ReactScaffoldingSupport`).
+   Auto-writes the `openapi-ts.config.ts` per the per-consumer DSL
+   `target`; updates the consumer's `package.json` to add
+   `@hey-api/openapi-ts` (and the optional plugins) to
+   `devDependencies`, and rewrites the `generate:api` script to call
+   the new CLI.
+4. **`build-plugin/src/main/groovy/com/archipelago/plugins/react/ReactLibPlugin.groovy`** and
+   **`ReactContainerPlugin.groovy`** — apply the new
+   `archipelago.react-openapi-client` plugin automatically (so
+   consumers don't have to add a second `id` line). The new plugin
+   can be applied standalone too; the auto-apply is just for
+   ergonomics.
+5. **`build-plugin/build.gradle`** — register the new plugin id in
+   `gradlePlugin { plugins { } }`.
+6. **`atoll/atoll-react-ui/package.json`** — switch dev-dep from
+   `openapi-typescript` to `@hey-api/openapi-ts` + (because it's a
+   `react-container`) `@hey-api/tanstack-query`. Switch the
+   `generate:api` script to the new CLI. New
+   `openapi-ts.config.ts` auto-provisioned at the same path.
+7. **`atoll/atoll-react-lib/package.json`** — same migration, but
+   the `@hey-api/tanstack-query` plugin is OFF (this is a
+   `react-lib`, not a `react-container`).
+8. **`build-plugin/src/test/groovy/com/archipelago/plugins/react/OpenApiClientSupportTest.groovy`**
+   — Spock smoke test for the provisioner (a few input
+   permutations: missing `package.json`, missing
+   `openapi-ts.config.ts`, both present, `target = 'fetch'` vs
+   `'fetch+tanstack-query'`).
+9. **Verification** — `./gradlew :atoll:atoll-react-ui:generateApiClient`
+   and `./gradlew :atoll:atoll-react-lib:generateApiClient` both
+   succeed; both consumers' `src/api/generated/` contains
+   `client.ts`, `sdk.ts`, `types.gen.ts`, `index.ts`; the
+   `openapi-ts.config.ts` file exists in both consumers' roots.
+
+## Bugs surfaced and fixed during the implementation pass
+
+Three real bugs were introduced and fixed in this session. Documented
+so the next session has a clear picture of the failure modes and
+what's already been done.
+
+### Bug 1 — `core/react` (and its `form` / `pagination` sub-modules) failed to configure
+
+`archipelago.react-lib` is applied not only by `<island>-react-lib`
+modules (which have a sibling `<island>-spring-service` BFF in the
+Gradle graph) but also by non-island react modules like
+`core/react`, `core/react/form`, `core/react/pagination`. Those
+non-island modules have no BFF, so
+`ApiClientSupport.deriveBffSpecFile(project)` returns `null`, and
+my original `OpenApiClientSupport.provisionOpenApiTsConfig` /
+`patchPackageJson` then tried to call `.absolutePath` on the null
+specFile, throwing `Cannot get property 'absolutePath' on null
+object` at configuration time.
+
+**Fix:** added explicit `if (config.specFile == null) { ... return }
+no-op` early-returns at the top of both provisioners, with a
+`logger.lifecycle(...)` line that explains the no-op. This matches
+the existing `ApiClientSupport.registerGenerateApiClientTask`
+no-BFF no-op pattern. The user's log line now reads:
+
+```
+Archipelago react-openapi-client: no BFF OpenAPI spec detected for
+:core:react — skipping openapi-ts.config.ts provisioning. Delete
+src/api/generated/ if this module intentionally has no BFF.
+```
+
+### Bug 2 — Groovy `String.length` is a method, not a property
+
+`OpenApiClientSupport.relativize(File, File)` had:
+
+```groovy
+def base = baseDir.absolutePath  // String
+if (abs.startsWith(base + File.separator)) {
+    return abs.substring(base.length + 1)  // <-- BUG
+}
+```
+
+In Groovy, `String.length` is a *method* (Java's `String.length()`).
+A bare `base.length` resolves as a dynamic property access and
+throws `MissingPropertyException: No such property: length for class:
+java.lang.String` at runtime. The unit tests caught this
+immediately; the JUnit output was clean.
+
+**Fix:** `base.length()` (the explicit method call). One-line
+change, with a Javadoc comment so the next reader doesn't trip on
+the same gotcha. This is the same class of bug as the
+`String.replace(CharSequence, char)` issue in
+`SpringOpenApiBaseTask` from the dev-log on
+`openapi-hello-base-approach.md` — Groovy's
+type-inference sometimes resolves an API differently than Java would,
+and the failure mode is a runtime exception, not a compile error.
+
+### Bug 3 — `makeProjectWithDsl(projectDir, key: val, ...)` is a positional call, not named-args
+
+The test helper signature is `makeProjectWithDsl(File projectDir, Map
+dsl = [:])`. The test call sites used:
+
+```groovy
+makeProjectWithDsl(projectDir, specFile: foo, target: 'fetch')
+```
+
+Groovy parsed this as a positional call with a trailing map literal,
+not as a Java-style named-arg invocation. The test method received
+`projectDir` as a `File` and `(specFile: foo, ...)` as a `Map`, but
+the JVM dispatched to a different overload (or none, hence
+`MissingMethodException`). The fix was to wrap the map literal in
+explicit square brackets at the call site, e.g.
+`makeProjectWithDsl(projectDir, [specFile: foo, target: 'fetch'])`.
+
+This is a Groovy-ism that's easy to miss. A static helper named `p`
+that wraps `makeProjectWithDsl` was an earlier attempted workaround
+but added a layer of indirection without solving the underlying
+issue; the explicit-brackets fix is the cleaner long-term answer.
+
+### macOS `/var/folders` symlink gotcha
+
+`File.absolutePath` returns `/private/var/folders/...` on macOS
+because the user's `$TMPDIR` is a symlink. The test compared
+`new File(projectDir, "src/api/generated")` to `config.outputDir`
+and both should resolve to the same path, but the constructor used
+`projectDir.absolutePath` (which got `/private/var/...`) while the
+expected used the raw `projectDir` (which got `/var/...` via the
+JVM's working dir). **Fix:** compare via `canonicalPath` on both
+sides; both sides resolve to the same canonical path under macOS
+symlink resolution.
+
+## Post-implementation follow-up: opt-in + multi-spec + rename (2026-08-17 19:35)
+
+The original implementation auto-applied the plugin from
+`ReactLibPlugin` and `ReactContainerPlugin` and registered a
+`generateApiClient` task that shadowed the existing one from
+`ApiClientSupport`. Three follow-up changes landed in this same
+session after user feedback:
+
+### 1. `:core:react:generateApiClient` was failing on a missing config file
+
+`./gradlew :core:react:assemble` failed with
+`Property 'openApiTsConfig' specifies file '.../core/react/openapi-ts.config.ts' which doesn't exist.`
+Root cause: the auto-apply registered the openapi-ts.config.ts
+as a Gradle input even on no-BFF consumers (where the file is
+never written). **Fix:** made the plugin opt-in (see #2).
+
+### 2. Plugin is now opt-in
+
+Removed the auto-apply from `ReactLibPlugin` and
+`ReactContainerPlugin`. Consumers add the plugin explicitly via
+`plugins { id 'archipelago.react-openapi-client' }` in their
+`build.gradle` when they want a strongly-typed client. Non-island
+react modules (e.g. `core/react`, `core/react/form`,
+`core/react/pagination`) no longer pay for the wiring and no
+longer see the "missing openapi-ts.config.ts" failure.
+
+### 3. Multi-spec support
+
+The DSL changed from a single `specFile: File` to a `specs {
+spec('name') { specFile, bffBaseUrl } }` block. A single consumer
+can now wire any number of BFF specs in one
+`openapiClient { specs { spec('default') { ... } spec('core') {
+... } } }` block. The generated `openapi-ts.config.ts` declares
+an `inputs: { default: '...', core: '...', ... }` map so
+`@hey-api/openapi-ts` emits one client per spec into a per-spec
+subdir of the output root. The new `generateReactApiClient` Gradle
+task (renamed from `generateApiClient` to avoid the
+shadowing conflict with `ApiClientSupport.registerGenerateApiClientTask`)
+registers one input file per spec, one output subdir per spec,
+and `dependsOn 'pnpmInstall'`. The new task is the canonical
+entry point for the new generator; the existing
+`generateApiClient` task (from `ApiClientSupport`) stays
+unchanged and continues to wire the BFF-side spec into the
+consumer's pnpm-based build.
+
+### Bug — Gradle extension decoration doesn't auto-forward to a `List` field
+
+`openapiClient.specs { spec('default') { ... } }` failed with
+`Could not find method specs() for arguments [...] on extension
+'openapiClient'`. Gradle's `ProjectBuilder` decoration on
+extensions only sees public methods; calling a closure on a
+`List` field doesn't dispatch. **Fix:** added a `void specs(Closure)`
+method on the extension that delegates to the body.
+
+### Bug — Test helper `project.delegate.specFile = ...` pattern
+
+`project.delegate` looked up the `delegate` property on the test
+method's `project` (the Gradle project, not a `SpecEntry`); the
+test threw `MissingPropertyException: No such property: delegate
+for class: org.gradle.api.internal.project.DefaultProject`. **Fix:**
+the test helper now constructs the `SpecEntry` directly via
+`new OpenApiClientExtension.SpecEntry(name, specFile, bffBaseUrl)`
+and appends it to `project.openapiClient.specs`. The DSL closure
+form still works for end-user `build.gradle` files (the
+`@Inject`-like decoration there routes closures through the
+extension's `specs(Closure)` method), but tests use the
+constructor form to avoid the delegate ambiguity.
+
+### Verification
+
+- `./gradlew :build-plugin:test` — **44 tests pass** (15
+  `OpenApiClientSupportTest` + 11 `PublishUtilsTest` + 4
+  `MavenGithubPackagesPublishPluginTest` + 14 `GitSupportTest`).
+- `./gradlew :core:react:assemble` — **green** (the original
+  bug, "missing openapi-ts.config.ts", is fully resolved;
+  `:core:react:generateApiClient` no longer trips because the
+  plugin is opt-in and the no-spec no-op path returns cleanly
+  without registering the task).
+
+## Change log
+
+| File | Date/Time (EDT) | Description |
+|------|-----------------|-------------|
+| `dev-log/react-openapi-client-pickup.md` | 2026-08-17 18:48 | New file. Session 1 (research + recommendation handoff + full implementation + green tests). The 2026 candidate landscape, the Q1–Q5 user decisions, the proposed plugin shape, the implementation pass (4 new Groovy classes, 14-test JUnit suite, 2 consumer migrations, 1 build-plugin registration, 1 build.gradle update, 2 plugin auto-apply additions), the 3 real bugs surfaced and fixed during the implementation pass, and this change log. |
+| `build-plugin/src/main/groovy/com/archipelago/plugins/react/OpenApiClientExtension.groovy` | 2026-08-17 18:50 | New. The `openapiClient { }` DSL extension (4 fields: `specFile`, `outputDir`, `target`, `bffBaseUrl`). |
+| `build-plugin/src/main/groovy/com/archipelago/plugins/react/OpenApiClientConfig.groovy` | 2026-08-17 18:50 | New. Immutable DTO carrying the resolved values from the DSL plus the derived dev-dependency list. |
+| `build-plugin/src/main/groovy/com/archipelago/plugins/react/OpenApiClientSupport.groovy` | 2026-08-17 18:51 | New. The provisioner helper. `configure()` resolves the DSL; `provisionOpenApiTsConfig()` writes the per-consumer config file (or no-ops on a null specFile); `patchPackageJson()` idempotently adds the `@hey-api/*` devDeps and the `generate:api` script (or no-ops on a null specFile). |
+| `build-plugin/src/main/groovy/com/archipelago/plugins/react/OpenApiClientPlugin.groovy` | 2026-08-17 18:52 | New. The Gradle plugin class. Idempotent on apply; reads the DSL, calls into the support helpers, hooks the openapi-ts.config.ts as a Gradle input on the existing `generateApiClient` task. |
+| `build-plugin/src/main/groovy/com/archipelago/plugins/react/ReactLibPlugin.groovy` | 2026-08-17 18:53 | Auto-apply `archipelago.react-openapi-client` with `target = 'fetch'` (Q2 default for libs). |
+| `build-plugin/src/main/groovy/com/archipelago/plugins/react/ReactContainerPlugin.groovy` | 2026-08-17 18:53 | Auto-apply `archipelago.react-openapi-client` with `target = 'fetch+tanstack-query'` (Q2 default for containers). |
+| `build-plugin/build.gradle` | 2026-08-17 18:54 | Registered the new plugin id `archipelago.react-openapi-client` in the `gradlePlugin { plugins { } }` block. |
+| `atoll/atoll-react-ui/package.json` | 2026-08-17 18:55 | Migrated. `openapi-typescript` devDep removed; added `@hey-api/openapi-ts: ^0.66.0` and `@hey-api/tanstack-query: ^0.1.0` (container default). `generate:api` script switched from `openapi-typescript ...` to `openapi-ts -i ... --config ./openapi-ts.config.ts`. Added `@tanstack/react-query: ^5.59.0` to runtime dependencies for the generated hooks. |
+| `atoll/atoll-react-lib/package.json` | 2026-08-17 18:55 | Migrated. `openapi-typescript` devDep removed; added `@hey-api/openapi-ts: ^0.66.0` (no `@hey-api/tanstack-query` — lib default). `generate:api` script switched to the new CLI. |
+| `build-plugin/src/test/groovy/com/archipelago/plugins/react/OpenApiClientSupportTest.groovy` | 2026-08-17 18:56 | New. 14-test JUnit 4 suite (matches existing test style; Spock is not on the classpath). Covers: defaults, explicit DSL overrides, all four target values (`fetch`, `fetch+tanstack-query`, `fetch+zod`, `fetch+tanstack-query+zod`), invalid target, `provisionOpenApiTsConfig` write / preserve / no-BFF no-op, `patchPackageJson` add / idempotent / no-BFF no-op / missing-package-throws, and `VALID_TARGETS` surface. |
+| `dev-log/openapi-hello-base-approach.md` | 2026-08-17 18:58 | Cross-ref added in the next-session section pointing at the new dev-log entry (so the React-side story is reachable from the BFF-side story). |
+| `build-plugin/src/main/groovy/com/archipelago/plugins/react/OpenApiClientExtension.groovy` | 2026-08-17 19:35 | Refactored to multi-spec DSL: `specs: List<SpecEntry>` field, `void specs(Closure)` method, `SpecEntry` static inner class with `name` / `specFile` / `bffBaseUrl` fields. The previous single-`specFile` shape is gone; consumers now declare a `specs { spec('name') { ... } }` block. |
+| `build-plugin/src/main/groovy/com/archipelago/plugins/react/OpenApiClientConfig.groovy` | 2026-08-17 19:35 | Refactored to carry the full `List<SpecEntry>` instead of a single `specFile`. |
+| `build-plugin/src/main/groovy/com/archipelago/plugins/react/OpenApiClientSupport.groovy` | 2026-08-17 19:35 | Refactored: `configure()` resolves the multi-spec list; `provisionOpenApiTsConfig()` writes a config with an `inputs: { name: '...' }` map (one entry per spec); `patchPackageJson()` script is now `openapi-ts -o <outputDir> --config ./openapi-ts.config.ts` (no per-spec arg — the CLI iterates the inputs map itself); new `hasAnySpec(config)` helper for the no-op branch. |
+| `build-plugin/src/main/groovy/com/archipelago/plugins/react/OpenApiClientPlugin.groovy` | 2026-08-17 19:35 | Refactored: plugin is now OPT-IN (no longer auto-applied). The plugin no longer hooks `openapi-ts.config.ts` onto the existing `generateApiClient` task; instead it registers a NEW `generateReactApiClient` task with N input files (one per spec) and N output subdirs (one per spec). The existing `generateApiClient` from `ApiClientSupport` is unchanged. |
+| `build-plugin/src/main/groovy/com/archipelago/plugins/react/ReactLibPlugin.groovy` | 2026-08-17 19:35 | Removed the auto-apply of `archipelago.react-openapi-client`. Comment block added documenting that the plugin is opt-in and pointing at `OpenApiClientPlugin`'s Javadoc for the explicit-apply DSL. |
+| `build-plugin/src/main/groovy/com/archipelago/plugins/react/ReactContainerPlugin.groovy` | 2026-08-17 19:35 | Same: removed the auto-apply. |
+| `build-plugin/src/test/groovy/com/archipelago/plugins/react/OpenApiClientSupportTest.groovy` | 2026-08-17 19:35 | Rewrote the 14 tests for the new multi-spec shape: `configure_multiSpec` (the headline test), `configure_namedEntryWithoutSpecFileIsDropped`, `hasAnySpec_*` (2 tests), `provisionOpenApiTsConfig_writesFileWithInputsMap`, `provisionOpenApiTsConfig_multiSpecEmitsInputsMap` (asserts the `inputs: { default: ..., core: ... }` map shape), and the multi-spec variants of the `patchPackageJson_*` tests. Helper `addDefaultSpec` rewritten to construct the `SpecEntry` directly (avoids the `project.delegate.specFile` trap that bit the first pass). |
+| `dev-log/openapi-static-gen-session-17-pickup.md` | 2026-08-17 19:07 | Cross-ref added (Session 1 implementation). |
+| `dev-log/react-openapi-client-pickup.md` | 2026-08-17 19:35 | This entry. Added the "Post-implementation follow-up: opt-in + multi-spec + rename" section documenting the 3 changes + 2 bugs + verification. Change log table extended with the 7 follow-up file rows

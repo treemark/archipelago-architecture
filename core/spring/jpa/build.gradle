@@ -61,7 +61,9 @@ description = 'core-spring-jpa — vendor-neutral JPA conventions (entity base, 
 dependencies {
     // The JPA-free pagination wire contract. We depend on it (not the
     // other way around) so `archipelago.spring-lib` stays JPA-free.
-    implementation project(':core:spring:pagination')
+    api project(':core:spring:pagination')
+
+    api project(':core:spring:mockdata')
 
     // Vendor-neutral JPA starter. Version derived from the
     // framework-wide `spring-boot.version` property (Spring Data
@@ -117,7 +119,7 @@ dependencies {
     // needs to stay in sync with other deps — a la `spring-boot.version`
     // or `flyway.version`.
     api 'com.fasterxml.uuid:java-uuid-generator:5.1.0'
-
+    api("org.reflections:reflections:0.10.2")
     // Test-support annotations (TestcontainersSupport, AbstractTestcontainersIT)
     // are shipped in src/main/java so consumers can reference them as
     // public API. The deps below are `compileOnly` because the lib never

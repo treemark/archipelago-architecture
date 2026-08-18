@@ -97,6 +97,8 @@ dependencies {
     testImplementation "org.springframework.boot:spring-boot-testcontainers:${springBootVersion}"
     testImplementation 'org.testcontainers:junit-jupiter:1.20.4'
     testImplementation 'org.testcontainers:postgresql:1.20.4'
+    testImplementation project(":core:spring:mockdata")
+
 }
 
 // Include `*IT` integration-test classes in the standard `test` task. The
