@@ -70,9 +70,9 @@ class ReactScaffoldingSupport {
         def disabled = project.findProperty("archipelago.${projectType}.autoProvision")?.toString()?.trim()?.toLowerCase() == 'false'
         if (disabled) {
             project.logger.lifecycle(
-                "Archipelago ${projectType}: auto-provisioning disabled " +
-                "(archipelago.${projectType}.autoProvision=false). " +
-                "Module must be hand-scaffolded before ./gradlew assemble can succeed."
+                    "Archipelago ${projectType}: auto-provisioning disabled " +
+                            "(archipelago.${projectType}.autoProvision=false). " +
+                            "Module must be hand-scaffolded before ./gradlew assemble can succeed."
             )
             return []
         }
@@ -92,8 +92,8 @@ class ReactScaffoldingSupport {
         def created = []
         def name = PublishUtils.determineArtifactName(project)
         def description = moduleType == 'container'
-            ? "${name} — Module Federation remote UI"
-            : "${name} — shared React library"
+                ? "${name} — Module Federation remote UI"
+                : "${name} — shared React library"
 
         // package.json — minimal shape, versioned (not workspace:*) React
         // pins, tsc build script matching atoll-react-lib's "tsc" form
@@ -111,8 +111,8 @@ class ReactScaffoldingSupport {
         // required so `tsc` produces no "no exported members" error.
         indexTs.parentFile.mkdirs()
         indexTs.text = "// ${name} entry point — auto-provisioned by archipelago.${projectType}.\n" +
-            "// Replace this with real exports as components are added.\n" +
-            "export {};\n"
+                "// Replace this with real exports as components are added.\n" +
+                "export {};\n"
         created << indexTs
 
         // .gitignore addendum — same idempotent block ApiClientSupport
@@ -127,13 +127,13 @@ class ReactScaffoldingSupport {
             def abs = f.absolutePath
             def base = modDir.absolutePath
             if (abs.startsWith(base + File.separator)) {
-                return abs.substring(base.length + 1)
+                return abs.substring(base.length() + 1)
             }
             return f.name
         }
         project.logger.lifecycle(
-            "Archipelago ${projectType}: auto-provisioned ${created.size()} files for empty project at ${modDir}:\n" +
-            created.collect { "  - ${relPath(it)}" }.join('\n')
+                "Archipelago ${projectType}: auto-provisioned ${created.size()} files for empty project at ${modDir}:\n" +
+                        created.collect { "  - ${relPath(it)}" }.join('\n')
         )
         return created
     }
@@ -177,9 +177,11 @@ class ReactScaffoldingSupport {
         if (!gitignore.text.contains(GITIGNORE_MARKER)) {
             def suffix = gitignore.text.endsWith('\n') || gitignore.text.isEmpty() ? '' : '\n'
             gitignore.append(
-                suffix + GITIGNORE_MARKER + '\n' +
-                'src/api/generated/*.ts\n' +
-                '!src/api/generated/.gitkeep\n'
+                    suffix + GITIGNORE_MARKER + '\n' +
+                            'src/api/generated/*.ts\n' +
+                            '!src/api/generated/.gitkeep\n' +
+                            'node_modules\n' +
+                            'dist\n'
             )
         }
     }
@@ -195,8 +197,8 @@ class ReactScaffoldingSupport {
         // is consumable from day one.
         def isLibrary = moduleType != 'container'
         def buildLine = isLibrary
-            ? '"build": "tsc"'
-            : '"build": "tsc"'
+                ? '"build": "tsc"'
+                : '"build": "tsc"'
 
         return """\
 {
