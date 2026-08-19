@@ -5,12 +5,13 @@
         // it does not already exist.
         export default defineConfig({
           inputs: {
-            default: '/Users/treemark/Development/git-repos/archipelago-architecture/examples/pagination/spring-service/build/openapi/openapi.json',
+            default: '../spring-service/build/openapi/openapi.json',
           },
           output: 'src/api/generated',
           plugins: [
             '@hey-api/typescript',
 '@hey-api/sdk',
+'@hey-api/tanstack-query',
           ],
         });
 

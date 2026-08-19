@@ -225,10 +225,23 @@ class OpenApiClientSupport {
         // hand-edit the file post-provision; the
         // provisionOpenApiTsConfig_existingFileIsPreserved test
         // exercises that path.
+        //
+        // Use relativizeFromProject (the sibling-aware helper) so
+        // a consumer whose BFF lives in a sibling directory gets
+        // a `../spring-service/build/openapi/openapi.json` path
+        // rather than the absolute path. The old descendant-only
+        // helper fell through to absolute for any non-descendant
+        // target; the testbed's `examples/pagination/react-ui`
+        // hit that path and produced a non-portable
+        // `openapi-ts.config.ts`.
         def inputsMap = config.specs.collectEntries { entry ->
-            [(entry.name): relativize(project.projectDir, entry.specFile)]
+            [(entry.name): relativizeFromProject(
+                project.projectDir, entry.specFile
+            )]
         }
-        def outputRel = relativize(project.projectDir, config.outputDir)
+        def outputRel = relativizeFromProject(
+            project.projectDir, config.outputDir
+        )
         def pluginList = pluginListFor(config.target)
 
         configFile.text = buildOpenApiTsConfigTs(inputsMap, outputRel, pluginList)
@@ -354,6 +367,11 @@ class OpenApiClientSupport {
      * Returns a relative path from {@code baseDir} to {@code target},
      * or the absolute path string if the target is not a descendant
      * of {@code baseDir}.
+     *
+     * Used by the early-return branches; the cross-project
+     * provisioning helpers (provisionOpenApiTsConfig +
+     * patchPackageJson) prefer {@link #relativizeFromProject},
+     * which handles sibling directories too.
      */
     private static String relativize(File baseDir, File target) {
         def abs = target.absolutePath
@@ -364,6 +382,94 @@ class OpenApiClientSupport {
             return abs.substring(base.length() + 1)
         }
         return abs
+    }
+
+    /**
+     * Returns a relative path from {@code projectDir} to {@code target},
+     * walking up from both to find the common ancestor. Handles the
+     * common case where the BFF's {@code openapi.json} lives in a
+     * sibling directory (e.g.
+     * {@code examples/pagination/react-ui → ../spring-service/build/openapi/openapi.json}),
+     * which the older descendant-only {@link #relativize} couldn't
+     * resolve and would fall through to the absolute path on.
+     *
+     * Behaviour:
+     * <ul>
+     *   <li>If {@code target} is a descendant of {@code projectDir},
+     *     returns the descendant-relative path (the common fast
+     *     path).</li>
+     *   <li>Otherwise, walks the split-path arrays of both
+     *     {@code projectDir} and {@code target} from the root, finds
+     *     the longest common prefix, and returns a
+     *     {@code ../}-prefixed path that navigates from
+     *     {@code projectDir} up to the common ancestor and back down
+     *     to {@code target}.</li>
+     *   <li>If the two paths share no common ancestor (rare for
+     *     in-repo BFF specs), returns the absolute path of
+     *     {@code target}.</li>
+     * </ul>
+     *
+     * The output uses the platform-specific path separator
+     * ({@link java.io.File#separator}); consumers (the
+     * {@code @hey-api/openapi-ts} CLI) are happy with either, and
+     * the relative path is intended for machine consumption only
+     * (the developer never sees it).
+     */
+    static String relativizeFromProject(File projectDir, File target) {
+        def abs = target.absolutePath
+        def base = projectDir.absolutePath
+        // Fast path: target is a descendant of projectDir.
+        if (abs.startsWith(base + File.separator)) {
+            return abs.substring(base.length() + 1)
+        }
+        // Walk the split-path arrays to find the longest common
+        // prefix. Split on either separator so the helper works on
+        // macOS / Linux (/) and Windows (\) without special-casing.
+        // Note: Windows path entries that mix / and \ (e.g.
+        // C:\Users\foo\bar) are split on / only — the Windows case
+        // is rare for in-repo BFF specs, and the common-ancestor
+        // fallthrough to absolute is safe.
+        def baseParts   = base.split("[/\\\\]")
+        def targetParts = abs.split("[/\\\\]")
+        // Drop trailing empty strings (a path ending in / splits to
+        // [..., ''] which would otherwise throw the common-prefix
+        // walk off).
+        if (baseParts.length > 0 && baseParts[-1] == '') {
+            baseParts = baseParts[0..-2]
+        }
+        if (targetParts.length > 0 && targetParts[-1] == '') {
+            targetParts = targetParts[0..-2]
+        }
+        // Use canonicalPath so symlinks (e.g. macOS /var →
+        // /private/var) don't make the common-prefix walk fail
+        // when the two paths share the same canonical root but
+        // differ in their textual representation. The
+        // ProjectBuilder's projectDir and the spec file's
+        // absolutePath can disagree on the /var vs /private/var
+        // spelling, and the resulting `common = 0` would
+        // emit 12 `../`s in the testbed.
+        def baseCanon   = projectDir.canonicalPath.split("[/\\\\]")
+        def targetCanon = target.canonicalPath.split("[/\\\\]")
+        if (baseCanon.length > 0 && baseCanon[-1] == '') {
+            baseCanon = baseCanon[0..-2]
+        }
+        if (targetCanon.length > 0 && targetCanon[-1] == '') {
+            targetCanon = targetCanon[0..-2]
+        }
+        int common = 0
+        int minLen = Math.min(baseCanon.length, targetCanon.length)
+        while (common < minLen &&
+               baseCanon[common] == targetCanon[common]) {
+            common++
+        }
+        int ups = baseCanon.length - common
+        if (ups <= 0) {
+            // No ancestor to walk up to, or target is above
+            // projectDir. Falls through to the absolute path.
+            return abs
+        }
+        def downs = targetCanon[common..-1].join(File.separator)
+        return ('..' + File.separator) * ups + downs
     }
 
     private static String buildOpenApiTsConfigTs(

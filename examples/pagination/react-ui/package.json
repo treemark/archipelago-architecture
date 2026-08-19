@@ -16,7 +16,8 @@
     "devDependencies": {
         "typescript": "^5.4.0"
     ,
-    "@hey-api/openapi-ts": "^0.66.0"},
+    "@hey-api/openapi-ts": "^0.66.0",
+    "@hey-api/tanstack-query": "^0.66.0"},
     "peerDependencies": {
         "react": "*",
         "react-dom": "*"

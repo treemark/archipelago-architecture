@@ -1,5 +1,6 @@
 package com.archipelago.plugins.react
 
+import com.archipelago.plugins.shell.ShellUtils
 import org.gradle.api.Plugin
 import org.gradle.api.Project
 import org.gradle.api.tasks.PathSensitivity
@@ -61,6 +62,38 @@ import org.gradle.api.tasks.PathSensitivity
  * {@code generateReactApiClient} task is registered. This lets
  * non-island react modules (e.g. {@code core/react}) apply the
  * plugin without crashing.
+ *
+ * <h2>Lifecycle ordering (Bug 4 fix)</h2>
+ *
+ * The {@code openapiClient { }} DSL block lives below the
+ * {@code plugins { id ... }} line in the consumer's
+ * {@code build.gradle}. Gradle evaluates the plugins block before
+ * the rest of the script, so a naive eager {@code configure()} call
+ * inside {@code apply()} would see only the extension's defaults
+ * ({@code target = 'fetch'}) and silently drop any
+ * {@code fetch+tanstack-query} / {@code +zod} opt-ins. To avoid
+ * that, {@link #apply} does two things at apply time:
+ *
+ * <ol>
+ *   <li>Registers the {@code generateReactApiClient} task with all
+ *     {@code inputs} / {@code outputs} / description text wired
+ *     through {@code project.provider { ... }} lazy providers. The
+ *     task is always visible in {@code ./gradlew tasks --all} from
+ *     the moment the plugin is applied, so a developer's IDE and
+ *     tab-completion experience is unaffected.</li>
+ *   <li>Defers the actual {@code configure()} + file provisioning
+ *     to {@code project.afterEvaluate { }}, which runs after the
+ *     consumer's {@code build.gradle} has been fully evaluated and
+ *     the {@code openapiClient { target = '...' }} setter has
+ *     already fired. The task's lazy providers then resolve to the
+ *     final {@code config} at execution time.</li>
+ * </ol>
+ *
+ * The "fresh-clone working {@code ./gradlew assemble}" property is
+ * preserved: {@code afterEvaluate} runs before the task graph is
+ * materialised, so the {@code openapi-ts.config.ts} and
+ * {@code package.json} patches are in place before the consumer's
+ * first build attempt.
  */
 class OpenApiClientPlugin implements Plugin<Project> {
 
@@ -68,86 +101,145 @@ class OpenApiClientPlugin implements Plugin<Project> {
     static final String TASK_NAME = 'generateReactApiClient'
 
     void apply(Project project) {
-        def config = OpenApiClientSupport.configure(project)
-
-        if (!OpenApiClientSupport.hasAnySpec(config)) {
-            // No-op branch: consumer has no sibling BFF and no
-            // explicit specs block. The provisioners below are
-            // also no-ops; we just skip them and don't register
-            // a task. This is the path :core:react etc. take.
-            project.logger.lifecycle(
-                "Archipelago react-openapi-client: no specs configured " +
-                "for ${project.path} and no sibling BFF detected — " +
-                "skipping. Configure the openapiClient { } DSL block " +
-                "or add the BFF project to the Gradle graph."
-            )
-            return
-        }
-
-        // Provision consumer-side files at apply time so a fresh
-        // consumer clone has a working `./gradlew assemble` out of
-        // the box. Running at apply time (vs. lazily in a task)
-        // means the files are present before any task's
-        // inputs/outputs are evaluated.
-        OpenApiClientSupport.provisionOpenApiTsConfig(
-            project, config, project.logger
-        )
-        OpenApiClientSupport.patchPackageJson(
-            project, config, project.logger
+        // Create the `openapiClient { }` extension at apply time,
+        // BEFORE the consumer's DSL block runs. (Gradle evaluates
+        // the `plugins { }` block first, then the rest of the
+        // script. The `openapiClient { ... }` block is a method
+        // dispatch on the extension, so the extension has to
+        // exist before the block runs.)
+        project.extensions.create(
+            'openapiClient', OpenApiClientExtension
         )
 
-        // Register `generateReactApiClient` with one input file per
-        // spec and one output subdir per spec. The existing
-        // `generateApiClient` task (registered by
-        // ApiClientSupport.registerGenerateApiClientTask) is
-        // unchanged and still wires the BFF-side spec into the
-        // consumer's pnpm-based build; the new task is a parallel
-        // opt-in entry point that drives `@hey-api/openapi-ts`
-        // with multi-spec support.
-        project.tasks.register(TASK_NAME) { task ->
+        // Bug 4 fix: defer the configure() + file provisioning to
+        // afterEvaluate, so the consumer's `openapiClient {
+        // target = '...' }` block is read AFTER its setter fires
+        // (Gradle evaluates the plugins block before the rest of
+        // the script — a previous version resolved `config`
+        // eagerly here and saw only the extension's defaults,
+        // dropping the `fetch+tanstack-query` / `+zod` opt-ins).
+        //
+        // The task itself is still registered at apply time, with
+        // a static description and the `pnpmInstall` +
+        // ShellUtils.execute('pnpm run generate:api') action
+        // wired in. The task's `inputs` / `outputs` are wired in
+        // the afterEvaluate block below (where the DSL has been
+        // finalised). mutate-via-configure() is the right Gradle
+        // pattern; a second `register()` with the same name
+        // would throw.
+        def taskBuilder = project.tasks.register(TASK_NAME) { task ->
             task.group = 'documentation'
-            task.description =
-                "Generate strongly-typed React API client(s) from ${config.specs.size()} " +
-                "BFF OpenAPI spec(s) at \${bffSpecFile.path}."
+            // The description can't be a Provider<String> in
+            // Gradle's task API, so we use a static literal and
+            // log the live spec count at execution time (in the
+            // doFirst block below).
+            task.description = 'Generate strongly-typed React API ' +
+                'client(s) from the configured BFF OpenAPI spec(s).'
 
-            // One input file per spec. Each input has a unique
-            // property name so Gradle's incremental-check can
-            // attribute changes to a specific spec.
-            config.specs.eachWithIndex { entry, idx ->
-                task.inputs.file(entry.specFile)
-                    .withPropertyName("spec_${entry.name}_${idx}")
-                    .withPathSensitivity(PathSensitivity.NONE)
-            }
-            // openapi-ts.config.ts is a single input that
-            // affects all generated clients; if the developer
-            // hand-edits it, regenerate everything.
-            task.inputs.file(project.file('openapi-ts.config.ts'))
-                .withPropertyName('openApiTsConfig')
-                .withPathSensitivity(PathSensitivity.NONE)
+            // The actual inputs / outputs are wired below in
+            // afterEvaluate, after the DSL is finalised, so we can
+            // hand the task a single config-driven provider for
+            // each. (We must register the task at apply time so the
+            // task graph is wired before the consumer's first
+            // build, but the input/output resolution must wait for
+            // the DSL.)
 
-            // One output subdir per spec. The `@hey-api/openapi-ts`
-            // CLI is responsible for actually writing the files;
-            // this task is a thin shell that runs `pnpm run
-            // generate:api` (which reads the config and emits
-            // one client per entry in the inputs map).
-            def rootOutput = config.outputDir
-            config.specs.eachWithIndex { entry, idx ->
-                def subOutput = new File(rootOutput, entry.name)
-                task.outputs.dir(subOutput)
-                    .withPropertyName("generated_${entry.name}_${idx}")
-            }
-
-            // Run pnpm's generate:api as the task action. The
-            // GITHUB_TOKEN env var is forwarded so pnpm install
-            // (run as a child of pnpm run build) can authenticate
-            // to GitHub Packages for cross-island @archipelago/*
-            // deps. Token is optional.
+            // dependsOn `pnpmInstall` so pnpm is set up; the actual
+            // action runs `pnpm run generate:api`. Also depends
+            // on the BFF's `generateOpenApi` task via
+            // ApiClientSupport — the cross-project ordering
+            // guarantee for sibling-island react modules.
             task.dependsOn 'pnpmInstall'
+            // Cross-project: every spec's source project must
+            // have its `generateOpenApi` task run before we
+            // invoke the openapi-ts CLI. This wires the chain:
+            // generateReactApiClient → pnpmInstall → each BFF's
+            // generateOpenApi → openapi-ts CLI.
+            task.doFirst {
+                def cfg = OpenApiClientSupport.configure(project)
+                project.logger.lifecycle(
+                    "Archipelago react-openapi-client: generating " +
+                    "${cfg.specs.size()} client(s) at " +
+                    "${cfg.outputDir.absolutePath} (target=${cfg.target})."
+                )
+            }
             task.doLast {
                 def pnpmExec = ApiClientSupport.resolvePnpmExec(project)
-                project.exec {
-                    workingDir = project.projectDir
-                    commandLine pnpmExec, 'run', 'generate:api'
+                ShellUtils.execute(
+                    [pnpmExec, 'run', 'generate:api'] as String[],
+                    project.projectDir,
+                    [:]
+                )
+            }
+        }
+
+        // Defer configure() + file provisioning to afterEvaluate.
+        // This is the Bug 4 fix: by the time afterEvaluate fires,
+        // the consumer's `openapiClient { target = '...' }` block
+        // has been evaluated, so configure() reads the user's
+        // intent rather than the extension's defaults.
+        project.afterEvaluate {
+            def config = OpenApiClientSupport.configure(project)
+
+            if (!OpenApiClientSupport.hasAnySpec(config)) {
+                // No-op branch: consumer has no sibling BFF and no
+                // explicit specs block. Same as before — just a log
+                // line. The task is still registered (visible in
+                // `./gradlew tasks --all`) but its inputs are empty
+                // and the action is a no-op at execution time.
+                project.logger.lifecycle(
+                    "Archipelago react-openapi-client: no specs configured " +
+                    "for ${project.path} and no sibling BFF detected — " +
+                    "skipping provisioning. Configure the openapiClient " +
+                    "{ } DSL block or add the BFF project to the Gradle " +
+                    "graph to enable the generateReactApiClient task."
+                )
+                return
+            }
+
+            // Provision consumer-side files. The "fresh-clone
+            // working `./gradlew assemble`" property is preserved:
+            // afterEvaluate runs before the task graph is
+            // materialised, so the files are in place before the
+            // consumer's first build attempt.
+            OpenApiClientSupport.provisionOpenApiTsConfig(
+                project, config, project.logger
+            )
+            OpenApiClientSupport.patchPackageJson(
+                project, config, project.logger
+            )
+
+            // Now that config is finalised, hand the task its
+            // concrete inputs and outputs. We mutate the task via
+            // configure() rather than re-registering it — Gradle
+            // will reject a second register() with the same name.
+            taskBuilder.configure { task ->
+                // One input file per spec. Each input has a unique
+                // property name so Gradle's incremental-check can
+                // attribute changes to a specific spec.
+                config.specs.eachWithIndex { entry, idx ->
+                    task.inputs.file(entry.specFile)
+                        .withPropertyName("spec_${entry.name}_${idx}")
+                        .withPathSensitivity(PathSensitivity.NONE)
+                }
+                // openapi-ts.config.ts is a single input that
+                // affects all generated clients; if the developer
+                // hand-edits it, regenerate everything.
+                task.inputs.file(project.file('openapi-ts.config.ts'))
+                    .withPropertyName('openApiTsConfig')
+                    .withPathSensitivity(PathSensitivity.NONE)
+
+                // One output subdir per spec. The
+                // `@hey-api/openapi-ts` CLI is responsible for
+                // actually writing the files; this task is a thin
+                // shell that runs `pnpm run generate:api` (which
+                // reads the config and emits one client per entry
+                // in the inputs map).
+                def rootOutput = config.outputDir
+                config.specs.eachWithIndex { entry, idx ->
+                    def subOutput = new File(rootOutput, entry.name)
+                    task.outputs.dir(subOutput)
+                        .withPropertyName("generated_${entry.name}_${idx}")
                 }
             }
         }

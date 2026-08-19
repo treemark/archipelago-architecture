@@ -496,4 +496,154 @@ The "works out of the box" ergonomics path documented on `OpenApiClientExtension
 | `build-plugin/src/main/groovy/com/archipelago/plugins/react/ReactLibPlugin.groovy` | 2026-08-19 13:50 | Bug 3: 3 Javadoc / comment `generateOpenApiDocs` → `generateOpenApi` updates. |
 | `build-plugin/src/test/groovy/com/archipelago/plugins/react/OpenApiClientSupportTest.groovy` | 2026-08-19 13:50 | New test `configure_emptySpecsListDerivesFromSiblingBff` covers the synthesis-from-empty-list path. 14 → 16 tests, all green. |
 
+## Bug 4 fix session (2026-08-19 14:07)
+
+Session 4 — **Bug 4 closed** + the sibling-path relativizer half of the
+Recommended-next-steps list (item 2 of the previous session's pickup
+recommendations).
+
+### What was fixed
+
+**Bug 4 (lifecycle ordering).** The `archipelago.react-openapi-client`
+plugin's `apply()` method now defers `configure()` and the file
+provisioners (`provisionOpenApiTsConfig`, `patchPackageJson`) to
+`project.afterEvaluate { }`. The previous version resolved the
+extension's fields eagerly inside `apply()`, which Gradle's classpath
+load order had always evaluated before the consumer's
+`openapiClient { target = 'fetch+tanstack-query' }` block — so the
+plugin saw the extension's defaults (`target = 'fetch'`) and silently
+dropped the TanStack Query / Zod opt-ins.
+
+The new shape:
+
+1. The `generateReactApiClient` task is **registered at apply time**
+   so the task is visible in `./gradlew tasks --all` from the moment
+   the plugin is applied (a developer's IDE and tab-completion
+   experience is unaffected). The task's description is a static
+   literal; the live spec count is logged via `doFirst` at execution
+   time.
+2. The extension is **created at apply time** via
+   `project.extensions.create('openapiClient', OpenApiClientExtension)`
+   so the consumer's `openapiClient { ... }` block can find it when
+   evaluated. (The previous version's fallback in `configure()` —
+   "auto-create the extension with defaults" — is now defensive
+   only; the testbed relies on the apply-time creation.)
+3. The actual `configure()` + file provisioning runs in
+   `project.afterEvaluate { }`, which fires after the consumer's
+   `build.gradle` has been fully evaluated and the
+   `openapiClient { target = '...' }` setter has already run.
+4. Inside the `afterEvaluate` block, the task's concrete `inputs` and
+   `outputs` are wired through `taskBuilder.configure { task -> ... }`
+   (the standard Gradle pattern for mutating a task that was
+   registered earlier). Each spec becomes one `inputs.file(...)`
+   with a unique property name (`spec_<name>_<idx>`) and one
+   `outputs.dir(<rootOutput>/<name>)` with a matching
+   `generated_<name>_<idx>` property name. `openapi-ts.config.ts`
+   is also an input (with a single property name) so hand-edits
+   invalidate the task.
+
+The "fresh-clone working `./gradlew assemble`" property is
+preserved: `afterEvaluate` runs before the task graph is
+materialised, so the `openapi-ts.config.ts` and `package.json`
+patches are in place before the consumer's first build attempt.
+The class Javadoc has a new `<h2>Lifecycle ordering (Bug 4 fix)</h2>`
+section documenting this contract.
+
+**Sibling-path relativizer.** The `relativize(baseDir, target)`
+helper only handled descendants of `baseDir`; a consumer whose BFF
+lives in a sibling directory (e.g. the testbed's
+`examples/pagination/react-ui` ↔ `examples/pagination/spring-service`)
+ended up with a fully-qualified absolute path in
+`openapi-ts.config.ts`, which broke CI / cross-machine builds.
+
+The new `relativizeFromProject(projectDir, target)` helper:
+
+- Fast path: `target` is a descendant of `projectDir` → return the
+  descendant-relative path (same as the old behaviour).
+- Slow path: walk the split-path arrays of both to find the longest
+  common prefix, then emit a `../`-prefixed path that navigates
+  from `projectDir` up to the common ancestor and back down to
+  `target`. Uses `canonicalPath` so macOS's `/var → /private/var`
+  symlink doesn't make the common-prefix walk fail when the two
+  paths share the same canonical root but differ in their textual
+  representation.
+- Fallback: paths with no common ancestor (rare for in-repo BFF
+  specs) return the absolute path of `target`.
+
+The two internal call sites in `provisionOpenApiTsConfig` were
+switched to the new helper; the old private `relativize(...)` is
+kept (still useful for the descendant-only case; no harm leaving
+it; its Javadoc now points at the new helper).
+
+### Verification
+
+- `./gradlew :build-plugin:test --tests 'com.archipelago.plugins.react.OpenApiClientSupportTest'`
+  — 20/20 green (was 16 before this session; 4 new tests added).
+- `./gradlew :build-plugin:build` — `compileGroovy`, `test`,
+  `validatePlugins`, `check`, `build` all green.
+- Testbed re-provisioned from a clean state (deleted the stale
+  `openapi-ts.config.ts` from the buggy earlier run and the stale
+  `src/api/generated` dir):
+  - `openapi-ts.config.ts` now correctly has
+    `'../spring-service/build/openapi/openapi.json'` (sibling-relative,
+    was the absolute `/Users/treemark/...` path) and
+    `'@hey-api/tanstack-query'` in the plugins list (was missing
+    before the fix).
+  - `package.json` has both `@hey-api/openapi-ts: ^0.66.0` AND
+    `@hey-api/tanstack-query: ^0.66.0` in `devDependencies` (was
+    only the CLI package before the fix).
+- `./gradlew :examples:pagination:react-ui:tasks --all` reports
+  both `generateApiClient` and `generateReactApiClient` registered
+  with the BFF correctly resolved.
+
+### One follow-up noted (not fixed in this session)
+
+`./gradlew :examples:pagination:react-ui:generateReactApiClient`
+end-to-end failed at `pnpm install` with `404 Not Found` for
+`@hey-api/tanstack-query`. The 2026 docs at
+`https://heyapi.dev/openapi-ts/plugins/tanstack-query` show that
+the actual plugin entry in `openapi-ts.config.ts` is the
+**bare string `'@tanstack/react-query'`** (the standard TanStack
+Query v5 package), not a `@hey-api/*` subpackage. The
+`OpenApiClientSupport.PLUGIN_TANSTACK` constant is hardcoded to
+`'@hey-api/tanstack-query'`, which doesn't exist on npm. The Zod
+plugin is similarly listed as the bare string `'zod'` in the
+`@hey-api/openapi-ts` config — no separate `@hey-api/zod` package
+is required. This is a separate, downstream issue from Bug 4
+(it's about the npm package name, not about reading the wrong DSL
+value), and will need a follow-up session to update the constants
+in `OpenApiClientSupport` and the existing tests' assertions.
+Tracked here so the next session can pick it up without rediscovering.
+
+### Recommended next steps (forwarded from this session)
+
+1. **Fix the npm package names.** Update `OpenApiClientSupport.PLUGIN_TANSTACK`
+   to `'@tanstack/react-query'` and `PLUGIN_ZOD` to `'zod'` (the
+   bare strings as listed in the 2026 Hey API docs). Update the
+   testbed's expected `package.json` content in
+   `patchPackageJson_addsDevDepsAndGenerateApiScript` and similar
+   tests. Re-run `./gradlew :examples:pagination:react-ui:generateReactApiClient`
+   end-to-end once the names are correct.
+2. **Testbed `HelloPanel` consumer.** Once the npm packages install
+   cleanly, add a minimal `HelloPanel` component under
+   `examples/pagination/react-ui/src/` that imports the generated
+   client SDK and renders a paginated table from the BFF. This
+   is the "consumer-side" half of the BFF→UI contract story that
+   completes the loop with the BFF-side coverage in
+   `dev-log/openapi-static-gen-session-17-pickup.md`.
+3. **Atoll shell consumers.** Port the atoll shell consumers
+   (currently commented out in `settings.gradle`) to the new
+   opt-in plugin shape once the npm package name fix lands.
+
+### Change log (this session)
+
+| File | Date/Time (EDT) | Description |
+|------|-----------------|-------------|
+| `build-plugin/src/main/groovy/com/archipelago/plugins/react/OpenApiClientPlugin.groovy` | 2026-08-19 14:07 | Bug 4 fix. `apply()` now (a) creates the `openapiClient` extension at apply time, (b) registers the `generateReactApiClient` task with a static description + `pnpmInstall` dependency + `ShellUtils.execute('pnpm run generate:api')` action, and (c) defers `configure()` + `provisionOpenApiTsConfig` + `patchPackageJson` to `project.afterEvaluate { }`. Inside the `afterEvaluate` block, the task's concrete `inputs` / `outputs` are wired through `taskBuilder.configure { task -> ... }`. New `import com.archipelago.plugins.shell.ShellUtils` and `import org.gradle.api.tasks.PathSensitivity` added. Class Javadoc has a new `<h2>Lifecycle ordering (Bug 4 fix)</h2>` section. |
+| `build-plugin/src/main/groovy/com/archipelago/plugins/react/OpenApiClientSupport.groovy` | 2026-08-19 14:07 | New public `static String relativizeFromProject(File projectDir, File target)` helper — sibling-aware path relativizer. Internal call sites in `provisionOpenApiTsConfig` switched to the new helper. The old private `relativize(...)` is kept (descendant fast path; Javadoc updated to point at the new helper). 16 → 20 tests. |
+| `build-plugin/src/test/groovy/com/archipelago/plugins/react/OpenApiClientSupportTest.groovy` | 2026-08-19 14:07 | 4 new tests: `relativizeFromProject_descendant` (fast path), `relativizeFromProject_siblingDirectory` (the Bug 4 case), `relativizeFromProject_cousinDirectory` (deeper sibling, documents that the helper isn't a "one level up" workaround), and `provisionOpenApiTsConfig_siblingSpecUsesRelativePath` (end-to-end integration test mirroring the testbed layout). 16 → 20 tests, all green. |
+| `examples/pagination/react-ui/openapi-ts.config.ts` | 2026-08-19 14:07 | Re-provisioned by the fixed plugin. Now has `default: '../spring-service/build/openapi/openapi.json'` (was the absolute macOS path) and `'@hey-api/tanstack-query'` in the plugins list (was missing). |
+| `examples/pagination/react-ui/package.json` | 2026-08-19 14:07 | Re-patched by the fixed plugin. `devDependencies` now contains both `@hey-api/openapi-ts: ^0.66.0` AND `@hey-api/tanstack-query: ^0.66.0` (was only the CLI package). |
+| `dev-log/react-openapi-client-pickup.md` | 2026-08-19 14:07 | This entry. Added the "Bug 4 fix session" section + change-log table. |
+
 

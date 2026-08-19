@@ -276,6 +276,49 @@ class OpenApiClientSupportTest {
     }
 
     @Test
+    void provisionOpenApiTsConfig_siblingSpecUsesRelativePath() {
+        // Bug 4 follow-up: the BFF's openapi.json lives in a
+        // sibling directory (e.g.
+        // examples/pagination/react-ui ↔
+        // examples/pagination/spring-service/build/openapi/openapi.json).
+        // The provisioner must emit a `../`-prefixed relative
+        // path so the config is portable across machines / CI
+        // (an absolute macOS path is what broke CI on the
+        // original buggy version). Mirrors the testbed layout
+        // exactly.
+        def parentDir = tmp.newFolder('pagination')
+        def reactUiDir = new File(parentDir, 'react-ui')
+        def springServiceDir = new File(parentDir, 'spring-service')
+        reactUiDir.mkdirs()
+        springServiceDir.mkdirs()
+        def specFile = new File(
+            springServiceDir, 'build/openapi/openapi.json'
+        )
+        def project = makeProjectWithDsl(reactUiDir, [
+            target: 'fetch+tanstack-query'
+        ])
+        addDefaultSpec(project, specFile)
+        def config = OpenApiClientSupport.configure(project)
+        def configFile = OpenApiClientSupport.provisionOpenApiTsConfig(
+            project, config, project.logger
+        )
+        assertTrue(configFile.exists())
+        def text = configFile.text
+        // The key assertion: the inputs map is keyed by the
+        // SIBLING-relative path, not the absolute path.
+        assertTrue(
+            "Expected sibling-relative path; got: ${text}",
+            text.contains("default: '../spring-service/build/openapi/openapi.json'")
+        )
+        assertFalse(
+            "Must NOT emit absolute path; got: ${text}",
+            text.contains(specFile.absolutePath)
+        )
+        // Sanity: the right plugin set is also present.
+        assertTrue(text.contains('@hey-api/tanstack-query'))
+    }
+
+    @Test
     void provisionOpenApiTsConfig_noSpecsIsNoOp() {
         def projectDir = tmp.newFolder('react-ui-no-bff')
         def project = makeProjectWithDsl(projectDir)
@@ -398,5 +441,65 @@ class OpenApiClientSupportTest {
             OpenApiClientSupport.VALID_TARGETS.contains('fetch+tanstack-query+zod')
         )
         assertFalse(OpenApiClientSupport.VALID_TARGETS.contains(''))
+    }
+
+    // ── relativizeFromProject (sibling-aware path relativizer) ───
+
+    /**
+     * Bug-fix coverage for the path-relativizer half of the Bug 4
+     * session. The earlier {@code relativize} helper only handled
+     * descendants of {@code projectDir}; a consumer whose BFF
+     * lives in a sibling directory (e.g. the testbed's
+     * {@code examples/pagination/react-ui} ↔
+     * {@code examples/pagination/spring-service} pair) ended up
+     * with a fully-qualified absolute path in
+     * {@code openapi-ts.config.ts}, which broke CI / cross-machine
+     * builds. The new {@code relativizeFromProject} walks up
+     * from both directories to find the common ancestor.
+     */
+
+    @Test
+    void relativizeFromProject_descendant() {
+        // Fast path: target is inside projectDir. Returns the
+        // descendant-relative path unchanged from the older
+        // behaviour.
+        def projectDir = new File('/repo/examples/pagination/react-ui')
+        def target = new File(
+            '/repo/examples/pagination/react-ui/src/api/generated'
+        )
+        assertEquals(
+            'src/api/generated',
+            OpenApiClientSupport.relativizeFromProject(projectDir, target)
+        )
+    }
+
+    @Test
+    void relativizeFromProject_siblingDirectory() {
+        // The Bug 4 case: the BFF's openapi.json is in a sibling
+        // directory, not a descendant. Returns the
+        // `../spring-service/build/openapi/openapi.json` path.
+        def projectDir = new File('/repo/examples/pagination/react-ui')
+        def target = new File(
+            '/repo/examples/pagination/spring-service/build/openapi/openapi.json'
+        )
+        assertEquals(
+            '../spring-service/build/openapi/openapi.json',
+            OpenApiClientSupport.relativizeFromProject(projectDir, target)
+        )
+    }
+
+    @Test
+    void relativizeFromProject_cousinDirectory() {
+        // Deeper sibling: the BFF is two levels up and one
+        // over. Walks up two `../`s. Documents that the helper
+        // is not just a "one level up" workaround.
+        def projectDir = new File('/repo/core/react-lib')
+        def target = new File(
+            '/repo/core/spring-service/build/openapi/openapi.json'
+        )
+        assertEquals(
+            '../spring-service/build/openapi/openapi.json',
+            OpenApiClientSupport.relativizeFromProject(projectDir, target)
+        )
     }
 }
