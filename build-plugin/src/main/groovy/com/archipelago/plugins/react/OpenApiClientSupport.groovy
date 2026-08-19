@@ -90,26 +90,50 @@ class OpenApiClientSupport {
 
         // Resolve the spec list. Explicit entries first; if
         // empty, try the auto-derivation from the sibling BFF
-        // (the legacy single-spec path).
-        def resolvedSpecs = extTyped.specs.collect { entry ->
-            // Per-entry: specFile defaults to the BFF-derivation
-            // helper ONLY if the spec is named 'default' AND no
-            // explicit specFile was set. Other named entries
-            // require an explicit specFile.
-            def file = entry.specFile
-            if (file == null && entry.name == 'default') {
-                file = ApiClientSupport.deriveBffSpecFile(project)
+        // (the legacy single-spec path). The auto-derivation
+        // also kicks in when the user provides an explicit
+        // `openapiClient { }` block but no `specs { ... }` block
+        // — the "works out of the box" ergonomics path documented
+        // on OpenApiClientExtension (line 9-14).
+        def resolvedSpecs
+        if (extTyped.specs.isEmpty()) {
+            // No explicit spec entries — try the BFF
+            // auto-derivation. If that also fails, leave the
+            // list empty and the plugin falls into the no-op
+            // branch. Synthesized entries use the extension's
+            // own bffBaseUrl (or the default), not a per-entry
+            // override, because there are no per-entry settings
+            // to override.
+            def bffSpec = ApiClientSupport.deriveBffSpecFile(project)
+            def bffUrl = extTyped.bffBaseUrl ?: 'http://localhost:8080'
+            resolvedSpecs = bffSpec != null
+                ? [new OpenApiClientExtension.SpecEntry(
+                    name: 'default',
+                    specFile: bffSpec,
+                    bffBaseUrl: bffUrl
+                )]
+                : []
+        } else {
+            resolvedSpecs = extTyped.specs.collect { entry ->
+                // Per-entry: specFile defaults to the BFF-derivation
+                // helper ONLY if the spec is named 'default' AND no
+                // explicit specFile was set. Other named entries
+                // require an explicit specFile.
+                def file = entry.specFile
+                if (file == null && entry.name == 'default') {
+                    file = ApiClientSupport.deriveBffSpecFile(project)
+                }
+                // Per-entry bffBaseUrl: entry value wins, else the
+                // extension's default bffBaseUrl.
+                def bffUrl = entry.bffBaseUrl
+                    ?: extTyped.bffBaseUrl
+                    ?: 'http://localhost:8080'
+                new OpenApiClientExtension.SpecEntry(
+                    name: entry.name,
+                    specFile: file,
+                    bffBaseUrl: bffUrl
+                )
             }
-            // Per-entry bffBaseUrl: entry value wins, else the
-            // extension's default bffBaseUrl.
-            def bffUrl = entry.bffBaseUrl
-                ?: extTyped.bffBaseUrl
-                ?: 'http://localhost:8080'
-            new OpenApiClientExtension.SpecEntry(
-                name: entry.name,
-                specFile: file,
-                bffBaseUrl: bffUrl
-            )
         }
         // Strip entries with no resolvable specFile (e.g. a
         // named entry without an explicit specFile and no

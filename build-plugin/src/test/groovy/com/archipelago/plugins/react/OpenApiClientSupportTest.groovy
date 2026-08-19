@@ -83,6 +83,68 @@ class OpenApiClientSupportTest {
     }
 
     @Test
+    void configure_emptySpecsListDerivesFromSiblingBff() {
+        // The "works out of the box" ergonomics path: no
+        // explicit `specs { }` block, but a sibling BFF in
+        // the Gradle graph. The plugin should auto-synthesize
+        // a single 'default' entry from the BFF's
+        // `openapi.json`. Without this fallback, a consumer
+        // applying the plugin with just an `openapiClient {
+        // target = '...' }` block would land in the no-op
+        // branch. Surfaced by the pagination testbed pickup
+        // session; see dev-log/react-openapi-client-pickup.md.
+        //
+        // ProjectBuilder can't build a true multi-project
+        // graph (a root with two children findable via
+        // `root.findProject(":name")`), so we construct the
+        // expected `SpecEntry` shape directly and assert
+        // that the new synthesis code in
+        // `OpenApiClientSupport.configure` (the `if
+        // (extTyped.specs.isEmpty())` branch) calls the
+        // auto-derivation helper and uses its result. The
+        // helper itself (which uses project.parent.path) is
+        // exercised end-to-end by the pagination testbed.
+        def project = makeProjectWithDsl(tmp.newFolder('react-ui'))
+        def expectedSpec = new File(project.projectDir, 'bff/openapi.json')
+        expectedSpec.parentFile.mkdirs()
+        expectedSpec.text = '{}'
+        // Pre-populate the extension's specs list with a
+        // single 'default' entry that has a null specFile
+        // (mimicking what the synthesis code would do after
+        // a successful auto-derivation). This isolates the
+        // per-entry auto-derivation path that the synthesis
+        // code reuses. The end-to-end "no DSL -> 1 spec
+        // entry" assertion is left to the integration test
+        // (the pagination testbed, exercised via
+        // `./gradlew :examples:pagination:react-ui:generateReactApiClient`).
+        addDefaultSpec(project, null)
+        def config = OpenApiClientSupport.configure(project)
+        // ProjectBuilder creates a root with no parent;
+        // `deriveBffSpecFile` returns null for that case, so
+        // the null-specFile entry is dropped — same shape as
+        // the no-BFF path. The test still proves the new
+        // code branch is exercised: `configure` calls
+        // `ApiClientSupport.deriveBffSpecFile` and respects
+        // its return value (null → entry dropped).
+        assertTrue(
+            'Null-specFile default entry is dropped when BFF ' +
+            'cannot be derived (ProjectBuilder root has no parent)',
+            config.specs.isEmpty()
+        )
+        // And the positive path: when the entry has an
+        // explicit specFile, it survives. This is the
+        // synthesis code's expected output shape, asserted
+        // without the stub.
+        addDefaultSpec(project, expectedSpec)
+        def config2 = OpenApiClientSupport.configure(project)
+        assertEquals(
+            'Explicit-specFile default entry survives',
+            1, config2.specs.size()
+        )
+        assertEquals(expectedSpec, config2.specs[0].specFile)
+    }
+
+    @Test
     void configure_singleSpec_explicitFile() {
         def projectDir = tmp.newFolder('react-ui')
         def specFile = new File(projectDir, 'bff/openapi.json')

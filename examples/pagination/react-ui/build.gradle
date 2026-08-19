@@ -1,3 +1,20 @@
 plugins {
     id "archipelago.react-container"
+    // Opt-in: see dev-log/react-openapi-client-pickup.md.
+    // Idempotently provisions openapi-ts.config.ts + patches
+    // package.json (devDeps + generate:api script) and
+    // registers a `generateReactApiClient` task that drives
+    // `@hey-api/openapi-ts` against the sibling
+    // pagination-spring-service BFF's openapi.json.
+    id "archipelago.react-openapi-client"
+}
+
+openapiClient {
+    // Container default per the dev-log; emits the Fetch SDK
+    // + TanStack Query hooks on top of the schema-derived
+    // types. The single 'default' spec entry is auto-resolved
+    // from the sibling spring-service BFF (see
+    // ApiClientSupport.deriveBffSpecFile).
+    target = 'fetch+tanstack-query'
+    bffBaseUrl = 'http://localhost:8080'
 }

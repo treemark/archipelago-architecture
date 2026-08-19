@@ -14,7 +14,7 @@ import org.gradle.api.tasks.PathSensitivity
  *   2. Register a real `generateApiClient` task that takes the BFF's
  *      `build/openapi/openapi.json` as a Gradle input and shells out to
  *      `pnpm run generate:api` as the action. The task `dependsOn` the
- *      BFF's `generateOpenApiDocs` task, so Gradle guarantees the spec is
+ *      BFF's `generateOpenApi` task, so Gradle guarantees the spec is
  *      current before any TypeScript client code is generated.
  *   3. Idempotently maintain the module's `.gitignore` so the generated
  *      `src/api/generated/*.ts` files stay out of git (a `.gitkeep` keeps
@@ -67,14 +67,24 @@ class ApiClientSupport {
      * `${buildDir}/openapi/openapi.json`).
      */
     static File deriveBffSpecFile(Project project) {
-        def bffName = deriveBffProjectName(project)
-        if (bffName == null) return null
-        // The BFF project path is `<island>:<bffName>`, not just
-        // `<bffName>`. The `<island>` prefix is the same as the
-        // current react module's parent project path.
-        def island = project.parent?.name
-        if (island == null) return null
-        def bffPath = ":${island}:${bffName}"
+        // The BFF's full project path is `<parent-path>:spring-service`.
+        // `project.parent.path` returns the full path from root
+        // (e.g. `:atoll` for `atoll/atoll-react-ui`, or
+        // `:examples:pagination` for `examples/pagination/react-ui`),
+        // with a leading colon. The previous implementation tried
+        // to derive the BFF name from the consumer's project name
+        // (via `deriveBffProjectName`) and only walked one parent
+        // level (`project.parent.name`). Both assumptions broke
+        // for nested example layouts like
+        // `examples/pagination/react-ui`, where the consumer's
+        // project name is just `react-ui` (the island prefix
+        // comes from the Gradle project path, not the name) and
+        // where the BFF lives two levels deep. Surfaced by the
+        // pagination testbed pickup session; see
+        // dev-log/react-openapi-client-pickup.md.
+        def parentPath = project.parent?.path
+        if (parentPath == null) return null
+        def bffPath = "${parentPath}:spring-service"
         def bff = project.rootProject.findProject(bffPath)
         if (bff == null) return null
         return new File(bff.buildDir, DEFAULT_SPEC_REL_PATH)
@@ -84,7 +94,7 @@ class ApiClientSupport {
      * Registers a real `generateApiClient` task on `project` that takes
      * the BFF's `openapi.json` as a Gradle input, declares the generated
      * TypeScript client directory as its output, declares an explicit
-     * `dependsOn` on the BFF's `generateOpenApiDocs` task (closing the
+     * `dependsOn` on the BFF's `generateOpenApi` task (closing the
      * cross-project ordering requirement from
      * `atoll-open-questions.md` Q3), and runs `pnpm run generate:api` as
      * its action.
@@ -126,13 +136,20 @@ class ApiClientSupport {
                  .withPropertyName('generatedApiClient')
 
             // Cross-project Gradle dependency — this is the heart of the
-            // BFF→UI contract capture. The springdoc gradle plugin (applied
-            // by SpringServicePlugin) registers the upstream task with the
-            // exact name `generateOpenApiDocs`.
-            def island = project.parent?.name
-            def bffName = deriveBffProjectName(project)
-            def bff = project.rootProject.findProject(":${island}:${bffName}")
-            task.dependsOn bff.tasks.named('generateOpenApiDocs')
+            // BFF→UI contract capture. The `generateOpenApi` task is
+            // registered by `archipelago.spring-service-openapi` (see
+            // SpringOpenApiPlugin). Earlier dev-log sessions called this
+            // task `generateOpenApiDocs`; the rename happened in the
+            // Sessions 17-19 series tracked in
+            // dev-log/openapi-static-gen-session-17-pickup.md. The BFF
+            // path follows the same convention as deriveBffSpecFile:
+            // <parent-path>:spring-service.
+            def parentPath = project.parent?.path
+            def bff = parentPath == null ? null :
+                project.rootProject.findProject(
+                    "${parentPath}:spring-service"
+                )
+            task.dependsOn bff.tasks.named('generateOpenApi')
 
             // Wire to pnpmInstall so a fresh clone (no node_modules) still
             // runs `pnpm run generate:api` successfully — `pnpm run` needs

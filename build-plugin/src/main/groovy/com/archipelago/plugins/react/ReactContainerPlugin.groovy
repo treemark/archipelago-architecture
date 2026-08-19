@@ -13,7 +13,7 @@ import org.gradle.api.Project
  * Builds and packages React apps for deployment (Docker, etc.). The plugin
  * wires the BFF→UI OpenAPI contract via ApiClientSupport (same helper
  * ReactLibPlugin uses), so every `<island>-react-container` automatically
- * depends on the sibling `<island>-spring` module's `generateOpenApiDocs`
+ * depends on the sibling `<island>-spring` module's `generateOpenApi`
  * task. Generated TypeScript client code lands in `src/api/generated/`,
  * which the plugin keeps out of git via an idempotent `.gitignore`
  * addendum.
@@ -66,7 +66,7 @@ class ReactContainerPlugin implements Plugin<Project> {
 
         // BFF→UI OpenAPI contract wiring. Idempotent .gitignore addendum +
         // real `generateApiClient` task that depends on the BFF's
-        // `generateOpenApiDocs` task. See ApiClientSupport for details.
+        // `generateOpenApi` task. See ApiClientSupport for details.
         def generatedDir = project.file('src/api/generated')
         ApiClientSupport.ensureApiClientGitignore(project, generatedDir)
         ApiClientSupport.registerGenerateApiClientTask(
@@ -136,7 +136,7 @@ class ReactContainerPlugin implements Plugin<Project> {
         // assemble` from the repo root picks up this module as part of
         // the build-everything entry point. Depends on `buildReact` so
         // the chain is: assemble → buildReact → pnpmBuild →
-        // generateApiClient → upstream BFF's generateOpenApiDocs.
+        // generateApiClient → upstream BFF's generateOpenApi.
         project.tasks.register('assemble') {
             group = 'build'
             description = "Assemble the ${project.name} react container (pnpm build + generated API client)."

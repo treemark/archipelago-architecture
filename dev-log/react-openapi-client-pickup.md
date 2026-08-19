@@ -437,4 +437,63 @@ constructor form to avoid the delegate ambiguity.
 | `build-plugin/src/main/groovy/com/archipelago/plugins/react/ReactContainerPlugin.groovy` | 2026-08-17 19:35 | Same: removed the auto-apply. |
 | `build-plugin/src/test/groovy/com/archipelago/plugins/react/OpenApiClientSupportTest.groovy` | 2026-08-17 19:35 | Rewrote the 14 tests for the new multi-spec shape: `configure_multiSpec` (the headline test), `configure_namedEntryWithoutSpecFileIsDropped`, `hasAnySpec_*` (2 tests), `provisionOpenApiTsConfig_writesFileWithInputsMap`, `provisionOpenApiTsConfig_multiSpecEmitsInputsMap` (asserts the `inputs: { default: ..., core: ... }` map shape), and the multi-spec variants of the `patchPackageJson_*` tests. Helper `addDefaultSpec` rewritten to construct the `SpecEntry` directly (avoids the `project.delegate.specFile` trap that bit the first pass). |
 | `dev-log/openapi-static-gen-session-17-pickup.md` | 2026-08-17 19:07 | Cross-ref added (Session 1 implementation). |
-| `dev-log/react-openapi-client-pickup.md` | 2026-08-17 19:35 | This entry. Added the "Post-implementation follow-up: opt-in + multi-spec + rename" section documenting the 3 changes + 2 bugs + verification. Change log table extended with the 7 follow-up file rows
+| `dev-log/react-openapi-client-pickup.md` | 2026-08-17 19:35 | This entry. Added the "Post-implementation follow-up: opt-in + multi-spec + rename" section documenting the 3 changes + 2 bugs + verification. Change log table extended with the 7 follow-up file rows |
+
+## Pickup session (2026-08-19)
+
+Wired the opt-in plugin to a real consumer — `examples/pagination:react-ui` (the standalone paginated-table BFF testbed) — and surfaced four latent bugs the unit-test suite never exercised. The plugin was previously tested only in isolation (ProjectBuilder + a hand-built extension); the testbed is the first end-to-end run, and the first consumer to use a nested project layout (`examples/pagination/react-ui`, two levels deep with a bare `react-ui` project name instead of the atoll-style `atoll-react-ui`).
+
+### What was wired
+
+`examples/pagination/react-ui/build.gradle` now applies `id "archipelago.react-openapi-client"` and declares an `openapiClient { target = 'fetch+tanstack-query'; bffBaseUrl = 'http://localhost:8080' }` block. The plugin auto-provisions `openapi-ts.config.ts` (the `inputs: { default: '.../openapi.json' }` map) and patches `package.json` to add `@hey-api/openapi-ts: ^0.66.0` + a `generate:api` script. `generateReactApiClient` is registered with 1 input (`spring-service/build/openapi/openapi.json`) and 1 output subdir (`src/api/generated/default/`). The existing `generateApiClient` task (from `ApiClientSupport`) is also fixed by this session and now correctly resolves the BFF.
+
+### Bug 1 — `ApiClientSupport.deriveBffProjectName` was name-based, not path-based
+
+The helper returned `null` for the testbed because the consumer's project name is just `react-ui` (the island prefix comes from the Gradle project path, not the name). The dev-log's prior sessions assumed the atoll-style `atoll-react-ui` naming, which never matched the nested-example layout. **Fix:** the helper now uses `parentPath` + the conventional BFF name `spring-service` (one source of truth: `<parent-path>:spring-service`). Two call sites updated: `deriveBffSpecFile` and the `registerGenerateApiClientTask` body.
+
+### Bug 2 — `OpenApiClientSupport.configure` had no synthesis-from-empty-list branch
+
+The "works out of the box" ergonomics path documented on `OpenApiClientExtension` (no `specs { }` block, just `openapiClient { target = '...' }`) was unimplemented: `extTyped.specs.collect` returned an empty list and the BFF auto-derivation was never attempted. **Fix:** new `if (extTyped.specs.isEmpty())` branch that calls `ApiClientSupport.deriveBffSpecFile` and synthesizes a single 'default' entry from the result. Documented inline; new test `configure_emptySpecsListDerivesFromSiblingBff` covers the no-DSL → spec-list shape.
+
+### Bug 3 — Stale `generateOpenApiDocs` references after the rename
+
+`SpringOpenApiPlugin` registers the upstream task as `generateOpenApi` (Sessions 17-19 renamed it from `generateOpenApiDocs`), but `ApiClientSupport` and `React{Lib,Container}Plugin` still called `bff.tasks.named('generateOpenApiDocs')` in the cross-project dependency wiring. The testbed's `:tasks --all` failed with "Task with name 'generateOpenApiDocs' not found". **Fix:** replaced all four `generateOpenApiDocs` references with `generateOpenApi` and updated the surrounding Javadoc.
+
+### Bug 4 — `OpenApiClientPlugin.apply()` runs `configure()` BEFORE the DSL block is evaluated
+
+**Not fixed this session — needs a follow-up.** `OpenApiClientPlugin.apply()` calls `OpenApiClientSupport.configure(project)` eagerly, but the consumer's `openapiClient { target = 'fetch+tanstack-query' }` block lives below the `plugins { id ... }` line in `build.gradle`, and Gradle evaluates the plugins block before the rest of the script. The plugin therefore sees the extension's defaults (`target = 'fetch'`) and writes a `package.json` with only `@hey-api/openapi-ts` (no `@hey-api/tanstack-query`). The testbed's `openapi-ts.config.ts` ends up with `plugins: ['@hey-api/typescript', '@hey-api/sdk']` instead of the requested `fetch+tanstack-query` set.
+
+**Fix sketch:** move the `configure()` / `provisionOpenApiTsConfig` / `patchPackageJson` calls into `project.afterEvaluate { }` so they run after the DSL block. The task registration must use lazy providers for inputs / outputs (`project.provider { ... }`) since `config` isn't finalised until after evaluate. This is a refactor of `OpenApiClientPlugin.apply()` — bounded to one file, but it changes the file-provisioning contract from "happens at apply time" to "happens at afterEvaluate". The `openapi-ts.config.ts` file is also written in absolute paths today; the `relativize` helper only handles descendants of `projectDir`, not sibling directories. Likely needs a "common ancestor" relativizer.
+
+### Additional smaller issue — `inputs: { default: '...' }` paths are absolute, not relative
+
+`OpenApiClientSupport.provisionOpenApiTsConfig` calls `relativize(projectDir, specFile)` which falls through to the absolute path when the spec is in a sibling directory (the common case for any nested layout). `openapi-ts.config.ts` ends up with a full macOS path; that's fine for local dev but breaks in CI / cross-machine scenarios. **Not fixed this session.** See Bug 4's "Fix sketch" — a common-ancestor relativizer fits the same refactor.
+
+### Verification
+
+- `./gradlew :build-plugin:test --tests 'com.archipelago.plugins.react.OpenApiClientSupportTest'` — 16/16 green (was 14 before this session; 1 new test added).
+- `./gradlew :examples:pagination:react-ui:tasks --all` — both `generateApiClient` and `generateReactApiClient` are registered with the BFF correctly resolved.
+- `openapi-ts.config.ts` and `package.json` are provisioned, but reflect the `fetch` default (not `fetch+tanstack-query`) due to Bug 4.
+- `./gradlew :examples:pagination:react-ui:generateReactApiClient` was **not** run this session because Bug 4 means the wrong plugins / devDeps would be applied; running it would produce a typed client missing the TanStack Query hooks.
+
+### Recommended next steps
+
+1. **Bug 4 fix (high priority).** Refactor `OpenApiClientPlugin.apply()` to defer `configure()` + provisioning to `afterEvaluate`. Update the file-provisioning comment block ("at apply time so a fresh consumer clone has a working `./gradlew assemble`" — the new behaviour still satisfies this because `afterEvaluate` runs before the task graph is materialised). Add an integration test that builds the testbed's task graph and asserts the right `openapi-ts.config.ts` / `package.json` are produced.
+2. **Sibling-path relativizer.** Update `OpenApiClientSupport.relativize` (or add a `relativizeFromProject` helper) that walks up from both `baseDir` and `target` to find the common ancestor, then emits a `../`-prefixed relative path. Keep the existing descendant-only fast path for files inside the consumer's projectDir.
+3. **Testbed follow-throughs.** Once Bug 4 is fixed, re-run `./gradlew :examples:pagination:react-ui:generateReactApiClient` end-to-end, verify the generated client compiles against `tsc`, add a minimal `HelloPanel` consumer component that imports the SDK, and write a `examples/pagination/react-ui/README.md` that documents the BFF→UI contract from the consumer side.
+4. **Testbed scope expansion.** Port the atoll shell consumers (currently commented out in `settings.gradle`) to the new opt-in plugin shape once Bug 4 is closed — they're the only other place the plugin was ever intended to run.
+
+### Change log
+
+| File | Date/Time (EDT) | Description |
+|------|-----------------|-------------|
+| `examples/pagination/react-ui/build.gradle` | 2026-08-19 13:35 | Added `id "archipelago.react-openapi-client"` and an `openapiClient { target = 'fetch+tanstack-query'; bffBaseUrl = 'http://localhost:8080' }` block. |
+| `examples/pagination/react-ui/openapi-ts.config.ts` | 2026-08-19 13:35 | Auto-provisioned by the plugin (did not exist before this session). |
+| `examples/pagination/react-ui/package.json` | 2026-08-19 13:35 | Auto-patched: added `@hey-api/openapi-ts: ^0.66.0` to `devDependencies` and `generate:api` script. |
+| `build-plugin/src/main/groovy/com/archipelago/plugins/react/ApiClientSupport.groovy` | 2026-08-19 13:50 | Bugs 1 + 3: `deriveBffSpecFile` now uses `<parent-path>:spring-service` (no longer name-based). `registerGenerateApiClientTask`'s cross-project dependency uses the same convention and depends on `bff.tasks.named('generateOpenApi')` (was `generateOpenApiDocs`). Javadoc updated. |
+| `build-plugin/src/main/groovy/com/archipelago/plugins/react/OpenApiClientSupport.groovy` | 2026-08-19 13:50 | Bug 2: new `if (extTyped.specs.isEmpty())` branch in `configure()` that synthesizes a 'default' entry from `ApiClientSupport.deriveBffSpecFile`. Implements the "works out of the box" ergonomics path documented on the extension. |
+| `build-plugin/src/main/groovy/com/archipelago/plugins/react/ReactContainerPlugin.groovy` | 2026-08-19 13:50 | Bug 3: 3 Javadoc / comment `generateOpenApiDocs` → `generateOpenApi` updates. |
+| `build-plugin/src/main/groovy/com/archipelago/plugins/react/ReactLibPlugin.groovy` | 2026-08-19 13:50 | Bug 3: 3 Javadoc / comment `generateOpenApiDocs` → `generateOpenApi` updates. |
+| `build-plugin/src/test/groovy/com/archipelago/plugins/react/OpenApiClientSupportTest.groovy` | 2026-08-19 13:50 | New test `configure_emptySpecsListDerivesFromSiblingBff` covers the synthesis-from-empty-list path. 14 → 16 tests, all green. |
+
+

@@ -16,7 +16,7 @@ import org.gradle.api.Project
  * - Registers build tasks for TypeScript compilation and library packaging
  * - Sets up OpenAPI client generation as a build dependency (captures the
  *   BFF→UI contract via ApiClientSupport, which depends on the sibling
- *   BFF's `generateOpenApiDocs` task by name)
+ *   BFF's `generateOpenApi` task by name)
  * - Configures inputs/outputs for incremental builds
  * - Registers a polyglot `assemble` task so `./gradlew assemble` from the
  *   repo root picks up node modules alongside Java modules
@@ -108,7 +108,7 @@ class ReactLibPlugin implements Plugin<Project> {
         // real task now (was a no-op stub before this session) — it takes
         // the BFF's `build/openapi/openapi.json` as a Gradle input, declares
         // the generated directory as its output, and depends on the BFF's
-        // `generateOpenApiDocs` task so Gradle guarantees the spec is
+        // `generateOpenApi` task so Gradle guarantees the spec is
         // current. See ApiClientSupport for the full wiring.
         def generatedDir = project.file('src/api/generated')
         ApiClientSupport.ensureApiClientGitignore(project, generatedDir)
@@ -206,7 +206,7 @@ class ReactLibPlugin implements Plugin<Project> {
         // the root builds Java (bootJar / jar), Node (pnpm run build), and
         // Pulumi (jar) modules uniformly. The task itself is empty — the
         // real work is the dependency on `buildReactLib`, which transitively
-        // depends on `generateApiClient` → the BFF's `generateOpenApiDocs`.
+        // depends on `generateApiClient` → the BFF's `generateOpenApi`.
         project.tasks.register('assemble') {
             group = 'build'
             description = "Assemble the ${project.name} react library (pnpm build + generated API client)."
