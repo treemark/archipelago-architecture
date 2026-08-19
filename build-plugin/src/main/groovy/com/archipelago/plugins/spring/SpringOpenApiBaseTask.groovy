@@ -812,6 +812,75 @@ class SpringOpenApiBaseTask extends DefaultTask {
         }
     }
 
+    /**
+     * Walk a generic JVM {@code Signature} attribute string and
+     * append every class-type argument to {@code refs}.
+     *
+     * <p>ASM's {@link org.objectweb.asm.signature.SignatureReader}
+     * parses a signature like
+     * {@code Ljava/util/List<TSortBy;>;} or
+     * {@code <T:Ljava/lang/Object;>Ljava/lang/Object;} and invokes
+     * the {@code visitClassType(String)} callback on a
+     * {@link org.objectweb.asm.signature.SignatureVisitor} for every
+     * class-type argument encountered. The {@code name} argument is
+     * in internal form (slashes) — exactly what {@link #refs} stores.
+     *
+     * <p>This is the Session 21 add called out in
+     * {@code dev-log/openapi-static-gen-session-17-pickup.md}
+     * "Recommended next steps" (line 479) and
+     * {@code dev-log/openapi-static-gen-session-20-pickup.md}: the
+     * existing {@link #classTypeNames} and
+     * {@link #classMethodSignatureAndSuperTypesOnly} walked only
+     * descriptors, which carry raw types and lose generic type
+     * arguments. The pagination example's
+     * {@code ShellPaginationController.getPage(PaginationRequest)
+     * PaginationResponse<ShellRow>} surfaced this as
+     * {@code ClassNotFoundException: ShellRow} and {@code SortBy}
+     * at child-JVM startup.
+     *
+     * <p>Null-safe: a {@code null} or empty signature is a no-op.
+     */
+    private static void addSignatureRefs(String signature, Set<String> refs) {
+        if (signature == null || signature.isEmpty()) {
+            return
+        }
+        try {
+            org.objectweb.asm.signature.SignatureReader sr =
+                new org.objectweb.asm.signature.SignatureReader(signature)
+            sr.accept(new org.objectweb.asm.signature.SignatureVisitor(
+                    org.objectweb.asm.Opcodes.ASM9) {
+                @Override
+                public void visitClassType(String name) {
+                    if (name != null && !name.isEmpty()) {
+                        refs.add(name)
+                    }
+                }
+
+                @Override
+                public org.objectweb.asm.signature.SignatureVisitor visitArrayType() {
+                    return this
+                }
+
+                @Override
+                public void visitInnerClassType(String name) {
+                    if (name != null && !name.isEmpty()) {
+                        refs.add(name)
+                    }
+                }
+
+                @Override
+                public org.objectweb.asm.signature.SignatureVisitor visitTypeArgument(char wildcard) {
+                    return this
+                }
+            })
+        } catch (Exception ignored) {
+            // Malformed signature is a bytecode-level bug in
+            // the input class. The descriptor walk still covers
+            // raw types. Same defensive posture as the rest of
+            // the helpers.
+        }
+    }
+
     private static Set<String> classTypeNames(InputStream is) throws java.io.IOException {
         byte[] bytes = is.readAllBytes()
         ClassReader cr = new ClassReader(bytes)
@@ -852,6 +921,13 @@ class SpringOpenApiBaseTask extends DefaultTask {
                         refs.add(iface)
                     }
                 }
+                // Session 21: class-level generic signature.
+                // Captures generic type params declared on the
+                // class (e.g. <T> in PaginationResponse<T>) and
+                // any generic superclass/interface args. The
+                // descriptor walk above only records the raw
+                // superclass / interfaces.
+                addSignatureRefs(signature, refs)
             }
 
             @Override
@@ -859,6 +935,12 @@ class SpringOpenApiBaseTask extends DefaultTask {
                     int access, String name, String descriptor,
                     String signature, Object value) {
                 addTypeRef(descriptor)
+                // Session 21: generic type args on the field's
+                // declared type (e.g. `List<SortBy> sortBy`
+                // — descriptor `Ljava/util/List;`, signature
+                // `Ljava/util/List<TSortBy;>;`). The descriptor
+                // walk only sees the raw List.
+                addSignatureRefs(signature, refs)
                 return null
             }
 
@@ -914,6 +996,13 @@ class SpringOpenApiBaseTask extends DefaultTask {
                         addTypeRef(ret)
                     }
                 }
+                // Session 21: generic type args on the method's
+                // signature (e.g. `PaginationResponse<ShellRow>
+                // getPage(...)` — descriptor `(LPaginationRequest;)LPaginationResponse;`,
+                // signature `(LPaginationRequest;)LPaginationResponse<TShellRow;>;`).
+                // Without this, the controller's return type
+                // argument (ShellRow) is invisible to the BFS.
+                addSignatureRefs(signature, refs)
                 if (exceptions != null) {
                     for (String ex : exceptions) {
                         refs.add(ex)
@@ -981,12 +1070,24 @@ class SpringOpenApiBaseTask extends DefaultTask {
                     String signature, String superName, String[] interfaces) {
                 if (superName != null) refs.add(superName)
                 if (interfaces != null) for (String iface : interfaces) refs.add(iface)
+                // Session 21: class-level generic signature
+                // (generic superclass / interface args).
+                addSignatureRefs(signature, refs)
             }
             @Override
             public org.objectweb.asm.FieldVisitor visitField(
                     int access, String name, String descriptor,
                     String signature, Object value) {
-                // Deliberately a no-op: skip field types.
+                // Deliberately a no-op: skip field types
+                // (preserved from the Session 20 design — the
+                // @Autowired repository field's type chain
+                // would pull Spring Data into the closure and
+                // re-trigger JpaRepositoriesAutoConfiguration).
+                // The signature walk is ALSO skipped here for
+                // the same reason: a field declared as
+                // `List<Repository<X>> foo;` would have its
+                // generic args exposed, which is the same
+                // pull-in we are guarding against.
                 return null
             }
             @Override
@@ -1021,6 +1122,21 @@ class SpringOpenApiBaseTask extends DefaultTask {
                         addTypeRef(ret)
                     }
                 }
+                // Session 21: generic type args on the method's
+                // signature. The descriptor walk above only sees
+                // the raw `PaginationResponse`; the signature
+                // walk adds `ShellRow` from
+                // `PaginationResponse<ShellRow>`. The same
+                // Spring-Data guard from visitField applies:
+                // the controller's own method signatures
+                // (e.g. `getPage`) only reference in-project
+                // DTOs (`PaginationRequest`, `ShellRow`),
+                // not framework Repository types. The
+                // controller does not @Override any Spring
+                // Data method (it has none), so the generic
+                // arg space is bounded to the consumer's own
+                // types.
+                addSignatureRefs(signature, refs)
                 return null
             }
         }, ClassReader.SKIP_CODE | ClassReader.SKIP_FRAMES | ClassReader.SKIP_DEBUG)

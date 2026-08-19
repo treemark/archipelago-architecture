@@ -1,5 +1,6 @@
 package com.archielago.openAPI;
 
+import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.SerializationFeature;
 import io.swagger.v3.core.util.Yaml;
@@ -324,9 +325,14 @@ public class StubbingOpenApiApplication {
             // JSON output. Write the model (re-serialised via
             // Jackson) rather than the raw byte[] from the web
             // layer, so the file is identical in form to the
-            // YAML (same ObjectMapper, same field order, same
-            // null-handling).
+            // YAML. NON_NULL matches the YAML writer's
+            // null-skipping (io.swagger.v3.core.util.Yaml skips
+            // nulls by design); without it, every optional field
+            // on the swagger-core OpenAPI model that lacks
+            // @JsonInclude(NON_NULL) is emitted as "foo": null.
+            // Always on — the spec is meant to match the YAML.
             ObjectMapper jsonMapper = new ObjectMapper();
+            jsonMapper.setSerializationInclusion(JsonInclude.Include.NON_NULL);
             jsonMapper.enable(SerializationFeature.INDENT_OUTPUT);
             Path jsonPath = outputDir.resolve("openapi.json");
             jsonMapper.writeValue(jsonPath.toFile(), openApi);
