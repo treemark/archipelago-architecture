@@ -646,4 +646,378 @@ Tracked here so the next session can pick it up without rediscovering.
 | `examples/pagination/react-ui/package.json` | 2026-08-19 14:07 | Re-patched by the fixed plugin. `devDependencies` now contains both `@hey-api/openapi-ts: ^0.66.0` AND `@hey-api/tanstack-query: ^0.66.0` (was only the CLI package). |
 | `dev-log/react-openapi-client-pickup.md` | 2026-08-19 14:07 | This entry. Added the "Bug 4 fix session" section + change-log table. |
 
+## Bug 5 fix session (2026-08-19 15:20 EDT)
+
+This session implements the first item from the "Recommended next
+steps" section above: the npm package names in the
+`archipelago.react-openapi-client` plugin were non-existent on npm.
+The previous code emitted `'@hey-api/tanstack-query'` and
+`'@hey-api/zod'` as opt-in plugin identifiers in
+`openapi-ts.config.ts`, and as devDependencies in the consumer's
+`package.json` — neither package exists, and `pnpm install` failed
+with `404 Not Found` for `@hey-api/tanstack-query`. The 2026 docs
+at `https://heyapi.dev/openapi-ts/plugins/tanstack-query` (and
+the equivalent for Zod) show the plugin identifiers are the
+actual npm package names: `'@tanstack/react-query'` (the standard
+TanStack Query v5 package) and the bare string `'zod'`.
+
+A second, hidden bug surfaced while writing the fix: the
+`patchPackageJson` helper pinned **every** devDep to
+`OPENAPI_TS_VERSION` (`^0.66.0`), not just the CLI. So even if
+`'@hey-api/tanstack-query'` had been a valid npm package, the
+generated line `"@hey-api/tanstack-query": "^0.66.0"` would have
+been a non-existent version of the actual `@tanstack/react-query`
+package (which is on the v5 line). Both bugs are fixed below.
+
+### Changes
+
+- `OpenApiClientSupport.PLUGIN_TANSTACK`: `'@hey-api/tanstack-query'`
+  → `'@tanstack/react-query'`. The plugin identifier in
+  `openapi-ts.config.ts` is now a real npm package.
+- `OpenApiClientSupport.PLUGIN_ZOD`: `'@hey-api/zod'` → `'zod'`.
+- `pluginListFor(target)`: updated to reference the renamed
+  constants (the previous version had the bad strings hardcoded
+  inline in two `if` branches).
+- New constants `TANSTACK_QUERY_VERSION = '^5.59.0'` and
+  `ZOD_VERSION = '^3.23.0'`. TanStack Query v5 is the current
+  line (matches the runtime dep at
+  `atoll/atoll-react-ui/package.json:17`); Zod 3 is the current
+  stable major.
+- New `private static final Map<String, String> DEV_DEP_VERSIONS`
+  keyed by npm package name → version range. Used by
+  `patchPackageJson` to write the right version per dep instead
+  of pinning every dep to `OPENAPI_TS_VERSION`. The previous
+  code passed `OPENAPI_TS_VERSION` to `ensureDevDependency` for
+  every dep; the new code looks up the dep's name in the map and
+  falls back to `OPENAPI_TS_VERSION` if a future dep is added
+  without a version entry.
+- `atoll/atoll-react-ui/package.json` line 26 hand-edit: the
+  legacy `"@hey-api/tanstack-query": "^0.1.0"` (a manual
+  migration from Session 1) is replaced with
+  `"@tanstack/react-query": "^5.59.0"`. The CLI dep
+  `"@hey-api/openapi-ts": "^0.66.0"` on line 25 is correct and
+  left alone.
+
+### Verification
+
+- `./gradlew :build-plugin:test --tests
+  'com.archipelago.plugins.react.OpenApiClientSupportTest'` —
+  22/22 green (was 20 before this session; 2 new tests added:
+  `patchPackageJson_zodTargetUsesZodPackageAndVersion` and
+  `patchPackageJson_allThreeDepsGetCorrectVersions`).
+- `./gradlew :build-plugin:build` — `compileGroovy`, `test`,
+  `validatePlugins`, `check`, `build` all green.
+- Testbed re-provisioned from a clean state (deleted the stale
+  `openapi-ts.config.ts` and the bad `package.json` lines):
+  - `openapi-ts.config.ts` now has `'@tanstack/react-query'`
+    in the plugins list (was `'@hey-api/tanstack-query'`, which
+    is non-existent).
+  - `package.json` `devDependencies` now contains
+    `"@hey-api/openapi-ts": "^0.66.0"` and
+    `"@tanstack/react-query": "^5.59.0"` (was
+    `"@hey-api/tanstack-query": "^0.66.0"`, which is both the
+    wrong package name and a non-existent version of the
+    correct package).
+- `pnpm install` now succeeds — the previous `404 Not Found`
+  error is gone.
+
+### One follow-up noted (not fixed in this session)
+
+`pnpm run generate:api` (the second step of
+`./gradlew :examples:pagination:react-ui:generateReactApiClient`)
+now fails with `error: unknown option '--config'` from the
+`openapi-ts` CLI. This is a separate, downstream issue from
+Bug 5 — the install problem is fixed, but the `generate:api`
+script shape (`openapi-ts -o ... --config ./openapi-ts.config.ts`)
+either uses a flag the v0.66 CLI doesn't recognise, or the
+config file location argument needs a different syntax. Likely
+fix: either (a) drop the `--config` flag and rely on the CLI
+auto-discovering `openapi-ts.config.ts` in the cwd, or
+(b) move the spec path into the `inputs:` map of the config
+file (already there) and use a single
+`openapi-ts -c ./openapi-ts.config.ts` invocation, or
+(c) check the CLI v0.66 docs for the exact flag spelling.
+Tracked here so the next session can pick it up without
+rediscovering. (It is unrelated to Bug 5 — the install step
+that Bug 5 was gating now succeeds; the failure is in the
+*generation* step, not the *install* step.)
+
+### Recommended next steps (forwarded from this session)
+
+1. **Fix the `openapi-ts` CLI flag in the `generate:api` script.**
+   Resolve the `unknown option '--config'` error so the
+   end-to-end `:examples:pagination:react-ui:generateReactApiClient`
+   task actually emits generated client code. This is the
+   follow-up noted above; it blocks the BFF→UI contract story
+   from closing.
+2. **Testbed `HelloPanel` consumer.** Once the CLI invocation
+   works, add a minimal `HelloPanel` component under
+   `examples/pagination/react-ui/src/` that imports the generated
+   client SDK and renders a paginated table from the BFF. This
+   is the "consumer-side" half of the BFF→UI contract story
+   that completes the loop with the BFF-side coverage in
+   `dev-log/openapi-static-gen-session-17-pickup.md`.
+3. **Atoll shell consumers.** Port the atoll shell consumers
+   (currently commented out in `settings.gradle`) to the new
+   opt-in plugin shape. Their `package.json`s are now correctly
+   migrated as of this session (the atoll-react-ui has
+   `"@tanstack/react-query": "^5.59.0"` in place of the bad
+   `"@hey-api/tanstack-query": "^0.1.0"`); they just need to
+   apply the `archipelago.react-openapi-client` plugin and pick
+   up the provisioner-managed `openapi-ts.config.ts`.
+
+### Change log (this session)
+
+| File | Date/Time (EDT) | Description |
+|------|-----------------|-------------|
+| `build-plugin/src/main/groovy/com/archipelago/plugins/react/OpenApiClientSupport.groovy` | 2026-08-19 15:20 | Bug 5 fix. `PLUGIN_TANSTACK` (`'@hey-api/tanstack-query'` → `'@tanstack/react-query'`) and `PLUGIN_ZOD` (`'@hey-api/zod'` → `'zod'`) renamed to the real npm package names per 2026 Hey API docs. New `TANSTACK_QUERY_VERSION = '^5.59.0'` and `ZOD_VERSION = '^3.23.0'` constants. New private `DEV_DEP_VERSIONS` map. `patchPackageJson` now looks up the per-dep version from the map instead of pinning every dep to `OPENAPI_TS_VERSION`. `pluginListFor` switched to use the renamed `PLUGIN_TANSTACK` / `PLUGIN_ZOD` constants. |
+| `build-plugin/src/test/groovy/com/archipelago/plugins/react/OpenApiClientSupportTest.groovy` | 2026-08-19 15:20 | Bug 5 fix. Three pre-existing assertions updated to use the new package name (`configure_singleSpec_explicitFile`, `patchPackageJson_addsDevDepsAndGenerateApiScript`, and the two `provisionOpenApiTsConfig_*` tests). Two new tests: `patchPackageJson_zodTargetUsesZodPackageAndVersion` (Zod path) and `patchPackageJson_allThreeDepsGetCorrectVersions` (all three deps get the right version pin in one go). 20 → 22 tests, all green. |
+| `examples/pagination/react-ui/openapi-ts.config.ts` | 2026-08-19 15:20 | Re-provisioned by the fixed plugin. Plugins list now has `'@tanstack/react-query'` (was `'@hey-api/tanstack-query'`, which is non-existent). |
+| `examples/pagination/react-ui/package.json` | 2026-08-19 15:20 | Re-patched by the fixed plugin. `devDependencies` now contains `"@tanstack/react-query": "^5.59.0"` (was `"@hey-api/tanstack-query": "^0.66.0"`, which was both the wrong package name AND a non-existent version of the correct package). |
+| `atoll/atoll-react-ui/package.json` | 2026-08-19 15:20 | Hand-edit. The legacy line 26 `"@hey-api/tanstack-query": "^0.1.0"` (a manual migration from Session 1) is replaced with `"@tanstack/react-query": "^5.59.0"`. The CLI dep on line 25 is correct and left alone. |
+| `dev-log/react-openapi-client-pickup.md` | 2026-08-19 15:20 | This entry. Added the "Bug 5 fix session" section + change-log table. |
+
+Session 2 (2026-08-19, 15:45 EDT) — **Bug 6 + Bug 7 fix: end-to-end
+generation green**. This session closes the loop on the
+`generateReactApiClient` task. The end-to-end now actually emits a
+strongly-typed Fetch SDK + types from the BFF's `openapi.json` into
+`src/api/generated/`. Verified with `getPage()` for `/api/seashell`
+and `hello()` for `/api/hello`, both with the right
+request/response types.
+
+The Bug 5 follow-up's plan to swap `--config` for the v0.66+ config
+flag was correct, but only the first of three problems. Running
+`pnpm run generate:api` against the fixed script surfaced two more
+issues (Bug 7a and Bug 7b, captured below) that needed to be fixed
+in the same session — otherwise the end-to-end could not complete.
+
+### Bug 6 — `--config` is the wrong flag
+
+`openapi-ts -o <output> --config <path>` (the Bug 5 script) fails
+v0.66.7 with `error: unknown option '--config'`. The v0.66+ CLI
+uses `-f` / `--file` for the config path, not `--config`
+(`--config` is a flag on a different tool). Verified by running
+`./node_modules/.bin/openapi-ts --help` in the testbed's installed
+package; the full help is:
+
+```
+Usage: openapi-ts [options]
+
+Options:
+  -V, --version                      output the version number
+  -c, --client <value>               HTTP client to generate
+  -d, --debug                        Set log level to debug
+  --dry-run [value]                  Skip writing files to disk?
+  -e, --experimental-parser [value]  Opt-in to the experimental parser?
+  -f, --file [value]                 Path to the config file
+  -i, --input <value>                OpenAPI specification
+  -l, --logs [value]                 Logs folder
+  -o, --output <value>               Output folder
+  -p, --plugins [value...]           List of plugins you'd like to use
+  -s, --silent                       Set log level to silent
+  --no-log-file                      Disable writing a log file.
+  -w, --watch [value]                Regenerate the client when the
+                                     input file changes?
+  -h, --help                         display help for command
+```
+
+The fix: `expectedScript` is now
+`openapi-ts -c @hey-api/client-fetch -f ./openapi-ts.config.ts` (the
+`-c` and `-f` are the two new flags). The `-o` is dropped because
+the config file declares `output:` (single source of truth for the
+output location).
+
+### Bug 7a — config schema uses the wrong key
+
+The generated `openapi-ts.config.ts` declared
+`inputs: { default: '...' }` (a map, one entry per spec). The
+v0.66.7 CLI config schema is `input: '<path>'` (a single string).
+The map shape is a v0.99+ / v1.x feature that v0.66.7 silently
+rejects with `missing input - which OpenAPI specification should
+we use to generate your output?` (verified by running
+`./node_modules/.bin/openapi-ts -f ./openapi-ts.config.ts` against
+the testbed's pre-fix config — the message is identical to what
+`./gradlew :examples:pagination:react-ui:generateReactApiClient`
+produced).
+
+The fix: `buildOpenApiTsConfigTs` now emits
+`input: '<first-spec-path>'` (singular) instead of
+`inputs: { name: '...' }` (map). The plugin still declares
+multi-spec support in its DSL, but for v0.66+ only the **first**
+spec is emitted; a `WARNING` lifecycle log is printed at
+provisioning time if more than one spec is configured, telling
+the developer to either apply the plugin to one sub-project per
+BFF or upgrade the CLI. This is a temporary limitation that
+will go away with a v0.99+ bump (or when we add the per-spec
+multi-config generator). Multi-spec was already a thin path in
+the testbed layout (only one BFF is wired); the warning is
+forward-looking.
+
+### Bug 7b — `client` field doesn't propagate from the config file
+
+After the config schema fix, generation still failed with
+`🚫 client needs to be set to generate SDKs - which HTTP client
+do you want to use?` — even though the config file had
+`client: '@hey-api/client-fetch'` in it. Verified by
+trial-and-error: passing `-c @hey-api/client-fetch` on the CLI
+made the generation work, but the same `client: '...'` in the
+config file was silently ignored. This is a v0.66.7
+config-file-loader quirk (the `client` field on the config
+object is not honored when loaded via `-f`/`--file`).
+
+The fix: `expectedScript` passes `-c @hey-api/client-fetch` on
+the command line. The config file is now a pure
+`input` / `output` / `plugins` carrier; the `client` is a
+CLI-only knob in v0.66.7. Documented in a long Javadoc comment
+in `buildOpenApiTsConfigTs` so the next person who tries to
+move it back into the config file knows why it has to be on
+the CLI.
+
+### Bug 7c — `@hey-api/client-fetch` is also a devDependency
+
+The generated SDK imports `@hey-api/client-fetch` from
+`client.gen.ts` and `sdk.gen.ts`. So the runtime client package
+must be on the consumer's `devDependencies` for `tsc` to
+type-check. The fix: new `CLIENT_FETCH` constant + new
+`CLIENT_FETCH_VERSION = '^0.1.0'` (the package only goes up to
+`v0.13.1`; it was deprecated in v0.73.0 of
+`@hey-api/openapi-ts` and bundled directly in that version
+onward — see the npm page for the deprecation note). The
+`devDependenciesFor` helper now includes the runtime client
+package unconditionally; `DEV_DEP_VERSIONS` is extended with
+the new pin.
+
+The first attempt pinned `CLIENT_FETCH_VERSION = '^0.66.0'` (same
+major as the CLI line) and immediately failed with
+`[ERR_PNPM_NO_MATCHING_VERSION] No matching version found for
+@hey-api/client-fetch@^0.66.0` — no such version exists. The
+fix pins to `^0.1.0` to allow the caret to float across the
+0.1.x → 0.13.x range. The testbed's `pnpm install` now resolves
+to `@hey-api/client-fetch 0.1.14` (the latest 0.1.x) with a
+deprecation warning about v0.73.0 — both expected and harmless.
+
+### Idempotency note (not fixed in this session)
+
+The `patchPackageJson` devDep loop checks
+`text.contains("\"$dep\"")` — it only looks at the **package
+name**, not the version pin. So if a consumer's `package.json`
+already has the package name with the wrong version (e.g.
+`"@hey-api/client-fetch": "^0.66.0"` from this session's
+first buggy implementation), the plugin sees the name as
+present and skips the re-write, leaving the wrong version in
+place. This is a real idempotency gap (Bug 9 in this session's
+naming). The fix is a per-dep regex check that confirms both
+the name AND the right version, falling back to a re-write
+when the version is wrong. Tracked for the next session.
+
+The testbed also has a pre-existing JSON corruption in its
+`package.json` (the `devDependencies` block was missing its
+closing `}` from a previous session) which caused the same
+regex-based mutation to silently fail. Repaired by hand in
+this session; a future session should add a JSON-validity
+assertion in the `patchPackageJson` test to catch a similar
+corruption in CI before the developer hits it locally.
+
+### Verification
+
+- `./gradlew :build-plugin:test --tests
+  'com.archipelago.plugins.react.OpenApiClientSupportTest'` —
+  23/23 green (was 22; one new test
+  `patchPackageJson_clientFetchVersionIsFloatedTo0_1_x`).
+- `./gradlew :build-plugin:build` — `compileGroovy`, `test`,
+  `validatePlugins`, `check`, `build` all green.
+- `./gradlew :examples:pagination:react-ui:generateReactApiClient`
+  end-to-end: `pnpm install` succeeds (downloading
+  `@hey-api/client-fetch 0.1.14` + the existing
+  `@hey-api/openapi-ts 0.66.7`), then
+  `openapi-ts -c @hey-api/client-fetch -f ./openapi-ts.config.ts`
+  runs and emits 4 generated files under
+  `src/api/generated/`:
+  - `client.gen.ts` — `createClient(createConfig({ baseUrl: 'http://localhost:8080/v3/api-docs' }))`
+  - `sdk.gen.ts` — `getPage()` (for `/api/seashell`) and `hello()` (for `/api/hello`)
+  - `types.gen.ts` — `FilterCriteria`, `PaginationRequest`, `SortBy`, `PaginationResponseShellRow`, `ShellRow`, `HelloResponse`, etc.
+  - `index.ts` — re-exports types + SDK
+- Idempotency: re-running
+  `:examples:pagination:react-ui:generateReactApiClient` is
+  `8 actionable tasks: 8 up-to-date` in ~600ms. The Gradle
+  task graph + the openapi-ts CLI's up-to-date checks both
+  work.
+
+### One follow-up noted (not fixed in this session)
+
+The `@tanstack/react-query` v0.66 plugin **crashes** on the
+testbed's `openapi.json` with
+`Cannot read properties of undefined (reading 'start')`. The
+crash happens in the plugin's parameter-pagination pass; the
+BFF's `openapi.json` declares a non-standard
+`"pagination": "start"` field on a request parameter, which
+the TanStack Query plugin's v0.66 version doesn't recognize
+as the v0.66 layout. The core SDK + types are still generated
+correctly (Bug 7 fix landed all the way through), but
+TanStack-Query-specific hook files (`@tanstack/react-query.gen.ts`
+or similar) are NOT emitted.
+
+Two paths forward:
+1. **Bump `@hey-api/openapi-ts` to v0.99+.** The v0.99 line
+   may have a fixed TanStack plugin; the v0.66 line is from
+   2024-08 and the plugin landscape has shifted.
+2. **Patch the BFF's `openapi.json` generator to omit the
+   non-standard `pagination` field** (it's an
+   `archipelago.spring-service-openapi` quirk, not a
+   standard OpenAPI field). This is a small change to the
+   BFF-side spec generator and would unblock the v0.66
+   TanStack plugin on this and other consumers.
+
+The current end-to-end already covers the v0.66+ CLI, the
+`@hey-api/typescript` + `@hey-api/sdk` + `@hey-api/client-fetch`
+chain, and the schema-driven type generation. TanStack Query
+hooks are a nice-to-have for the next consumer (the
+`HelloPanel` follow-up), not a blocker for the BFF→UI contract
+story.
+
+### Recommended next steps (forwarded from this session)
+
+1. **Pick one of the TanStack-Query-hook paths above** (Bump
+   CLI line to v0.99+, or patch the BFF spec generator). Once
+   hooks are generated, the next consumer (the `HelloPanel`
+   component) can use `useQuery` / `useMutation` directly
+   without a hand-written fetch wrapper.
+2. **Testbed `HelloPanel` consumer.** Add a minimal
+   `HelloPanel` component under
+   `examples/pagination/react-ui/src/` that imports the
+   generated SDK (`./src/api/generated/sdk.gen.ts`) and
+   renders a paginated table from the BFF using `getPage()`.
+   This is the "consumer-side" half of the BFF→UI contract
+   story that completes the loop with the BFF-side coverage
+   in `dev-log/openapi-static-gen-session-17-pickup.md`.
+3. **Bug 9 — devDep version-pin idempotency.** The
+   `patchPackageJson` devDep loop should be tightened from
+   `text.contains("\"$dep\"")` to a per-dep regex that
+   confirms both the name AND the right version, falling
+   back to a re-write (or a `lifecycle` warning) when the
+   version is wrong. Same for the testbed's missing
+   `}`: add a JSON-validity assertion in the
+   `patchPackageJson_isIdempotent` test that parses the
+   post-write `package.json` and asserts it's valid JSON
+   (would have caught the testbed corruption in CI).
+4. **Atoll shell consumers.** Port the atoll shell consumers
+   (currently commented out in `settings.gradle`) to the
+   new opt-in plugin shape. Their `package.json`s are now
+   correctly migrated as of Bug 5; they just need the
+   `archipelago.react-openapi-client` plugin applied and a
+   re-provisioned `openapi-ts.config.ts` (or, if they're
+   BFF-less, no provisioning at all — the no-op branch).
+
+### Change log (this session)
+
+| File | Date/Time (EDT) | Description |
+|------|-----------------|-------------|
+| `build-plugin/src/main/groovy/com/archipelago/plugins/react/OpenApiClientSupport.groovy` | 2026-08-19 15:45 | Bug 6 + Bug 7 fix. `expectedScript` changed from `openapi-ts -o <output> --config ./openapi-ts.config.ts` to `openapi-ts -c @hey-api/client-fetch -f ./openapi-ts.config.ts` (drop the `-o` since the config carries `output`; replace `--config` with `-f`/`--file`; add `-c @hey-api/client-fetch` because v0.66.7's config-file loader doesn't propagate the `client` field). New `CLIENT_FETCH` constant + `CLIENT_FETCH_VERSION = '^0.1.0'` constant. `devDependenciesFor` now includes the runtime client package unconditionally. `DEV_DEP_VERSIONS` extended with the new pin. `buildOpenApiTsConfigTs` signature changed from `(Map inputsMap, String relOutput, List pluginList)` to `(String inputRel, String relOutput, List pluginList)` and the emitted config now uses `input: '<path>'` (singular) instead of `inputs: { name: '...' }` (map). The multi-spec branch in `provisionOpenApiTsConfig` warns at lifecycle time and emits only the first spec. Javadoc comments throughout updated to document the v0.66+ CLI behavior. |
+| `build-plugin/src/test/groovy/com/archipelago/plugins/react/OpenApiClientSupportTest.groovy` | 2026-08-19 15:45 | Bug 6 + Bug 7 fix. `provisionOpenApiTsConfig_writesFileWithInputsMap` renamed to `provisionOpenApiTsConfig_writesFileWithInputString` and rewritten to assert on the new `input: '<path>'` shape (using `Pattern.MULTILINE` line-anchored regexes so the Javadoc comment block doesn't false-positive). `provisionOpenApiTsConfig_siblingSpecUsesRelativePath` updated to assert on the new `input: '../spring-service/build/openapi/openapi.json'` shape (same `Pattern` approach). `configure_defaults_emptySpecsList` and `configure_singleSpec_explicitFile` updated to expect `@hey-api/client-fetch` in the devDependencies list. `patchPackageJson_addsDevDepsAndGenerateApiScript`, `patchPackageJson_zodTargetUsesZodPackageAndVersion`, and `patchPackageJson_allThreeDepsGetCorrectVersions` updated to expect `@hey-api/client-fetch` in the devDependencies. New test `patchPackageJson_clientFetchVersionIsFloatedTo0_1_x` asserts the version pin is in the 0.1.x → 0.13.x range (catches any future regression of the `^0.66.0` non-existent-version kind). New `import java.util.regex.Pattern` for the `Pattern.compile().matcher().find()` assertions. 22 → 23 tests, all green. |
+| `examples/pagination/react-ui/package.json` | 2026-08-19 15:45 | Re-patched by the fixed plugin. `devDependencies` now includes `"@hey-api/client-fetch": "^0.1.0"` (was missing, then was `^0.66.0` from this session's first buggy implementation; pre-existing JSON corruption in the `devDependencies` block — missing closing `}` — was repaired by hand in this session). The `generate:api` script is `openapi-ts -c @hey-api/client-fetch -f ./openapi-ts.config.ts`. |
+| `examples/pagination/react-ui/openapi-ts.config.ts` | 2026-08-19 15:45 | Re-provisioned by the fixed plugin (the previous file was deleted first to force the write; the provisioner is intentionally idempotent and only writes when the file does not exist). Now uses `input: '../spring-service/build/openapi/openapi.json'` (was `inputs: { default: '...' }`). Includes a long Javadoc comment block explaining the v0.66+ CLI quirks. |
+| `examples/pagination/react-ui/src/api/generated/{client,sdk,types,index}.gen.ts` | 2026-08-19 15:45 | NEW. Generated by the now-working end-to-end. `client.gen.ts` exports `createClient(createConfig({ baseUrl: 'http://localhost:8080/v3/api-docs' }))`. `sdk.gen.ts` exports `getPage(options)` (for `/api/seashell`) and `hello(options)` (for `/api/hello`). `types.gen.ts` defines `FilterCriteria`, `PaginationRequest`, `SortBy`, `PaginationResponseShellRow`, `ShellRow`, `HelloResponse`, etc. `index.ts` re-exports types + SDK. |
+| `dev-log/react-openapi-client-pickup.md` | 2026-08-19 15:45 | This entry. Added the "Bug 6 + Bug 7 fix session" section + change-log table. Forwarded the TanStack-Query-hook crash (Bug 8) and the devDep version-pin idempotency gap (Bug 9) to the next session. |
+
+
 

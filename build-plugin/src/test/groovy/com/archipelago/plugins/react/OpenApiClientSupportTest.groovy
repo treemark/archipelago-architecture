@@ -5,6 +5,8 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
 
+import java.util.regex.Pattern
+
 import static org.junit.Assert.assertEquals
 import static org.junit.Assert.assertFalse
 import static org.junit.Assert.assertNotNull
@@ -71,8 +73,14 @@ class OpenApiClientSupportTest {
         assertTrue('specs must be empty', config.specs.isEmpty())
         assertEquals('fetch', config.target)
         assertEquals('http://localhost:8080', config.bffBaseUrl)
+        // Bug 7 fix (2026-08-19): the runtime client package
+        // (@hey-api/client-fetch) is now on the devDependencies
+        // list — the v0.66+ CLI requires it (it emits
+        // `import { ... } from '@hey-api/client-fetch'` in the
+        // generated SDK files) and it's passed via the
+        // `-c @hey-api/client-fetch` CLI flag in `generate:api`.
         assertEquals(
-            ['@hey-api/openapi-ts'],
+            ['@hey-api/openapi-ts', '@hey-api/client-fetch'],
             config.devDependencies
         )
         assertEquals(
@@ -158,7 +166,23 @@ class OpenApiClientSupportTest {
         assertEquals(specFile, config.specs[0].specFile)
         assertEquals('https://bff.prod.example.com', config.specs[0].bffBaseUrl)
         assertEquals(
-            ['@hey-api/openapi-ts', '@hey-api/tanstack-query'],
+            // Bug 5 fix (2026-08-19): the @hey-api/openapi-ts
+            // opt-in plugin identifier for TanStack Query is
+            // the bare '@tanstack/react-query' npm package
+            // name, not a @hey-api/* subpackage. The
+            // non-existent '@hey-api/tanstack-query' would
+            // 404 on pnpm install.
+            //
+            // Bug 7 fix (2026-08-19): the runtime client
+            // package (@hey-api/client-fetch) is included
+            // before the opt-in plugins so its `import` line
+            // resolves in the generated SDK and the CLI's
+            // `-c` flag has a corresponding devDep.
+            [
+                '@hey-api/openapi-ts',
+                '@hey-api/client-fetch',
+                '@tanstack/react-query'
+            ],
             config.devDependencies
         )
     }
@@ -252,7 +276,7 @@ class OpenApiClientSupportTest {
     // ── provisionOpenApiTsConfig() ────────────────────────────────
 
     @Test
-    void provisionOpenApiTsConfig_writesFileWithInputsMap() {
+    void provisionOpenApiTsConfig_writesFileWithInputString() {
         def projectDir = tmp.newFolder('react-ui')
         def specFile = new File(projectDir, 'bff/openapi.json')
         def project = makeProjectWithDsl(projectDir, [
@@ -265,12 +289,35 @@ class OpenApiClientSupportTest {
         )
         assertTrue(configFile.exists())
         def text = configFile.text
-        assertTrue("Must declare inputs: ${text}", text.contains('inputs:'))
-        assertTrue("Must declare default: ${text}", text.contains('default:'))
+        // Bug 7 fix (2026-08-19): the v0.66+ CLI config
+        // schema is `input: '<path>'` (a single string),
+        // NOT `inputs: { name: '...' }` (a map). The map
+        // shape was a v0.99+ / v1.x feature that v0.66.7
+        // silently rejects with `missing input`. Use
+        // line-anchored regexes (with Pattern.MULTILINE) so
+        // the Javadoc comment block (which legitimately
+        // mentions the old `inputs: { name: '...' }` shape
+        // for context) does not false-positive.
+        assertTrue("Must declare input: ${text}",
+            Pattern.compile(
+                '^\\s*input:\\s*\'[^\']+\'',
+                Pattern.MULTILINE
+            ).matcher(text).find())
+        assertFalse(
+            "Must NOT declare inputs: (map shape); got: ${text}",
+            Pattern.compile(
+                '^\\s*inputs:\\s*\\{',
+                Pattern.MULTILINE
+            ).matcher(text).find()
+        )
         assertTrue(text.contains('@hey-api/openapi-ts'))
         assertTrue(text.contains('@hey-api/typescript'))
         assertTrue(text.contains('@hey-api/sdk'))
-        assertTrue(text.contains('@hey-api/tanstack-query'))
+        // Bug 5 fix (2026-08-19): the TanStack Query plugin
+        // identifier is the bare '@tanstack/react-query' npm
+        // package name, not '@hey-api/tanstack-query' (which
+        // doesn't exist on npm and would 404 on pnpm install).
+        assertTrue(text.contains('@tanstack/react-query'))
         assertFalse("Must NOT declare @hey-api/zod: ${text}",
             text.contains('@hey-api/zod'))
     }
@@ -304,18 +351,31 @@ class OpenApiClientSupportTest {
         )
         assertTrue(configFile.exists())
         def text = configFile.text
-        // The key assertion: the inputs map is keyed by the
-        // SIBLING-relative path, not the absolute path.
+        // The key assertion: the `input:` value is the
+        // SIBLING-relative path, not the absolute path. The
+        // string is wrapped in single quotes per the v0.66+
+        // `input: '<path>'` config schema (Bug 7 fix). Use
+        // a line-anchored regex so the Javadoc comment
+        // block (which legitimately mentions the old
+        // `inputs: { name: '...' }` shape for context) does
+        // not false-positive the search.
         assertTrue(
             "Expected sibling-relative path; got: ${text}",
-            text.contains("default: '../spring-service/build/openapi/openapi.json'")
+            Pattern.compile(
+                "^\\s*input:\\s*'\\.\\./spring-service/build/openapi/openapi\\.json'",
+                Pattern.MULTILINE
+            ).matcher(text).find()
         )
         assertFalse(
             "Must NOT emit absolute path; got: ${text}",
             text.contains(specFile.absolutePath)
         )
         // Sanity: the right plugin set is also present.
-        assertTrue(text.contains('@hey-api/tanstack-query'))
+        // Bug 5 fix (2026-08-19): the TanStack Query plugin
+        // identifier is the bare '@tanstack/react-query' npm
+        // package name, not '@hey-api/tanstack-query' (which
+        // doesn't exist on npm).
+        assertTrue(text.contains('@tanstack/react-query'))
     }
 
     @Test
@@ -372,10 +432,168 @@ class OpenApiClientSupportTest {
             project, config, project.logger
         )
         def text = pkg.text
+        // Bug 5 fix (2026-08-19): the devDep is the actual npm
+        // package name '@tanstack/react-query' (not a
+        // @hey-api/* subpackage), and the pinned version is
+        // TANSTACK_QUERY_VERSION (^5.59.0) — not the OpenAPI-TS
+        // CLI's ^0.66.0. The old assertion
+        // ('"@hey-api/tanstack-query"') and the old
+        // OPENAPI_TS_VERSION pin were both wrong.
         assertTrue(text.contains('"@hey-api/openapi-ts"'))
-        assertTrue(text.contains('"@hey-api/tanstack-query"'))
-        assertTrue(text.contains('openapi-ts -o'))
-        assertTrue(text.contains('--config ./openapi-ts.config.ts'))
+        assertTrue(text.contains('"@tanstack/react-query"'))
+        assertTrue(text.contains('"^5.59.0"'))
+        // Bug 7 fix (2026-08-19): the runtime client
+        // package @hey-api/client-fetch is also a devDep
+        // (it's imported by the generated SDK and is the
+        // `-c` flag's value in the generate:api script).
+        assertTrue(text.contains('"@hey-api/client-fetch"'))
+        // Bug 6 fix (2026-08-19): the v0.66+ CLI uses
+        // `-f`/`--file` for the config path, NOT `--config`
+        // (which is unknown on v0.66 and was the cause of
+        // the Bug 5 follow-up's `unknown option '--config'`
+        // failure). The output location is read from the
+        // config file itself, so the script does not also
+        // pass `-o`. The `client` is supplied via `-c` on
+        // the CLI because v0.66.7's config-file loader
+        // doesn't reliably propagate the `client` field.
+        assertTrue(
+            text.contains(
+                'openapi-ts -c @hey-api/client-fetch -f ./openapi-ts.config.ts'
+            )
+        )
+        assertFalse(text.contains('openapi-ts -o '))
+        assertFalse(text.contains('--config '))
+    }
+
+    @Test
+    void patchPackageJson_zodTargetUsesZodPackageAndVersion() {
+        // Bug 5 fix (2026-08-19): the Zod opt-in plugin
+        // identifier is the bare 'zod' npm package name (not
+        // '@hey-api/zod', which doesn't exist), and the pinned
+        // version is ZOD_VERSION (^3.23.0) — not the
+        // OpenAPI-TS CLI's ^0.66.0.
+        def projectDir = tmp.newFolder('react-ui-zod')
+        def pkg = new File(projectDir, 'package.json')
+        pkg.text = '''\
+            {
+              "name": "test-react-ui-zod",
+              "version": "0.0.1",
+              "scripts": { "build": "tsc" },
+              "devDependencies": { "typescript": "^5.4.0" }
+            }
+            '''
+        def specFile = new File(projectDir, 'bff/openapi.json')
+        def project = makeProjectWithDsl(projectDir, [
+            target: 'fetch+zod'
+        ])
+        addDefaultSpec(project, specFile)
+        def config = OpenApiClientSupport.configure(project)
+        OpenApiClientSupport.patchPackageJson(
+            project, config, project.logger
+        )
+        def text = pkg.text
+        assertTrue(text.contains('"@hey-api/openapi-ts"'))
+        // Bug 7 fix (2026-08-19): the runtime client
+        // package @hey-api/client-fetch is now always
+        // present in devDependencies (regardless of which
+        // opt-in plugin is enabled) — it's the value of
+        // the `-c` CLI flag in the generate:api script and
+        // is imported by the generated SDK.
+        assertTrue(text.contains('"@hey-api/client-fetch"'))
+        assertTrue(text.contains('"zod"'))
+        assertTrue(text.contains('"^3.23.0"'))
+        // And the old non-existent '@hey-api/zod' must not appear.
+        assertFalse(text.contains('"@hey-api/zod"'))
+    }
+
+    @Test
+    void patchPackageJson_allThreeDepsGetCorrectVersions() {
+        // Bug 5 fix (2026-08-19): when the target is
+        // 'fetch+tanstack-query+zod', all three deps end up
+        // in the consumer's package.json with their own
+        // version pins — CLI at ^0.66.0, TanStack Query at
+        // ^5.59.0, Zod at ^3.23.0. Earlier code pinned
+        // every dep to ^0.66.0, producing a non-installable
+        // mix.
+        def projectDir = tmp.newFolder('react-ui-all')
+        def pkg = new File(projectDir, 'package.json')
+        pkg.text = '{ "name": "t", "version": "0.0.1", ' +
+                   '"devDependencies": { "typescript": "^5.4.0" } }'
+        def specFile = new File(projectDir, 'bff/openapi.json')
+        def project = makeProjectWithDsl(projectDir, [
+            target: 'fetch+tanstack-query+zod'
+        ])
+        addDefaultSpec(project, specFile)
+        def config = OpenApiClientSupport.configure(project)
+        OpenApiClientSupport.patchPackageJson(
+            project, config, project.logger
+        )
+        def text = pkg.text
+        // All four present: the runtime client (Bug 7) plus
+        // the three from Bug 5 (CLI, TanStack Query, Zod).
+        assertTrue(text.contains('"@hey-api/openapi-ts"'))
+        assertTrue(text.contains('"@hey-api/client-fetch"'))
+        assertTrue(text.contains('"@tanstack/react-query"'))
+        assertTrue(text.contains('"zod"'))
+        // All four on the right version lines.
+        assertTrue(text.contains('"^0.66.0"'))
+        assertTrue(text.contains('"^5.59.0"'))
+        assertTrue(text.contains('"^3.23.0"'))
+        // And none of the non-existent @hey-api/* plugin
+        // names are present.
+        assertFalse(text.contains('"@hey-api/tanstack-query"'))
+        assertFalse(text.contains('"@hey-api/zod"'))
+    }
+
+    @Test
+    void patchPackageJson_clientFetchVersionIsFloatedTo0_1_x() {
+        // Bug 7 fix (2026-08-19): the @hey-api/client-fetch
+        // package only goes up to v0.13.1 (it was deprecated
+        // in v0.73.0 of @hey-api/openapi-ts and bundled
+        // directly in that version onward). The first
+        // implementation pinned CLIENT_FETCH_VERSION to
+        // ^0.66.0 — same major as the CLI line — but no
+        // such version exists, so `pnpm install` failed
+        // with `[ERR_PNPM_NO_MATCHING_VERSION] No matching
+        // version found for @hey-api/client-fetch@^0.66.0`.
+        // The fix pins to ^0.1.0 to allow the caret to
+        // float across the 0.1.x → 0.13.x range. This test
+        // asserts on the version pin to catch any future
+        // regression of the same kind.
+        def projectDir = tmp.newFolder('react-ui-client')
+        def pkg = new File(projectDir, 'package.json')
+        pkg.text = '{ "name": "t", "version": "0.0.1", ' +
+                   '"devDependencies": { "typescript": "^5.4.0" } }'
+        def specFile = new File(projectDir, 'spec.json')
+        def project = makeProjectWithDsl(projectDir, [
+            target: 'fetch'
+        ])
+        addDefaultSpec(project, specFile)
+        def config = OpenApiClientSupport.configure(project)
+        OpenApiClientSupport.patchPackageJson(
+            project, config, project.logger
+        )
+        def text = pkg.text
+        // The runtime client package is present.
+        assertTrue(text.contains('"@hey-api/client-fetch"'))
+        // The version pin is in the 0.1.x → 0.13.x range,
+        // NOT a non-existent 0.66.x. Use Java's Pattern
+        // API (the Groovy `=~` operator doesn't compose
+        // cleanly with `=~` for the multi-condition
+        // assertion we need).
+        assertTrue(
+            "Expected ^0.1.0 pin (0.1.x → 0.13.x range); got: ${text}",
+            Pattern.compile(
+                '"@hey-api/client-fetch"\\s*:\\s*"\\^0\\.1\\.0"'
+            ).matcher(text).find()
+        )
+        assertFalse(
+            "Must NOT pin @hey-api/client-fetch to ^0.66.0 " +
+            "(no such version); got: ${text}",
+            Pattern.compile(
+                '"@hey-api/client-fetch"\\s*:\\s*"\\^0\\.66\\.0"'
+            ).matcher(text).find()
+        )
     }
 
     @Test

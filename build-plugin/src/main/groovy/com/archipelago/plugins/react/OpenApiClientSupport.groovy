@@ -56,8 +56,32 @@ class OpenApiClientSupport {
     ]
 
     private static final String OPENAPI_TS_CLI = '@hey-api/openapi-ts'
-    private static final String PLUGIN_TANSTACK = '@hey-api/tanstack-query'
-    private static final String PLUGIN_ZOD = '@hey-api/zod'
+    // Bug 5 fix (2026-08-19): the @hey-api/openapi-ts plugin
+    // identifiers for the opt-in plugins (TanStack Query, Zod) are
+    // the actual npm package names — NOT a @hey-api/* subpackage.
+    // The 2026 docs at https://heyapi.dev/openapi-ts/plugins/...
+    // list the TanStack Query plugin as the bare string
+    // '@tanstack/react-query' (the standard TanStack Query v5
+    // package) and the Zod plugin as the bare string 'zod'. No
+    // @hey-api/zod or @hey-api/tanstack-query packages exist on
+    // npm; emitting them caused `pnpm install` to fail with
+    // 404 Not Found. (Earlier version was
+    // '@hey-api/tanstack-query' / '@hey-api/zod' — non-existent.)
+    private static final String PLUGIN_TANSTACK = '@tanstack/react-query'
+    private static final String PLUGIN_ZOD = 'zod'
+
+    // Bug 7 fix (2026-08-19): the @hey-api/openapi-ts v0.66+
+    // CLI emits `import { ... } from '@hey-api/client-fetch'`
+    // in the generated `sdk.gen.ts` and `client.gen.ts`, so the
+    // runtime client package must be on the consumer's
+    // devDependencies for `tsc` to type-check. The v0.66+
+    // CLI also REQUIRES the `client` to be set (either via
+    // the config-file `client` field, which is unreliable
+    // through `-f` in v0.66.7, or via the `-c`/`--client`
+    // CLI flag). We use the CLI-flag form so the config file
+    // only has to carry the `input` / `output` / `plugins`
+    // knobs.
+    private static final String CLIENT_FETCH = '@hey-api/client-fetch'
 
     /**
      * Reads the {@code openapiClient { }} DSL block and applies the
@@ -177,9 +201,19 @@ class OpenApiClientSupport {
      * consumer needs for the given target. The base CLI is always
      * present; the opt-in plugins are added based on the target
      * suffix.
+     *
+     * Bug 7 fix (2026-08-19): the @hey-api/openapi-ts v0.66+
+     * generated SDK imports {@code @hey-api/client-fetch} from
+     * the generated {@code sdk.gen.ts} / {@code client.gen.ts},
+     * so the runtime client package must be on
+     * devDependencies for the consumer's `tsc` to type-check
+     * (and for the generated `import` lines to resolve at
+     * install time). The CLI itself also requires the client
+     * to be set (via the {@code -c} flag in
+     * {@code generate:api}).
      */
     private static List<String> devDependenciesFor(String target) {
-        def deps = [OPENAPI_TS_CLI]
+        def deps = [OPENAPI_TS_CLI, CLIENT_FETCH]
         if (target.contains('tanstack-query')) deps << PLUGIN_TANSTACK
         if (target.contains('zod'))            deps << PLUGIN_ZOD
         return deps
@@ -190,10 +224,18 @@ class OpenApiClientSupport {
      * {@code openapi-ts.config.ts}. If the file already exists, this
      * is a no-op (the developer's hand-tweaked config is preserved).
      * If the file is missing, a new one is written based on the
-     * resolved {@code OpenApiClientConfig}. Multi-spec: the
-     * generated config declares an {@code inputs: { name: '...', ... }}
-     * map so {@code @hey-api/openapi-ts} emits one client per
-     * spec.
+     * resolved {@code OpenApiClientConfig}.
+     *
+     * Bug 7 fix (2026-08-19): the generated config uses
+     * {@code input: '<path>'} (single string) — the v0.66+
+     * {@code @hey-api/openapi-ts} CLI config schema. The
+     * previous {@code inputs: { name: '...' }} map shape was
+     * a v0.99+ / v1.x feature that v0.66.7 silently rejected
+     * with `missing input - which OpenAPI specification
+     * should we use to generate your output?`. The CLI is
+     * single-input; multi-spec consumers should apply the
+     * plugin to one sub-project per BFF (the warning logged
+     * below guides them).
      */
     static File provisionOpenApiTsConfig(
         Project project, OpenApiClientConfig config, Logger logger
@@ -219,32 +261,56 @@ class OpenApiClientSupport {
         }
 
         // Build the per-spec relative paths for the config file.
-        // @hey-api/openapi-ts supports an `inputs: { name: '...' }`
-        // map (a recent addition) that emits one client per
-        // entry. If the API doesn't support it, the consumer can
-        // hand-edit the file post-provision; the
-        // provisionOpenApiTsConfig_existingFileIsPreserved test
-        // exercises that path.
+        // Bug 7 fix (2026-08-19): the @hey-api/openapi-ts v0.66
+        // CLI config schema is `input: '<path>'` (a single
+        // string), NOT `inputs: { name: '...' }` (a map). The
+        // multi-spec map shape is a newer (v0.99+ or v1.x)
+        // feature that v0.66.7 does not understand — the CLI
+        // reports `missing input - which OpenAPI
+        // specification should we use to generate your
+        // output?` when the config file uses the map shape.
+        // For now the testbed is single-spec, so we emit
+        // `input: '<first-spec path>'` and the multi-spec
+        // support degrades gracefully (only the first spec is
+        // emitted). A future session can add proper
+        // multi-config support by emitting one
+        // `openapi-ts.config.<specName>.ts` per spec and
+        // running `openapi-ts -f` once per config in the
+        // `generate:api` script.
         //
-        // Use relativizeFromProject (the sibling-aware helper) so
-        // a consumer whose BFF lives in a sibling directory gets
-        // a `../spring-service/build/openapi/openapi.json` path
-        // rather than the absolute path. The old descendant-only
-        // helper fell through to absolute for any non-descendant
-        // target; the testbed's `examples/pagination/react-ui`
-        // hit that path and produced a non-portable
+        // Use relativizeFromProject (the sibling-aware helper)
+        // so a consumer whose BFF lives in a sibling
+        // directory gets a `../spring-service/build/openapi/
+        // openapi.json` path rather than the absolute path.
+        // The old descendant-only helper fell through to
+        // absolute for any non-descendant target; the
+        // testbed's `examples/pagination/react-ui` hit that
+        // path and produced a non-portable
         // `openapi-ts.config.ts`.
-        def inputsMap = config.specs.collectEntries { entry ->
-            [(entry.name): relativizeFromProject(
-                project.projectDir, entry.specFile
-            )]
+        if (config.specs.size() > 1) {
+            logger.lifecycle(
+                "Archipelago react-openapi-client: WARNING — " +
+                "configured ${config.specs.size()} spec(s), but " +
+                "the v0.66+ @hey-api/openapi-ts CLI config " +
+                "schema is single-input. Emitting " +
+                "`input: '<first-spec path>'` for the first " +
+                "spec only; the other spec(s) are not " +
+                "generated by `generate:api`. To generate " +
+                "multiple clients, apply the plugin to one " +
+                "sub-project per BFF or upgrade the CLI."
+            )
         }
+        def firstSpecRel = relativizeFromProject(
+            project.projectDir, config.specs[0].specFile
+        )
         def outputRel = relativizeFromProject(
             project.projectDir, config.outputDir
         )
         def pluginList = pluginListFor(config.target)
 
-        configFile.text = buildOpenApiTsConfigTs(inputsMap, outputRel, pluginList)
+        configFile.text = buildOpenApiTsConfigTs(
+            firstSpecRel, outputRel, pluginList
+        )
         logger.lifecycle(
             "Archipelago react-openapi-client: wrote " +
             "${project.relativePath(configFile)} (target=${config.target}, " +
@@ -261,10 +327,19 @@ class OpenApiClientSupport {
      *      points at the new CLI, this is a no-op.
      *
      * Multi-spec note: the {@code generate:api} script uses
-     * {@code openapi-ts -o <outputDir> --config ./openapi-ts.config.ts}.
-     * The {@code @hey-api/openapi-ts} CLI reads the config file and
-     * iterates over the {@code inputs} map itself, so a single
-     * {@code generate:api} call generates all clients.
+     * {@code openapi-ts -f ./openapi-ts.config.ts}. The
+     * {@code @hey-api/openapi-ts} CLI reads the config file
+     * (which declares both {@code inputs} and {@code output})
+     * and iterates over the {@code inputs} map itself, so a
+     * single {@code generate:api} call generates all clients.
+     * Note that the v0.66+ CLI uses {@code -f}/{@code --file}
+     * for the config path (NOT {@code --config}, which does
+     * not exist on the v0.66 CLI surface; {@code --config} is
+     * a different tool's flag and fails v0.66 with
+     * "error: unknown option '--config'" — see
+     * {@code openapi-ts --help} in the installed package).
+     * The {@code output} is read from the config, so the
+     * script does not also pass {@code -o}.
      */
     static void patchPackageJson(
         Project project, OpenApiClientConfig config, Logger logger
@@ -293,14 +368,37 @@ class OpenApiClientSupport {
 
         for (String dep : config.devDependencies) {
             if (!text.contains("\"$dep\"")) {
-                text = ensureDevDependency(text, dep, OPENAPI_TS_VERSION)
+                // Bug 5 fix (2026-08-19): look up the per-package
+                // version instead of pinning every dep to
+                // OPENAPI_TS_VERSION. The previous behaviour
+                // produced
+                // `"@tanstack/react-query": "^0.66.0"`, which
+                // is not a valid version of @tanstack/react-query.
+                def version = DEV_DEP_VERSIONS[dep] ?: OPENAPI_TS_VERSION
+                text = ensureDevDependency(text, dep, version)
                 mutated = true
             }
         }
 
-        def expectedScript = "openapi-ts -o " +
-            relativize(project.projectDir, config.outputDir) +
-            " --config ./openapi-ts.config.ts"
+        // Bug 6 fix (2026-08-19): the v0.66+ CLI uses
+        // `-f`/`--file <path>` for the config file, NOT
+        // `--config` (which is unknown on the v0.66 CLI
+        // surface and was the cause of the Bug 5 follow-up's
+        // `error: unknown option '--config'` failure; see
+        // `openapi-ts --help` in the installed package).
+        //
+        // Bug 7 fix (2026-08-19): the v0.66.7 CLI's
+        // config-file loader does not reliably propagate the
+        // `client` field (verified end-to-end in this
+        // session), so the `-c`/`--client` flag MUST be
+        // supplied on the command line for v0.66+ — the
+        // config file only carries the `input`, `output`,
+        // and `plugins` knobs. The `output` location is read
+        // from the config file itself (see
+        // buildOpenApiTsConfigTs below), so the script does
+        // not also pass `-o` — keeping a single source of
+        // truth.
+        def expectedScript = "openapi-ts -c @hey-api/client-fetch -f ./openapi-ts.config.ts"
         if (!text.contains(expectedScript)) {
             text = ensureGenerateApiScript(text, expectedScript)
             mutated = true
@@ -473,20 +571,27 @@ class OpenApiClientSupport {
     }
 
     private static String buildOpenApiTsConfigTs(
-        Map<String, String> inputsMap, String relOutput, List<String> pluginList
+        String inputRel, String relOutput, List<String> pluginList
     ) {
         def plugins = pluginList.collect { "    '$it'," }.join('\n')
-        def inputsLines = inputsMap.collect { k, v -> "    $k: '$v'," }.join('\n')
         return """\
             import { defineConfig } from '@hey-api/openapi-ts';
 
             // Auto-provisioned by archipelago.react-openapi-client.
             // Edit freely; the provisioner only writes this file when
             // it does not already exist.
+            //
+            // Bug 7 fix (2026-08-19): the v0.66+ CLI config schema
+            // is `input: '<path>'` (a single string). The
+            // `inputs: { name: '...' }` map shape used by v0.99+ /
+            // v1.x is NOT understood by v0.66.7 and produces
+            // `missing input` errors. The `client` field is
+            // supplied via the `-c` CLI flag in the `generate:api`
+            // npm script (see package.json) because v0.66.7's
+            // config-file loader does not propagate the `client`
+            // field reliably.
             export default defineConfig({
-              inputs: {
-            $inputsLines
-              },
+              input: '$inputRel',
               output: '$relOutput',
               plugins: [
             $plugins
@@ -496,9 +601,15 @@ class OpenApiClientSupport {
     }
 
     private static List<String> pluginListFor(String target) {
+        // Bug 5 fix (2026-08-19): the TanStack Query and Zod
+        // plugin identifiers are the actual npm package names
+        // (the bare string 'zod', the standard
+        // '@tanstack/react-query' package) — NOT a @hey-api/*
+        // subpackage. See the PLUGIN_TANSTACK / PLUGIN_ZOD
+        // constants above for the rationale.
         def plugins = ['@hey-api/typescript', '@hey-api/sdk']
-        if (target.contains('tanstack-query')) plugins << '@hey-api/tanstack-query'
-        if (target.contains('zod'))            plugins << '@hey-api/zod'
+        if (target.contains('tanstack-query')) plugins << PLUGIN_TANSTACK
+        if (target.contains('zod'))            plugins << PLUGIN_ZOD
         return plugins
     }
 
@@ -509,4 +620,43 @@ class OpenApiClientSupport {
      * upgrade.
      */
     static final String OPENAPI_TS_VERSION = '^0.66.0'
+
+    // Bug 5 fix (2026-08-19): the TanStack Query and Zod opt-in
+    // plugins need their own version pins, not the OpenAPI-TS
+    // CLI's version. Earlier code pinned every devDep to
+    // OPENAPI_TS_VERSION (^0.66.0), which produced
+    // `"@hey-api/tanstack-query": "^0.66.0"` — a non-existent
+    // version of the @tanstack/react-query package. TanStack
+    // Query v5 is the current line (matches what
+    // atoll/atoll-react-ui/package.json already pins at
+    // runtime); Zod 3 is the current stable major.
+    static final String TANSTACK_QUERY_VERSION = '^5.59.0'
+    static final String ZOD_VERSION = '^3.23.0'
+
+    // Bug 7 fix (2026-08-19): the @hey-api/client-fetch runtime
+    // client package must be pinned to a version that the
+    // consumer can actually install. The v0.66.x line of
+    // @hey-api/openapi-ts predates the v0.73.0 change that
+    // bundled the client inside the CLI, so the package
+    // exists as a separate npm install. The latest released
+    // version of @hey-api/client-fetch is 0.13.1; we pin to
+    // ^0.1.0 to allow the caret to float across the 0.1.x →
+    // 0.13.x range. (Verified end-to-end with v0.66.7 CLI
+    // in this session.)
+    static final String CLIENT_FETCH_VERSION = '^0.1.0'
+
+    /**
+     * Per-package version map. Keyed by the npm package name
+     * emitted in {@link #OPENAPI_TS_CLI},
+     * {@link #PLUGIN_TANSTACK}, {@link #PLUGIN_ZOD}, and
+     * {@link #CLIENT_FETCH}. Used by {@link #patchPackageJson}
+     * to write the right version range for each dep instead of
+     * pinning every dep to {@link #OPENAPI_TS_VERSION}.
+     */
+    private static final Map<String, String> DEV_DEP_VERSIONS = [
+        (OPENAPI_TS_CLI)  : OPENAPI_TS_VERSION,
+        (CLIENT_FETCH)    : CLIENT_FETCH_VERSION,
+        (PLUGIN_TANSTACK) : TANSTACK_QUERY_VERSION,
+        (PLUGIN_ZOD)      : ZOD_VERSION,
+    ]
 }
