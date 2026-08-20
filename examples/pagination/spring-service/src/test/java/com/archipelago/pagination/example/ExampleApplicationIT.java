@@ -100,7 +100,7 @@ class ExampleApplicationIT {
             .species("Ammonite")
             .color("Brown")
             .size(Size.MEDIUM)
-            .discoveredAt(LocalDate.of(2026, 1, 15))
+            .discoveredOn(LocalDate.of(2026, 1, 15))
             .beach(beach)
             .build();
         shell = seaShellRepository.saveAndFlush(shell);
