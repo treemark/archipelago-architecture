@@ -1,0 +1,525 @@
+# Pagination end-to-end plan — paginated table (BFF + MUI X DataGrid)
+
+## Summary
+
+Five-session plan to take the deferred work in
+`dev-log/pagination-table-skeleton.md` (items 2-7) all the way
+through to a working consumer: a BFF endpoint built on the
+existing `ShellPaginationController` + `core/spring/pagination`
+contract, a JPA `findPage` query, a `MockMvc` IT against the
+Testcontainers Postgres, a new shared `core/react/pagination`
+library that wraps MUI X DataGrid, and a consumer page in
+`examples/pagination/react-ui` that calls the BFF through the
+generated SDK.
+
+The plan assumes TanStack Query stays in `openapi-ts.config.ts`
+for now; the consumer uses a hand-rolled `useQuery` wrapper
+(matching `HelloPanel`'s pattern) until upstream Hey API ships
+a working release. **If Hey API's v0.66 → v0.99 line keeps
+introducing blocking bugs, we will revisit the choice of
+generator entirely** (Orval, Kubb, or `openapi-fetch` +
+`openapi-react-query` are the documented alternatives in
+`dev-log/react-openapi-client-pickup.md`).
+
+## Scope
+
+- `examples/pagination/spring-service/src/main/java/com/archipelago/pagination/example/{shell,domain}/` — BFF controller body + repository query
+- `examples/pagination/spring-service/src/test/java/.../shell/` — controller IT
+- `core/react/pagination/` — new shared library (the grid wrapper + adapter)
+- `examples/pagination/react-ui/src/` — consumer page
+- `dev-log/` — pointer entries + Bug 8 update if needed
+- `settings.gradle` — include the new `core:react:pagination` module
+
+## Markdown reviewed
+
+- `AGENTS.md` (root) — full
+- `README.md` (root) — full
+- `examples/pagination/README.md` — full
+- `core/spring/pagination/README.md` — full
+- `core/spring/jpa/README.md` — pagination section (from prior search; lines 95-115)
+- `dev-log/pagination-table-skeleton.md` — full
+- `dev-log/pagination-local-postgres.md` — full
+- `dev-log/react-openapi-client-pickup.md` — lines 1-641
+- `dev-log/bug-8-tanstack-hooks-investigation.md` — full
+- `examples/pagination/react-ui/src/{HelloPanel,main,index}.ts` — read this session
+- `examples/pagination/react-ui/{openapi-ts.config.ts, package.json}` — read this session
+- `examples/pagination/react-ui/src/api/generated/{types.gen.ts, sdk.gen.ts}` — read this session
+- `examples/pagination/spring-service/src/main/java/com/archipelago/pagination/example/PaginationExampleApplication.java` — read this session (seed data confirmed)
+- `core/spring/pagination/src/main/java/com/archipelago/core/pagination/{model/*, mapper/PaginationMapper.java}` — read this session
+- `core/spring/jpa/src/main/java/com/archipelago/core/jpa/mapper/JpaPaginationMapper.java` — read this session
+- `examples/pagination/spring-service/src/main/java/com/archipelago/pagination/example/{shell/ShellPaginationController.java, shell/ShellRow.java, domain/SeaShellRepository.java, domain/SeaShell.java, web/HelloController.java}` — read this session
+
+## READMEs scanned
+
+- `dev-log/` — no `README.md` (uses per-session files; `AGENTS.md` §5 is the governing doc)
+- `examples/pagination/react-ui/` — no `README.md`
+- `examples/pagination/spring-service/` — no `README.md`
+- `examples/pagination/` — `README.md` (full)
+- `core/spring/pagination/` — `README.md` (full)
+- `core/spring/jpa/` — `README.md` (pagination section in scope)
+- `core/spring/` (parent of `pagination/`, `jpa/`) — to be confirmed in Session 3 when wiring the new `core/react/pagination` module's parent
+- `core/react/` (parent of new `pagination/`) — to be confirmed in Session 3
+- `build-plugin/` — no `README.md` read this session (not in scope)
+- `/` (root) — `README.md` (full), `AGENTS.md` (full)
+
+## Constraints extracted
+
+- `core/spring/pagination` — JPA-agnostic by design. Mapper
+  returns Spring Data `Pageable` / consumes `List + totalCount`.
+  Never imports `jakarta.persistence` or
+  `org.springframework.data.domain.Page`.
+- `core/spring/jpa` — provides `JpaPaginationMapper.toResponse(Page)`
+  for the `Page<T>` → `PaginationResponse<T>` adaptation. Lives
+  here (not in the pagination lib) precisely to keep the
+  pagination lib JPA-agnostic.
+- `archipelago.react-lib` / `archipelago.react-container` plugin
+  shape — new `core/react/pagination` library mirrors this
+  shape (Groovy plugin in `build-plugin/`, Vite/TS sources,
+  workspace dep on the consumer side).
+- `archipelago.react-openapi-client` — provisions
+  `openapi-ts.config.ts`, `package.json`, and the
+  `generateReactApiClient` task. No plugin-side changes are
+  required for this plan; the existing configuration already
+  emits the SDK we need.
+- Examples are not deployed, only integration-tested. The IT
+  is the "production-shaped" verification path.
+- Bug 8 (see `dev-log/bug-8-tanstack-hooks-investigation.md`)
+  — Finding 2 fires on `PaginationRequest`'s `start` field.
+  Not in scope to fix upstream here. The plan accommodates
+  by hand-rolling `useQuery` wrappers in the consumer (same
+  pattern as `HelloPanel`). The upstream bug report is filed
+  as part of Session 1.
+
+## Decisions (this plan)
+
+1. **`POST` + `@RequestBody` from the start.** The on-disk
+   `@GetMapping` on `/api/seashell` is replaced by
+   `@PostMapping("/api/seashell/page")` + `@RequestBody
+   PaginationRequest`. `filterCriteria` arrays ship as JSON
+   cleanly. Matches the dev-log's deferred plan
+   (`pagination-table-skeleton.md` deferred-step 3).
+2. **MUI X DataGrid (Community).** Server-pagination / sort /
+   filter is a one-line config (`paginationMode="server"`,
+   `sortingMode="server"`, `rowCount` from the response).
+   Free tier covers everything we need; Enterprise features
+   (grouping, aggregation, tree data) are out of scope.
+3. **Seed data already in `PaginationExampleApplication.initData()`.**
+   10 beaches × 10 shells = 100 rows. No new Flyway migration.
+   The IT re-uses this seed path.
+4. **TanStack Query stays in `openapi-ts.config.ts`.** The
+   consumer uses a hand-rolled `useQuery` wrapper around the
+   generated SDK function (mirrors `HelloPanel`'s pattern).
+   This is the Bug 8 workaround. When upstream ships a
+   working release, the consumer swap is a one-file change.
+   The upstream bug report (findings 1, 2, 3 from the Bug 8
+   dev-log) is filed as part of Session 1.
+5. **No new `@tanstack/react-query` runtime dep.** The
+   `@tanstack/react-query ^5.59.0` already in
+   `examples/pagination/react-ui/package.json` is used at
+   runtime by the consumer's hand-rolled `useQuery` path.
+6. **Generator is `@hey-api/openapi-ts` for now.** This plan
+   assumes the Bug 8 workaround is sufficient. **If Hey API
+   keeps introducing blocking bugs in the v0.66 → v0.99 line,
+   the next session should evaluate Orval or Kubb as a
+   replacement** (see the candidate matrix in
+   `dev-log/react-openapi-client-pickup.md` lines 24-32).
+   That is a Session-N evaluation, not a Session 1 action.
+
+## Planned changes — by session
+
+### Session 1 — BFF controller body + repository query
+
+**Scope:** `examples/pagination/spring-service/src/main/java/com/archipelago/pagination/example/{shell,domain}/`
+
+**Markdown reviewed in-session:** `examples/pagination/README.md`,
+`core/spring/pagination/README.md`,
+`dev-log/pagination-table-skeleton.md` (deferred-steps 2-3).
+
+**Changes:**
+
+- `examples/pagination/.../shell/ShellPaginationController.java` —
+  switch to `@PostMapping("/api/seashell/page")` +
+  `@RequestBody PaginationRequest`, add Springdoc `@Operation`
+  and `@Tag` annotations (mirroring `HelloController`'s style).
+  Replace the `return null;` body with the real call:
+  ```java
+  Pageable pageable = PaginationMapper.toPageable(request);
+  Page<ShellRow> page = seaShellRepository.findPage(pageable);
+  return JpaPaginationMapper.toResponse(page);
+  ```
+- `examples/pagination/.../domain/SeaShellRepository.java` —
+  add `findPage(Pageable)` returning `Page<ShellRow>`. JPQL
+  `SELECT new` join: `SELECT new com.archipelago.pagination.example.shell.ShellRow(s, b) FROM SeaShell s JOIN s.beach b`
+  plus a `countQuery` companion. Uses the existing `ShellRow`
+  DTO's all-args constructor (5 fields: `beach`, `species`,
+  `color`, `size`, `discoveredOn`).
+- `examples/pagination/.../shell/ShellRow.java` — add
+  `@AllArgsConstructor` (5 args) for the `SELECT new`
+  projection. The existing `@Data` + field set already
+  matches; only the ctor is missing.
+- **File the upstream Bug 8 report.** Write up findings 1, 2, 3
+  from `dev-log/bug-8-tanstack-hooks-investigation.md` as a
+  GitHub issue draft (kept in this plan file as
+  `## Bug 8 upstream report draft` for the user to file).
+- **Re-run the consumer's `generateReactApiClient` task** to
+  confirm what the Bug 8 stripper does and doesn't catch on
+  the new spec. Update Bug 8 dev-log if any new finding
+  surfaces (likely: Finding 2 will fire on `start` / `pageSize`
+  when the IR-processing step runs over `PaginationRequest`,
+  even with TanStack removed from the active plugin set; the
+  dev-log's `What this session did NOT fix` section already
+  predicts this).
+- `examples/pagination/README.md` — update the Status section
+  to note the BFF endpoint is now implemented.
+- `dev-log/pagination-table-skeleton.md` — mark deferred
+  next-steps 2 and 3 as SHIPPED.
+- Append a Session 1 row to this plan's Change log.
+
+**Verification:**
+
+- `./gradlew :examples:pagination:spring-service:test` —
+  all green (existing `ExampleApplicationIT` unaffected).
+- `./gradlew :examples:pagination:react-ui:generateReactApiClient`
+  — runs to completion. Generated spec contains
+  `/api/seashell/page`; generated `sdk.gen.ts` exports
+  `postSeashellPage`; generated `types.gen.ts` includes
+  `PaginationResponseShellRow` (renamed if the
+  `PaginationResponse<T>` openapi-generator naming produces
+  a different identifier; if so, update the consumer
+  accordingly).
+- If the regenerate crashes on Finding 2, capture the
+  exact stack trace in this dev-log and proceed with
+  the Bug 8 workaround documented below.
+
+### Session 2 — BFF controller IT
+
+**Scope:** `examples/pagination/spring-service/src/test/java/com/archipelago/pagination/example/shell/`
+
+**Markdown reviewed in-session:** `examples/pagination/README.md`
+(test section), `dev-log/pagination-table-skeleton.md`
+(deferred-step 4).
+
+**Changes:**
+
+- `examples/pagination/.../shell/ShellPaginationControllerIT.java`
+  (new) — `@SpringBootTest` against the Testcontainers
+  Postgres. Re-uses the existing `initData()` seed path
+  (point the test at a fresh DB; `initData()` populates
+  100 shells). Asserts:
+  - `POST /api/seashell/page` with `start=10`, `pageSize=5`,
+    `sortBy=[{columnName: "species", ascending: true}]`
+    returns `items.size() == 5`, `totalCount == 100`, and
+    the first item is the alphabetically-earliest species
+    at row index 10.
+  - Same request with one `FilterCriteria` (e.g.
+    `EQUALS` on `color`) does not break the query (the
+    empty-wiring code path is `WHERE 1=1`; future
+    sessions wire the dynamic filter).
+  - Invalid `pageSize=0` returns 400 (the
+    `PaginationValidationException` flow).
+- `examples/pagination/README.md` — append a "Pagination
+  endpoint IT" section.
+- `dev-log/pagination-table-skeleton.md` — mark deferred
+  next-step 4 as SHIPPED.
+- Append a Session 2 row to this plan's Change log.
+
+**Verification:**
+
+- `./gradlew :examples:pagination:spring-service:test` —
+  all green (existing 2 tests + new controller IT).
+
+### Session 3 — `core/react/pagination` library
+
+**Scope:** `core/react/pagination/` (new module)
+
+**Markdown reviewed in-session:** `AGENTS.md` (plugin shape
+section), the existing `core/react/` and `core/spring/`
+parent modules (to confirm Gradle conventions), the MUI X
+DataGrid 2026 docs (server-side pagination story),
+`dev-log/react-openapi-client-pickup.md` (deferred-steps 5, 7).
+
+**Changes:**
+
+- `core/react/pagination/build.gradle` — new module.
+  Depends on:
+  - `@mui/x-data-grid` (Community)
+  - `@emotion/react`, `@emotion/styled` (MUI peer)
+  - `@tanstack/react-query` (peer — we expose a
+    `useQuery`-aware variant of `fetchPage` but the
+    library does not bundle the runtime)
+  - `react`, `react-dom` (peer)
+  - Any shared utilities from `@archipelago/react-lib`
+    (TBD in-session)
+- `core/react/pagination/src/main/tsx/PaginatedTable.tsx` —
+  generic `<PaginatedTable<TRow>>` wrapper. Props:
+  - `columns: GridColDef[]`
+  - `fetchPage: (req: PaginationRequest) => Promise<PaginationResponse<TRow>>`
+  - `getRowId: (row: TRow) => string`
+  - `initialPageSize?: number` (default 10)
+  - Optional: `filterCriteria?: FilterCriteria[]`
+
+  Internal:
+  - MUI `paginationMode="server"`, `sortingMode="server"`,
+    `rowCount={response.totalCount}`,
+    `rows={response.items}`.
+  - Maps MUI's `paginationModel` + `sortModel` to
+    `PaginationRequest` via the pure adapter module.
+  - Handles `isLoading` (no rows yet) and `isError` (MUI's
+    `slots.noRowsOverlay`).
+  - No dependency on any specific generated client.
+
+- `core/react/pagination/src/main/tsx/adapter.ts` — pure
+  structural adapter (no React, no MUI):
+  - `muiPaginationToRequest(model, sortModel, filterCriteria?)` →
+    `PaginationRequest`
+  - `paginationResponseToMuiRowCount(response)` → `number`
+  - `muiSortModelToSortBy(sortModel)` → `SortBy[]`
+  - Unit-testable in isolation.
+
+- `core/react/pagination/README.md` — documents the
+  `fetchPage` contract: "this library expects a
+  `(PaginationRequest) => Promise<PaginationResponse<TRow>>`
+  function. Any caller that can produce that shape can use
+  `<PaginatedTable>`. No dependency on a specific generated
+  client."
+
+- `core/react/pagination/src/test/tsx/adapter.test.ts` —
+  Vitest, 4-6 cases covering pagination, sort, filter
+  round-trips.
+
+- `core/react/pagination/src/test/tsx/PaginatedTable.test.tsx` —
+  RTL with a mock `fetchPage`. Asserts the grid receives
+  the right `paginationModel`, `sortModel`, `rowCount`,
+  and `rows` for a sequence of state changes.
+
+- `settings.gradle` — `include('core:react:pagination')`.
+
+- `dev-log/pagination-table-skeleton.md` — mark deferred
+  next-step 5 as SHIPPED.
+
+- Append a Session 3 row to this plan's Change log.
+
+**Verification:**
+
+- `./gradlew :core:react:pagination:test` — all green.
+- `./gradlew :core:react:pagination:build` — green.
+
+### Session 4 — `examples/pagination/react-ui` consumer
+
+**Scope:** `examples/pagination/react-ui/src/`
+
+**Markdown reviewed in-session:** the existing
+`{HelloPanel,main,index}.ts` (consumer pattern), the
+generated `sdk.gen.ts` + `types.gen.ts` (read-only downstream
+of the SDK), `dev-log/react-openapi-client-pickup.md` (Bug 8
+workaround pattern), `dev-log/bug-8-tanstack-hooks-investigation.md`
+(`HelloPanel`'s `useState` state machine as a model).
+
+**Changes:**
+
+- `examples/pagination/react-ui/src/PaginationTableDemo.tsx`
+  (new) — `useSeashellPage()` hook: a hand-rolled
+  `useQuery` wrapper around the generated `postSeashellPage`
+  SDK function. Returns
+  `{ data, isLoading, error, refetch, paginationModel, sortModel, setPaginationModel, setSortModel }`
+  — the shape `<PaginatedTable>` expects. Columns: `beach`,
+  `species`, `color`, `size`, `discoveredOn`. Renders
+  `<PaginatedTable>` with the hook.
+
+- `examples/pagination/react-ui/src/main.tsx` — mount
+  `<PaginationTableDemo />` next to the existing
+  `<HelloPanel />` (the dev shell shows both endpoints).
+
+- `examples/pagination/react-ui/src/index.ts` — export
+  `PaginationTableDemo`.
+
+- `examples/pagination/react-ui/package.json` — add:
+  - `@mui/x-data-grid` (Community)
+  - `@emotion/react`, `@emotion/styled` (MUI peer deps)
+  - workspace dep on `@archipelago/core-react-pagination`
+
+- `examples/pagination/react-ui/vite.config.ts` — confirm
+  the existing `/api` proxy covers the new path
+  (`/api/seashell/page`).
+
+- `dev-log/react-openapi-client-pickup.md` — append a
+  pointer entry to this plan file (matches the Bug 8
+  session's pattern).
+
+- Append a Session 4 row to this plan's Change log.
+
+**Verification:**
+
+- `docker compose up -d` (Postgres on `localhost:5432`).
+- `./gradlew :examples:pagination:spring-service:bootRun`
+  in one terminal.
+- `pnpm run dev` (or `./gradlew ... :pnpmRun --args dev`)
+  in the `pagination/react-ui` dir in another.
+- Open `http://localhost:5173/`, observe the grid
+  renders with 100 rows, sort by `species` works, page
+  size 10 jumps to page 2 with rows 11-20, `totalCount`
+  stays at 100, "Click button to call /api/hello" still
+  works (the `HelloPanel` smoke test is preserved).
+
+### Session 5 — verify, document, dev-log
+
+**Scope:** `dev-log/`, `examples/pagination/README.md`.
+
+**Markdown reviewed in-session:** this plan file
+(re-read), Bug 8 dev-log (re-read),
+`pagination-table-skeleton.md` (re-read).
+
+**Changes:**
+
+- `examples/pagination/README.md` — update the Status
+  section to mark the pagination endpoint + grid adapter
+  as shipped. Update the "What this example demonstrates"
+  bullets to mention the `core/react/pagination` library.
+- `dev-log/pagination-table-skeleton.md` — final pass to
+  mark all relevant deferred next-steps as SHIPPED, and
+  add a pointer to this plan file.
+- `dev-log/react-openapi-client-pickup.md` — append a
+  pointer entry (or extend the Session 4 one) to this
+  plan file.
+- If Bug 8 surfaced a new finding during Session 1's
+  regenerate, update
+  `dev-log/bug-8-tanstack-hooks-investigation.md`
+  accordingly. Otherwise no Bug 8 change.
+- Append a Session 5 row to this plan's Change log.
+
+**Verification:**
+
+- Full end-to-end smoke (docker compose + `bootRun` +
+  `pnpm dev`) on a clean clone of the repo.
+- Optional: a fed-module load that imports
+  `<PaginatedTable>` from `@archipelago/core-react-pagination`
+  and provides its own `fetchPage` — confirms the
+  library's no-generated-client contract. (Out of scope
+  for this plan's happy path; mentioned for Session 5's
+  "is the lib reusable?" check.)
+
+## Bug 8 upstream report draft
+
+To be filed at `https://github.com/hey-api/hey-api/issues`
+by the user. The findings are copied from
+`dev-log/bug-8-tanstack-hooks-investigation.md`.
+
+> **Title:** `@hey-api/openapi-ts` v0.66.7 crashes on
+> `PaginationRequest` with `start` field; v0.99.0's
+> TanStack Query plugin is a rename stub
+>
+> **Environment:** `@hey-api/openapi-ts@0.66.7`, Node 20,
+> spec with a POST endpoint whose request body has a
+> `start` field (any of `start` / `page` / `offset` /
+> `cursor` / `after` / `before` triggers this).
+>
+> **Reproduction:**
+>
+> 1. `pnpm add -D @hey-api/openapi-ts@^0.66.0`
+> 2. Add an OpenAPI operation with a request body schema
+>    that has a `start` property.
+> 3. Run `openapi-ts -c @hey-api/client-fetch -f
+>    ./openapi-ts.config.ts` with `'@tanstack/react-query'`
+>    in the plugins list.
+> 4. Crash:
+>    `TypeError: Cannot read properties of undefined
+>    (reading 'start')` at
+>    `src/openApi/3.1.x/parser/mediaType.ts` inside
+>    `mediaTypeObject({content: ref.content})`.
+>
+> **Expected:** Plugin emits a typed SDK and
+> `use<OperationId>` / `<operationId>Options` /
+> `<operationId>QueryKey` hooks.
+>
+> **Actual:** Three independent defects:
+>
+> 1. **v0.99.0's `tanstackReactQuery` is a rename stub.**
+>    The doc page at
+>    `https://heyapi.dev/openapi-ts/plugins/tanstack-query`
+>    lists the plugin as a native emitter, but the
+>    v0.99.0 release does not ship the plugin code. v0.66.7
+>    ships the code (see
+>    `src/plugins/@tanstack/query-core/plugin.ts`) but it
+>    crashes on our spec (see #2 and #3).
+>
+> 2. **v0.66.7 `src/openApi/3.1.x/parser/mediaType.ts`
+>    null-check bug.** `mediaTypeObject` iterates with
+>    `for (const mediaType in content)`, but the caller
+>    passes `ref.content` for a parameter ref, which is
+>    `undefined`. Fix: add `if (!content) return undefined;`
+>    before the `for...in` loop.
+>
+> 3. **v0.66.7 `bin/index.cjs` (lines 96-107) clobbers
+>    `userConfig.plugins` when `-c <client>` is passed.**
+>    When `userConfig.client` is set AND
+>    `userConfig.plugins` was loaded from the config
+>    file, the current code REPLACES the plugins array
+>    with `['@hey-api/typescript', '@hey-api/sdk']` and
+>    appends the client. Fix: merge rather than replace
+>    when both `userConfig.client` and
+>    `userConfig.plugins` are set:
+>    ```js
+>    if (userConfig.client && !params.plugins) {
+>      userConfig.plugins = Array.from(new Set([
+>        ...(userConfig.plugins ?? []),
+>        ...['@hey-api/typescript', '@hey-api/sdk'],
+>      ]));
+>    }
+>    ```
+>
+> **Impact:** Any spec with a paginated endpoint (which
+> is most production APIs) is unusable with the v0.66 →
+> v0.99 line.
+
+## Out of scope (deferred to follow-up sessions)
+
+- **Dynamic `FilterCriteria` wiring in the BFF.** The
+  repository accepts the `filterCriteria` field today but
+  the SQL is `WHERE 1=1`. A future session wires
+  `JpaSpecificationExecutor<SeaShell>` + `Specification`
+  build. The Session 2 IT asserts the empty-wiring path
+  doesn't break the query.
+- **Federation singleton entry for `@mui/x-data-grid`**
+  (deferred-step 7 in
+  `dev-log/pagination-table-skeleton.md`).
+- **Switching the consumer from hand-rolled `useQuery`
+  to the generated `useGetPage` / `getPageOptions` /
+  `getPageQueryKey` hooks** — deferred until upstream
+  Hey API ships a working TanStack plugin (Bug 8
+  recommended-next-step #1).
+- **Replacing `@hey-api/openapi-ts` with another
+  generator** — only if Bug 8 stays unfixed past the
+  next upstream release cycle. The candidates are
+  Orval, Kubb, or `openapi-fetch` + `openapi-react-query`
+  (per
+  `dev-log/react-openapi-client-pickup.md` lines 24-32).
+  This is an evaluation, not an action in this plan.
+
+## Open questions
+
+1. **Bug 8 upstream bug report — should the Session 1
+   work include the actual GitHub filing, or just the
+   draft text?** Default: Session 1 includes the draft
+   text (in this plan file under "Bug 8 upstream report
+   draft"). The user files the issue on GitHub.
+2. **The Bug 8 stripper's `exampleSetFlag` removal is a
+   one-key list.** Springdoc specs also have fields like
+   `x-extension-openapi`, `x-internal`, etc. that future
+   Hey API versions may also choke on. Add them
+   defensively to the stripper in a follow-up? Default:
+   leave the list minimal; add keys reactively when a
+   new crash surfaces.
+3. **Should `core/react/pagination` export a
+   `usePaginatedQuery` hook** (built on `@tanstack/react-query`'s
+   `useQuery`)? Or stay strictly UI-level and let each
+   consumer write its own hook? Default: stay UI-level
+   for this plan. The Session 4 consumer's
+   `useSeashellPage` is the only caller, and the
+   `fetchPage` prop signature keeps the library decoupled
+   from any specific generator.
+
+## Change log
+
+| File | Date/Time (EDT) | Description |
+|------|-----------------|-------------|
+| `dev-log/pagination-end-to-end-plan.md` | 2026-08-21 14:30 | New. Five-session plan for the deferred work in `dev-log/pagination-table-skeleton.md` items 2-7. TanStack stays in `openapi-ts.config.ts`; consumer uses a hand-rolled `useQuery` wrapper (Bug 8 workaround). Bug 8 upstream report draft included. |

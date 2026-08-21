@@ -1784,6 +1784,65 @@ SDK's own types are usable.
 | `build-plugin/src/test/groovy/com/archipelago/plugins/react/OpenApiClientSupportTest.groovy` | 2026-08-21 11:05 | 4 new tests: `rewriteClientGenCreateConfig_stripsCreateConfigWrapper` (positive case — broken generator output → fixed; also asserts the import line has `createConfig` stripped), `rewriteClientGenCreateConfig_isIdempotent` (no-op on already-fixed file), `rewriteClientGenCreateConfig_missingClientGenIsNoOp` (defensive — skip on missing file), `rewriteClientGenCreateConfig_preservesBaseUrlInWrapper` (documents the ordering contract: the createConfig rewrite preserves whatever `baseUrl` literal is inside the wrapper; the baseUrl rewrite must run first if the consumer needs that to be the consumer's `bffBaseUrl`). The `FIXED_CLIENT_GEN` constant was updated to match the fully-fixed output (no `createConfig` in the import line either), so the idempotency test reflects the post-rewrite state. 27 → 31 tests, all green. |
 | `examples/pagination/react-ui/src/HelloPanel.tsx` | 2026-08-21 11:05 | Replaced the `useEffect` auto-call with a click-driven `<button>Call /api/hello</button>`. The onClick handler sets `status: 'loading'`, awaits `hello()`, then transitions to `ok` (with `data` rendered) or `error` (with `error` rendered). The button is disabled during the loading state and stays visible across all states so the user can retry. Removed the explicit `HelloResult` workaround type — the post-rewrite `client.gen.ts` makes the SDK's own types usable from the consumer. |
 | `examples/pagination/react-ui/src/api/generated/client.gen.ts` | 2026-08-21 11:05 | Hand-rewritten (in addition to the plugin-side fix) to drop the broken `createConfig<ClientOptions>({...})` wrapper and produce `createClient({ baseUrl: 'http://localhost:8080' })`. The import line no longer references `createConfig`. The next `pnpm run generate:api` or `gradlew :generateReactApiClient` will reproduce the same shape via the new `doLast` rewrite pass. |
-| `dev-log/react-openapi-client-pickup.md` | 2026-08-21 11:05 | This entry. Closes Bug 12 (the v0.66.7 generator emits a `createConfig` call that the v0.1.x runtime can't resolve; the plugin-side `rewriteClientGenCreateConfig` pass drops the wrapper). Documents the click-driven `HelloPanel` and the end-to-end smoke verification (BFF + Vite + curl). |
+| `dev-log/react-openapi-client-pickup.md` | 2026-08-21 12:10 | This entry. Closes Bug 12 (the v0.66.7 generator emits a `createConfig` call that the v0.1.x runtime can't resolve; the plugin-side `rewriteClientGenCreateConfig` pass drops the wrapper). Documents the click-driven `HelloPanel` and the end-to-end smoke verification (BFF + Vite + curl). |
+
+## Step 5: Bug 8 — TanStack Query hook emission (partial fix session, 2026-08-21 12:10 EDT)
+
+**This session landed a partial Bug 8 fix.** The full investigation
++ findings live in
+[`bug-8-tanstack-hooks-investigation.md`](./bug-8-tanstack-hooks-investigation.md).
+The TL;DR:
+
+- **The v0.66.7 → v0.99.0 bump proposed in this dev-log's
+  Session 2 doesn't work.** v0.99.0 is the latest stable on
+  npm and is a doc-only release for the TanStack plugin (its
+  `tanstackReactQuery` helper is a trivial rename stub in
+  `@hey-api/shared@0.5.0`; no actual plugin code is shipped).
+  End-to-end verified on the testbed.
+- **A separate, real v0.66.7 upstream bug** in
+  `src/openApi/3.1.x/parser/mediaType.ts` (the
+  `for (const mediaType in content)` loop crashes when
+  `content` is `undefined`) blocks the v0.66.7 TanStack
+  plugin from running end-to-end on the testbed's spec
+  structure. The dev-log's previous Bug 8 hypothesis
+  (Springdoc's `exampleSetFlag` field) was the **secondary**
+  trigger; the primary trigger is the upstream IR bug.
+- **A third upstream bug** in v0.66.7's `bin/index.cjs` (lines
+  96-107) silently overwrites the config file's `plugins:`
+  array when `-c <client>` is passed. The Bug 7b workaround
+  (using `-c`) **actively blocks** the TanStack plugin.
+
+What this session DID fix (the stripper): a new
+`OpenApiClientSupport.stripNonStandardOpenApiFields` method +
+`executeStripNonStandardOpenApiFields` executor + a
+`build/openapi-stripped/<specName>.json` file that the
+generated `openapi-ts.config.ts` references. The stripper
+runs in the task's `doLast` BEFORE the `pnpm run generate:api`
+call and recursively removes every key in
+`OpenApiClientSupport.NON_STANDARD_OPENAPI_FIELDS` (currently
+`['exampleSetFlag']`). End-to-end verified: 33 `exampleSetFlag`
+keys are removed from the BFF's `openapi.json` per task run;
+the stripped file has 0 `exampleSetFlag` keys; the BFF's
+original `openapi.json` is left untouched (the stripped
+copy lives under `<consumer>/build/openapi-stripped/`).
+
+The TanStack Query hooks themselves are **NOT** emitted by
+v0.66.7 because of the two upstream bugs above. The
+hand-rolled `useEffect` / `useState` in `HelloPanel.tsx`
+remains the only option until upstream ships a working
+v0.99.x or v1.x release. Forwarded to the next session:
+
+1. File the upstream bug report (three concrete findings, see
+   `bug-8-tanstack-hooks-investigation.md`).
+2. Once upstream fixes land, re-bump `OPENAPI_TS_VERSION` to
+   `^0.99.0` and flip the
+   `patchPackageJson_openapiTsVersionIsV0_66` test to assert
+   on the v0.99 line.
+3. Port the atoll shell consumers (currently commented out in
+   `settings.gradle`) to the new opt-in plugin shape.
+4. Bug 9 (devDep version-pin idempotency) — unchanged from
+   the previous session's forwarding.
+
+`./gradlew :build-plugin:build` — 41 tests, all green.
 
 

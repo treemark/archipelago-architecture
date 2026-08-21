@@ -336,15 +336,26 @@ class OpenApiClientSupportTest {
 
     @Test
     void provisionOpenApiTsConfig_siblingSpecUsesRelativePath() {
-        // Bug 4 follow-up: the BFF's openapi.json lives in a
-        // sibling directory (e.g.
-        // examples/pagination/react-ui ↔
+        // Bug 4 follow-up + Bug 8 fix (2026-08-21): the
+        // BFF's openapi.json lives in a sibling directory
+        // (e.g. examples/pagination/react-ui ↔
         // examples/pagination/spring-service/build/openapi/openapi.json).
-        // The provisioner must emit a `../`-prefixed relative
-        // path so the config is portable across machines / CI
-        // (an absolute macOS path is what broke CI on the
-        // original buggy version). Mirrors the testbed layout
-        // exactly.
+        // The provisioner must NOT emit the absolute BFF
+        // path (which would break CI on different machines).
+        //
+        // Bug 8 changed the target: the `input:` value
+        // now points at the *stripped* spec under
+        // `build/openapi-stripped/<specName>.json` (which
+        // is a descendant of the consumer's projectDir,
+        // so the path is just `build/...` with no `../`).
+        // The sibling-relative BFF path is still in play
+        // at runtime — the stripper reads the BFF's spec
+        // at task execution time and writes the stripped
+        // copy. This test pins the post-Bug-8 behaviour:
+        // the `input:` line in the generated config is a
+        // descendant path (no `..`), so the openapi-ts
+        // CLI can find it regardless of where the repo
+        // is checked out.
         def parentDir = tmp.newFolder('pagination')
         def reactUiDir = new File(parentDir, 'react-ui')
         def springServiceDir = new File(parentDir, 'spring-service')
@@ -364,19 +375,24 @@ class OpenApiClientSupportTest {
         assertTrue(configFile.exists())
         def text = configFile.text
         // The key assertion: the `input:` value is the
-        // SIBLING-relative path, not the absolute path. The
-        // string is wrapped in single quotes per the v0.66+
-        // `input: '<path>'` config schema (Bug 7 fix). Use
-        // a line-anchored regex so the Javadoc comment
-        // block (which legitimately mentions the old
-        // `inputs: { name: '...' }` shape for context) does
-        // not false-positive the search.
+        // stripped descendant path (Bug 8), not the
+        // sibling-relative raw BFF path (Bug 4). The
+        // string is wrapped in single quotes per the
+        // v0.66+ `input: '<path>'` config schema (Bug
+        // 7). Use a line-anchored regex so the Javadoc
+        // comment block (which legitimately mentions the
+        // old `inputs: { name: '...' }` shape for
+        // context) does not false-positive the search.
         assertTrue(
-            "Expected sibling-relative path; got: ${text}",
+            "Expected stripped descendant path; got: ${text}",
             Pattern.compile(
-                "^\\s*input:\\s*'\\.\\./spring-service/build/openapi/openapi\\.json'",
+                "^\\s*input:\\s*'build/openapi-stripped/default\\.json'",
                 Pattern.MULTILINE
             ).matcher(text).find()
+        )
+        assertFalse(
+            "Must NOT emit the raw sibling BFF path; got: ${text}",
+            text.contains("../spring-service/build/openapi/openapi.json")
         )
         assertFalse(
             "Must NOT emit absolute path; got: ${text}",
@@ -779,6 +795,54 @@ class OpenApiClientSupportTest {
     }
 
     @Test
+    void patchPackageJson_openapiTsVersionIsV0_66() {
+        // Bug 8 fix (2026-08-21): the @hey-api/openapi-ts
+        // devDep is pinned to ^0.66.0. The v0.99.0 line was
+        // tried and reverted (v0.99.0's `tanstackReactQuery`
+        // helper is a trivial rename stub in
+        // @hey-api/shared@0.5.0 — no actual plugin code, no
+        // useQuery emission). The v0.66 line is the latest
+        // stable line that ships a TanStack plugin; the
+        // v0.66.7 plugin emits `*Options` / `useHello`-style
+        // hooks as long as the input `openapi.json` doesn't
+        // have non-standard fields like `exampleSetFlag` (we
+        // strip those — see
+        // `stripNonStandardOpenApiFields`).
+        def projectDir = tmp.newFolder('react-ui-openapi-ts-version')
+        def pkg = new File(projectDir, 'package.json')
+        pkg.text = '{ "name": "t", "version": "0.0.1", ' +
+                   '"devDependencies": { "typescript": "^5.4.0" } }'
+        def specFile = new File(projectDir, 'spec.json')
+        def project = makeProjectWithDsl(projectDir, [
+            target: 'fetch+tanstack-query'
+        ])
+        addDefaultSpec(project, specFile)
+        def config = OpenApiClientSupport.configure(project)
+        OpenApiClientSupport.patchPackageJson(
+            project, config, project.logger
+        )
+        def text = pkg.text
+        // The CLI is pinned to ^0.66.0 (not the latest 0.99.0
+        // line which doesn't ship the TanStack plugin).
+        assertTrue(
+            "Expected ^0.66.0 CLI pin (Bug 8 stay-on-v0.66); " +
+            "got: ${text}",
+            Pattern.compile(
+                '"@hey-api/openapi-ts"\\s*:\\s*"\\^0\\.66\\.0"'
+            ).matcher(text).find()
+        )
+        // Sanity: the v0.99 pin must not appear.
+        assertFalse(
+            "Must NOT pin @hey-api/openapi-ts to ^0.99.0 " +
+            "(v0.99.0's tanstackReactQuery helper is a stub; " +
+            "no useQuery emission); got: ${text}",
+            Pattern.compile(
+                '"@hey-api/openapi-ts"\\s*:\\s*"\\^0\\.99\\.0"'
+            ).matcher(text).find()
+        )
+    }
+
+    @Test
     void patchPackageJson_isIdempotent() {
         def projectDir = tmp.newFolder('react-ui')
         def pkg = new File(projectDir, 'package.json')
@@ -826,6 +890,299 @@ class OpenApiClientSupportTest {
         } catch (IllegalStateException e) {
             assertTrue(e.message.contains('package.json'))
         }
+    }
+
+    // ── stripNonStandardOpenApiFields ─────────────────────────────
+
+    @Test
+    void stripNonStandardOpenApiFields_removesAllInstances() {
+        // Bug 8 fix (2026-08-21): the stripper walks
+        // the JSON tree and removes every key in the
+        // field list (e.g. 'exampleSetFlag') from every
+        // object node, returning the count of keys
+        // removed.
+        def projectDir = tmp.newFolder('react-ui-strip')
+        def source = new File(projectDir, 'openapi.json')
+        source.text = '''\
+            {
+              "openapi": "3.1.0",
+              "info": {"title": "t", "version": "v0", "exampleSetFlag": false},
+              "paths": {
+                "/x": {
+                  "get": {
+                    "exampleSetFlag": false,
+                    "parameters": [{
+                      "name": "p",
+                      "in": "query",
+                      "schema": {"type": "string", "exampleSetFlag": false}
+                    }],
+                    "responses": {"200": {"description": "OK"}}
+                  }
+                }
+              }
+            }
+            '''
+        def destination = new File(projectDir, 'stripped.json')
+        int removed = OpenApiClientSupport.stripNonStandardOpenApiFields(
+            source, destination, OpenApiClientSupport.NON_STANDARD_OPENAPI_FIELDS
+        )
+        // 3 exampleSetFlag keys (info, get, schema).
+        assertEquals(3, removed)
+        assertTrue(destination.exists())
+        def text = destination.text
+        assertFalse(
+            "Stripped output must not contain exampleSetFlag; got: ${text}",
+            text.contains('exampleSetFlag')
+        )
+        // Other fields preserved.
+        assertTrue(text.contains('"openapi": "3.1.0"'))
+        assertTrue(text.contains('"title": "t"'))
+        assertTrue(text.contains('"name": "p"'))
+    }
+
+    @Test
+    void stripNonStandardOpenApiFields_isIdempotent() {
+        // Running the stripper twice in a row must
+        // produce a byte-identical destination on the
+        // second call (no write = no mtime change).
+        // The second call's return value is the
+        // "would-be-removed" count from a fresh walk
+        // of the SOURCE (which is still 1, because the
+        // source still has `exampleSetFlag: false` —
+        // the stripper never mutates the source), but
+        // the side effect is the same: the destination
+        // is left untouched.
+        def projectDir = tmp.newFolder('react-ui-strip-idem')
+        def source = new File(projectDir, 'openapi.json')
+        source.text = '''\
+            {"info": {"exampleSetFlag": false, "title": "t"}, "openapi": "3.1.0"}
+            '''
+        def destination = new File(projectDir, 'stripped.json')
+        def first = OpenApiClientSupport.stripNonStandardOpenApiFields(
+            source, destination, OpenApiClientSupport.NON_STANDARD_OPENAPI_FIELDS
+        )
+        def firstContent = destination.text
+        long firstMtime = destination.lastModified()
+        // Tiny sleep to make a same-millisecond mtime
+        // collision impossible on slow CI.
+        Thread.sleep(20)
+        def second = OpenApiClientSupport.stripNonStandardOpenApiFields(
+            source, destination, OpenApiClientSupport.NON_STANDARD_OPENAPI_FIELDS
+        )
+        // Content is unchanged.
+        assertEquals(firstContent, destination.text)
+        // mtime is unchanged (no needless rewrite —
+        // the destination is byte-identical to what
+        // the second stripper run would have written).
+        assertEquals(firstMtime, destination.lastModified())
+        // Both calls return 1 (one exampleSetFlag in
+        // the source) — the stripper does NOT re-zero
+        // the count on the up-to-date short-circuit,
+        // because the count is computed before the
+        // write and is a property of the source, not
+        // the destination.
+        assertEquals(1, first)
+        assertEquals(1, second)
+    }
+
+    @Test
+    void stripNonStandardOpenApiFields_zeroRemovalsStillCopiesFile() {
+        // When the source has no non-standard fields,
+        // the destination is created (so the
+        // openapi-ts CLI has something to read on the
+        // first run) but it is a verbatim copy of the
+        // source.
+        def projectDir = tmp.newFolder('react-ui-strip-clean')
+        def source = new File(projectDir, 'openapi.json')
+        source.text = '{"info": {"title": "t"}, "openapi": "3.1.0"}\n'
+        def destination = new File(projectDir, 'stripped.json')
+        int removed = OpenApiClientSupport.stripNonStandardOpenApiFields(
+            source, destination, OpenApiClientSupport.NON_STANDARD_OPENAPI_FIELDS
+        )
+        assertEquals(0, removed)
+        assertTrue(destination.exists())
+        assertEquals(source.text, destination.text)
+    }
+
+    @Test
+    void stripNonStandardOpenApiFields_missingSourceIsNoOp() {
+        // Defensive: a fresh clone before the BFF's
+        // generateOpenApi task has run will not have
+        // the source spec yet. The stripper must not
+        // throw.
+        def projectDir = tmp.newFolder('react-ui-strip-missing')
+        def source = new File(projectDir, 'openapi.json')
+        // Don't create the source file.
+        def destination = new File(projectDir, 'stripped.json')
+        int removed = OpenApiClientSupport.stripNonStandardOpenApiFields(
+            source, destination, OpenApiClientSupport.NON_STANDARD_OPENAPI_FIELDS
+        )
+        assertEquals(0, removed)
+        assertFalse(destination.exists())
+    }
+
+    @Test
+    void stripNonStandardOpenApiFields_nestedInArrays() {
+        // Springdoc puts the `exampleSetFlag` field on
+        // individual array items (e.g. the `items`
+        // sub-schema of an array-typed parameter). The
+        // stripper must walk into arrays, not just
+        // top-level objects.
+        def projectDir = tmp.newFolder('react-ui-strip-array')
+        def source = new File(projectDir, 'openapi.json')
+        source.text = '''\
+            {
+              "components": {
+                "schemas": {
+                  "Item": {"type": "string", "exampleSetFlag": false},
+                  "List": {"type": "array", "items": {"$ref": "#/components/schemas/Item"}}
+                }
+              },
+              "paths": {
+                "/list": {
+                  "post": {
+                    "requestBody": {
+                      "content": {
+                        "application/json": {
+                          "schema": {
+                            "type": "array",
+                            "items": {
+                              "$ref": "#/components/schemas/Item",
+                              "exampleSetFlag": false
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+            '''
+        def destination = new File(projectDir, 'stripped.json')
+        int removed = OpenApiClientSupport.stripNonStandardOpenApiFields(
+            source, destination, OpenApiClientSupport.NON_STANDARD_OPENAPI_FIELDS
+        )
+        // 2 exampleSetFlag keys: the Item schema and
+        // the post / request body items schema.
+        assertEquals(2, removed)
+        def text = destination.text
+        assertFalse(
+            "Stripped output must not contain exampleSetFlag; got: ${text}",
+            text.contains('exampleSetFlag')
+        )
+    }
+
+    @Test
+    void stripNonStandardOpenApiFields_namedFieldListIsRespected() {
+        // The caller can pass a custom field-name list
+        // (not just NON_STANDARD_OPENAPI_FIELDS). This
+        // test passes an alternative list
+        // ['keepMeFlag'] and verifies ONLY that field
+        // is stripped, not the Springdoc
+        // 'exampleSetFlag' field.
+        def projectDir = tmp.newFolder('react-ui-strip-named')
+        def source = new File(projectDir, 'openapi.json')
+        source.text = '{"a": {"keepMeFlag": 1, "exampleSetFlag": false}}\n'
+        def destination = new File(projectDir, 'stripped.json')
+        int removed = OpenApiClientSupport.stripNonStandardOpenApiFields(
+            source, destination, ['keepMeFlag']
+        )
+        assertEquals(1, removed)
+        def text = destination.text
+        assertFalse(text.contains('keepMeFlag'))
+        // exampleSetFlag is left in place because the
+        // caller didn't ask for it.
+        assertTrue(
+            "exampleSetFlag should be left in place; got: ${text}",
+            text.contains('exampleSetFlag')
+        )
+    }
+
+    @Test
+    void executeStripNonStandardOpenApiFields_runsForEverySpec() {
+        // Bug 8 fix (2026-08-21): the per-spec executor
+        // iterates over config.specs and runs the
+        // stripper for each, writing to
+        // build/openapi-stripped/<specName>.json.
+        def projectDir = tmp.newFolder('react-ui-exec-strip')
+        def defaultSpec = new File(projectDir, 'bff/openapi.json')
+        defaultSpec.parentFile.mkdirs()
+        defaultSpec.text = '{"info": {"exampleSetFlag": false, "title": "default"}}\n'
+        def coreSpec = new File(projectDir, 'core-bff/openapi.json')
+        coreSpec.parentFile.mkdirs()
+        coreSpec.text = '{"info": {"exampleSetFlag": false, "title": "core"}}\n'
+        def project = makeProjectWithDsl(projectDir)
+        project.openapiClient.specs {
+            spec('default') {
+                specFile = defaultSpec
+                bffBaseUrl = 'http://localhost:8080'
+            }
+            spec('core') {
+                specFile = coreSpec
+                bffBaseUrl = 'http://localhost:9090'
+            }
+        }
+        def config = OpenApiClientSupport.configure(project)
+        OpenApiClientSupport.executeStripNonStandardOpenApiFields(
+            project, config, project.logger
+        )
+        def defaultStripped = new File(
+            projectDir, 'build/openapi-stripped/default.json'
+        )
+        def coreStripped = new File(
+            projectDir, 'build/openapi-stripped/core.json'
+        )
+        assertTrue('default stripped file must exist', defaultStripped.exists())
+        assertTrue('core stripped file must exist', coreStripped.exists())
+        assertFalse(defaultStripped.text.contains('exampleSetFlag'))
+        assertFalse(coreStripped.text.contains('exampleSetFlag'))
+        assertTrue(defaultStripped.text.contains('"title": "default"'))
+        assertTrue(coreStripped.text.contains('"title": "core"'))
+    }
+
+    @Test
+    void strippedSpecRelFor_returnsStableBuildPath() {
+        // Bug 8 fix (2026-08-21): the stripped spec
+        // path is deterministic so the generated
+        // openapi-ts.config.ts can reference it
+        // statically. The path is
+        // build/openapi-stripped/<specName>.json
+        // relative to the consumer's projectDir.
+        def projectDir = tmp.newFolder('react-ui-rel-strip')
+        def project = makeProjectWithDsl(projectDir)
+        def entry = new OpenApiClientExtension.SpecEntry(
+            name: 'default',
+            specFile: new File(projectDir, 'bff/openapi.json'),
+            bffBaseUrl: 'http://localhost:8080'
+        )
+        def rel = OpenApiClientSupport.strippedSpecRelFor(project, entry)
+        assertEquals(
+            'relative path must be under build/openapi-stripped/',
+            'build/openapi-stripped/default.json',
+            rel
+        )
+    }
+
+    @Test
+    void nonStandardOpenApiFields_containsExampleSetFlag() {
+        // Pin the constant surface so a future
+        // accidental rename of the field name (or
+        // removal of the only entry) is caught. The
+        // Springdoc generator emits `exampleSetFlag`
+        // (verified end-to-end on the testbed's
+        // openapi.json — 30+ instances across
+        // schemas, parameters, and response
+        // wrappers).
+        assertTrue(
+            "NON_STANDARD_OPENAPI_FIELDS must contain " +
+            "'exampleSetFlag' (Springdoc's non-standard " +
+            "field that crashes the v0.66.7 TanStack " +
+            "Query plugin); got: " +
+            OpenApiClientSupport.NON_STANDARD_OPENAPI_FIELDS,
+            OpenApiClientSupport.NON_STANDARD_OPENAPI_FIELDS
+                .contains('exampleSetFlag')
+        )
     }
 
     // ── VALID_TARGETS surface ─────────────────────────────────────

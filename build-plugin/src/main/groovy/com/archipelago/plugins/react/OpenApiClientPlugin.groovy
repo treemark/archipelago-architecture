@@ -164,6 +164,22 @@ class OpenApiClientPlugin implements Plugin<Project> {
                 )
             }
             task.doLast {
+                // Bug 8 fix (2026-08-21): strip the
+                // Springdoc non-standard `exampleSetFlag`
+                // field from the BFF's openapi.json BEFORE
+                // the pnpm run. The v0.66.7 TanStack Query
+                // plugin crashes on the unstripped spec with
+                // "Cannot read properties of undefined
+                // (reading 'start')". The stripped copy
+                // lives at
+                // build/openapi-stripped/<specName>.json and
+                // is what `openapi-ts.config.ts` points at.
+                // Idempotent: no-op if the stripped file
+                // already matches the source.
+                def cfg = OpenApiClientSupport.configure(project)
+                OpenApiClientSupport.executeStripNonStandardOpenApiFields(
+                    project, cfg, project.logger
+                )
                 def pnpmExec = ApiClientSupport.resolvePnpmExec(project)
                 ShellUtils.execute(
                     [pnpmExec, 'run', 'generate:api'] as String[],
@@ -182,8 +198,9 @@ class OpenApiClientPlugin implements Plugin<Project> {
                 // which it does after the pnpm run). See
                 // `OpenApiClientSupport.rewriteClientGenBaseUrl`
                 // for the full rationale and the v0.66.7
-                // v0.99+ compatibility notes.
-                def cfg = OpenApiClientSupport.configure(project)
+                // v0.99+ compatibility notes. The `cfg`
+                // variable was already declared above for
+                // the Bug 8 strip step.
                 OpenApiClientSupport.rewriteClientGenBaseUrl(
                     project, cfg, project.logger
                 )
@@ -265,6 +282,28 @@ class OpenApiClientPlugin implements Plugin<Project> {
                 task.inputs.file(project.file('openapi-ts.config.ts'))
                     .withPropertyName('openApiTsConfig')
                     .withPathSensitivity(PathSensitivity.NONE)
+
+                // Bug 8 fix (2026-08-21): the stripped spec
+                // files (one per spec, at
+                // build/openapi-stripped/<specName>.json) are
+                // also task OUTPUTS. The stripper is the
+                // first thing the task does (in the doLast
+                // block, before the pnpm call); declaring
+                // the output makes Gradle's incremental build
+                // track the stripper's effect and re-run the
+                // task if the raw spec changes (the input
+                // declaration on `entry.specFile` above
+                // already handles that case, but the
+                // output declaration is required so Gradle
+                // knows the stripper writes to the
+                // build/openapi-stripped/ tree).
+                config.specs.eachWithIndex { entry, idx ->
+                    def strippedFile = project.file(
+                        OpenApiClientSupport.strippedSpecRelFor(project, entry)
+                    )
+                    task.outputs.file(strippedFile)
+                        .withPropertyName("strippedSpec_${entry.name}_${idx}")
+                }
 
                 // One output subdir per spec. The
                 // `@hey-api/openapi-ts` CLI is responsible for

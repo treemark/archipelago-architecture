@@ -28,7 +28,7 @@
         // consumer's `bffBaseUrl` (see
         // `OpenApiClientPlugin.apply`'s task `doLast`).
         export default defineConfig({
-          input: '../spring-service/build/openapi/openapi.json',
+          input: 'build/openapi-stripped/default.json',
           output: 'src/api/generated',
           plugins: [
             '@hey-api/typescript',
