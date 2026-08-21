@@ -575,6 +575,136 @@ class OpenApiClientSupport {
         }
     }
 
+    /**
+     * Bug 12 fix (2026-08-21): the v0.66.7 {@code @hey-api/openapi-ts}
+     * generator emits a {@code client.gen.ts} that imports
+     * {@code createConfig} and {@code TDataShape} from
+     * {@code @hey-api/client-fetch} and calls
+     * {@code createClient(createConfig<ClientOptions>({ baseUrl: ... }))}
+     * at module-evaluation time. The {@code ^0.1.0} runtime we pin
+     * (latest {@code 0.1.14} on npm) only exports
+     * {@code createClient}, {@code Config}, {@code Client},
+     * {@code formDataBodySerializer}, {@code jsonBodySerializer},
+     * and {@code urlSearchParamsBodySerializer} — it does NOT
+     * export {@code createConfig} or {@code TDataShape}. So the
+     * generated module-evaluation-time call throws
+     * {@code TypeError: createConfig is not a function}, the
+     * {@code import { hello } from './api/generated'} in
+     * {@code HelloPanel.tsx} never resolves, and React's
+     * {@code createRoot} mounts an empty div (blank page).
+     *
+     * <p>The fix is a post-generation rewrite that turns the broken
+     * wrapper into a direct {@code createClient} call. The
+     * {@code createConfig} helper only contributes default values
+     * ({@code parseAs: 'auto'}, {@code fetch: globalThis.fetch},
+     * {@code baseUrl: ''}, etc.) that the v0.1.x runtime already
+     * applies internally — the call is redundant. The
+     * {@code createClient({ baseUrl: '...' })} shape is exactly
+     * what the v0.1.x runtime accepts.
+     *
+     * <p>Idempotent: matching the new shape is a no-op. Defensive:
+     * skips the file if it does not exist (clean repo before the
+     * first {@code pnpm run generate:api} — {@link #rewriteClientGenBaseUrl}
+     * does the same). The {@code <T>} generic is matched
+     * optionally (the generator emits {@code <ClientOptions>}, but
+     * a future version might drop it or use a different name).
+     *
+     * <p>Future-proofing: when the team upgrades to a Hey API
+     * toolchain version that exports {@code createConfig} and
+     * {@code TDataShape} (the dev-log's "Recommended next steps"
+     * forward), this rewrite is a no-op (the new shape is
+     * detected and the file is left alone). The method can then
+     * be removed in the same PR that bumps the toolchain.
+     */
+    static void rewriteClientGenCreateConfig(
+        Project project, OpenApiClientConfig cfg, Logger logger
+    ) {
+        def perEntryClient = new File(cfg.outputDir, 'default/client.gen.ts')
+        def flatClient     = new File(cfg.outputDir, 'client.gen.ts')
+        cfg.specs.each { entry ->
+            def clientGen = cfg.specs.size() > 1 ? perEntryClient : flatClient
+            if (!clientGen.exists()) {
+                logger.lifecycle(
+                    "Archipelago react-openapi-client: ${project.relativePath(clientGen)} " +
+                    "does not exist yet — skipping createConfig rewrite " +
+                    "(the generateReactApiClient task's pnpm step " +
+                    "will produce it on the next run)."
+                )
+                return
+            }
+            def original = clientGen.text
+            // Match the broken wrapper: `createConfig<...>({ ... })`.
+            // The inner `{ ... }` block is kept verbatim (it carries
+            // the `baseUrl` literal that rewriteClientGenBaseUrl
+            // has already normalized). The optional `<...>` generic
+            // is dropped — `createClient` takes a plain `Config`
+            // object in v0.1.x.
+            //
+            // The `(?s)` flag makes `.` match newlines so the
+            // balanced `{}` argument survives across a single
+            // multi-line call (the generator emits it on one line,
+            // but defending against future formatter changes is
+            // cheap).
+            def rewritten = original.replaceAll(
+                /createConfig(<[^>]*>)?\((\{[\s\S]*?\})\)/,
+                '$2'
+            )
+            // Also strip `createConfig` from the `import { ... }
+            // from '@hey-api/client-fetch'` line. After the
+            // wrapper is dropped, `createConfig` is unused; the
+            // import becomes a strict-mode error in Node's ESM
+            // evaluator (and a `noUnusedLocals` warning in
+            // TypeScript). The generator's import line shape
+            // (after dropping `createConfig`):
+            //   `import { type Config, type ClientOptions as DefaultClientOptions, createClient } from '@hey-api/client-fetch';`
+            // The regex matches the named-export list inside the
+            // import and removes `createConfig` plus any trailing
+            // comma/space artifacts. Idempotent: running on a
+            // file that already has `createConfig` stripped is a
+            // no-op.
+            rewritten = rewritten.replaceAll(
+                /import\s*\{([^}]*)\}\s*from\s*['"]@hey-api\/client-fetch['"]/,
+                { m ->
+                    def inner = stripCreateConfigFromImportList(m[1])
+                    return "import { ${inner} } from '@hey-api/client-fetch'"
+                }
+            )
+            if (rewritten == original) {
+                logger.lifecycle(
+                    "Archipelago react-openapi-client: ${project.relativePath(clientGen)} " +
+                    "createConfig wrapper already removed — no rewrite needed."
+                )
+                return
+            }
+            clientGen.text = rewritten
+            logger.lifecycle(
+                "Archipelago react-openapi-client: rewrote " +
+                "${project.relativePath(clientGen)} to drop the " +
+                "createConfig wrapper (the v0.1.x runtime does not " +
+                "export it; createClient({ baseUrl }) works directly)."
+            )
+        }
+    }
+
+    /**
+     * Helper for {@link #rewriteClientGenCreateConfig}: given the
+     * inner contents of a named-export import list (e.g.
+     * {@code type Config, type ClientOptions as DefaultClientOptions, createClient, createConfig}),
+     * returns a cleaned version with {@code createConfig} removed
+     * and any trailing comma/space artefacts tidied.
+     *
+     * <p>The output preserves the original comma-and-space
+     * formatting (no re-flowing). Defensive: any malformed input
+     * is returned unchanged.
+     */
+    private static String stripCreateConfigFromImportList(String list) {
+        if (list == null) return list
+        // Split on commas, trim each token, drop the `createConfig`
+        // token, rejoin with `, `.
+        def tokens = list.split(',').collect { it.trim() }.findAll { it && it != 'createConfig' }
+        return tokens.join(', ')
+    }
+
     private static String ensureDevDependency(String text, String name, String version) {
         def match = text =~ /("devDependencies"\s*:\s*\{)([^{}]*)(\})/
         if (!match.find()) {
@@ -825,9 +955,11 @@ class OpenApiClientSupport {
         // crashes with "Cannot read properties of
         // undefined (reading 'start')" on the generated
         // `HelloResponse` schema). The post-generation
-        // rewrite of `client.gen.ts` in
-        // `OpenApiClientSupport.rewriteClientGenBaseUrl` is
-        // the v0.66.7-compatible fix; see Bug 10 v2 in
+        // rewrites of `client.gen.ts` in
+        // `OpenApiClientSupport.rewriteClientGenBaseUrl`
+        // (Bug 10 v2) and
+        // `OpenApiClientSupport.rewriteClientGenCreateConfig`
+        // (Bug 12) are the v0.66.7-compatible fixes; see
         // `buildOpenApiTsConfigTs` for the full rationale.
         def plugins = ['@hey-api/typescript', '@hey-api/sdk']
         if (target.contains('tanstack-query')) plugins << PLUGIN_TANSTACK

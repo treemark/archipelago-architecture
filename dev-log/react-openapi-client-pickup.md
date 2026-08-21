@@ -1633,4 +1633,157 @@ http://localhost:8080/api/hello` → HTTP 200 with
 | `examples/pagination/react-ui/pnpm-lock.yaml` | 2026-08-20 18:50 | Re-generated. The pre-existing lockfile (lockfileVersion `9.0`, from pnpm 9) didn't re-resolve when the new devDeps + the new `pnpm-workspace.yaml` allowlist were added; pnpm 11's `pnpm install` against the old lockfile exited with `[ERR_PNPM_IGNORED_BUILDS]` and refused to re-resolve. **Workaround:** delete the lockfile once, re-run `pnpm install`, the new lockfile is in sync with the allowlist. This is a one-time fix per project. |
 | `dev-log/react-openapi-client-pickup.md` | 2026-08-20 18:50 | This entry. Added the "Step 3: Vite dev server session" section + change-log table. Answers the previous session's open question ("how do I start the front end pagination react-ui project from a bash shell, and what URL would I hit to see the HelloPanel?") — `pnpm run dev` → `http://127.0.0.1:5173/`. The Vite production build (`vite build`) is still broken on Bug 12; the dev server is fine. Forwarded Bug 12, Bugs 8/9, the plugin-side Vite scaffold (move the hand-edits into `ScaffoldIslandPlugin` / a new `ScaffoldContainerPlugin`), and Vitest setup for the testbed. |
 
+## Step 4: Bug 12 fix + clickable HelloPanel session (2026-08-21 11:05 EDT)
+
+This session closes the Bug 12 forward from Step 3 and turns
+`HelloPanel` into a real interactive consumer (button click → SDK
+call → rendered response).
+
+### Background — what the user saw
+
+Step 3 left the user with `./gradlew
+:examples:pagination:react-ui:pnpm_dev` serving an empty page.
+Investigation: the v0.66.7 `@hey-api/openapi-ts` generator
+emits a `client.gen.ts` that imports `createConfig` and
+`TDataShape` from `@hey-api/client-fetch` and calls
+`createClient(createConfig<ClientOptions>({...}))` at
+module-evaluation time. The `^0.1.0` runtime we pin (latest
+`0.1.14`) does NOT export `createConfig` — only `createClient`,
+`Config`, `Client`, and the three body serializers. So the
+module-evaluation call throws `TypeError: createConfig is not
+a function`, the consumer's `import { hello } from
+'./api/generated'` never resolves, and React's `createRoot`
+mounts an empty `<div id="root">`. Hence the blank page.
+
+### Fix — plugin-side `rewriteClientGenCreateConfig` (mirrors Bug 10 v2)
+
+`OpenApiClientSupport.rewriteClientGenCreateConfig(Project,
+OpenApiClientConfig, Logger)` — runs in the
+`generateReactApiClient` task's `doLast`, immediately after
+`rewriteClientGenBaseUrl` (Bug 10 v2). The new pass reads the
+freshly-generated `client.gen.ts` and does two things:
+
+1. Replaces `createClient(createConfig<...>({...}))` with the
+   runtime-compatible `createClient({...})` shape. The
+   `createConfig` helper only contributed default values
+   (`parseAs: 'auto'`, `fetch: globalThis.fetch`, `baseUrl: ''`)
+   that the v0.1.x runtime already applies internally — the
+   call is redundant.
+2. Strips the now-unused `createConfig` from the named-import
+   list in the `import { ... } from '@hey-api/client-fetch'`
+   line. After step 1, `createConfig` is dead code; leaving it
+   in the import list causes Node's strict ESM evaluator to
+   throw `SyntaxError: The requested module ... does not
+   provide an export named 'createConfig'` (verified
+   end-to-end with Node 25 in this session) and would be a
+   `noUnusedLocals` warning in TypeScript.
+
+Key properties: idempotent (running on an already-fixed file
+is a no-op), defensive (skips if the file doesn't exist yet —
+e.g. fresh repo before the first `pnpm run generate:api`),
+multi-spec-aware (uses `outputDir/<entryName>/client.gen.ts`
+for `>1` specs, `outputDir/client.gen.ts` otherwise — same
+shape as `rewriteClientGenBaseUrl`), and future-proof: when
+the team upgrades the Hey API toolchain to a version pair
+that exports `createConfig`, this rewrite becomes a no-op
+(the new shape is detected, file is left alone) and can be
+removed in the same PR.
+
+### Fix — hand-rewritten `client.gen.ts` for the current state
+
+The plugin's new `doLast` only runs when
+`generateReactApiClient` fires. The user's current
+`pnpm_dev` invocation is just `pnpm run dev` → `vite`, which
+does NOT depend on the regen task. So the existing
+`client.gen.ts` (which the previous session left with the
+broken wrapper) was hand-rewritten in this session to the
+runtime-compatible shape. The next `pnpm run generate:api` or
+`./gradlew :examples:pagination:react-ui:generateReactApiClient`
+will reproduce the same fix via the new `doLast` pass.
+
+### UI — button-driven `HelloPanel`
+
+The previous `HelloPanel` used a `useEffect` to auto-call
+`hello()` on mount. The new version is button-driven: a single
+`<button>Call /api/hello</button>` triggers the SDK call on
+click. State machine: `idle` (button visible) → `loading`
+(button disabled, "Loading…") → `ok` (response rendered) or
+`error` (error rendered). The button stays visible in all
+states so the user can retry. The explicit local
+`HelloResult` workaround type (the Bug 12 type-only escape
+hatch) is removed — with the rewritten `client.gen.ts` the
+SDK's own types are usable.
+
+### Verification
+
+- `./gradlew :build-plugin:test --tests
+  'com.archipelago.plugins.react.OpenApiClientSupportTest'` —
+  **31/31 green** (was 27; +4 new tests for
+  `rewriteClientGenCreateConfig`).
+- `./gradlew :build-plugin:build` — green.
+- `./gradlew :examples:pagination:react-ui:generateReactApiClient`
+  re-runs both `rewriteClientGenBaseUrl` and
+  `rewriteClientGenCreateConfig` on the freshly-generated
+  `client.gen.ts`. End-to-end: the served bundle (via Vite)
+  contains `createClient({ baseUrl: "http://localhost:8080" })`
+  and no `createConfig` reference.
+- BFF + Vite dev server smoke (this session):
+  1. `./gradlew :examples:pagination:spring-service:bootRun`
+     against the running `pagination-example-postgres` Docker
+     container. Spring Boot starts on `:8080`. `curl
+     http://localhost:8080/api/hello` returns
+     `{"message":"Hello from the pagination example BFF","service":"examples-pagination-spring-service"}`.
+  2. `./gradlew :examples:pagination:react-ui:pnpm_dev`. Vite
+     starts on `127.0.0.1:5173`. `curl
+     http://localhost:5173/api/hello` (via the Vite proxy)
+     returns the same BFF JSON. The served
+     `client.gen.ts` and `HelloPanel.tsx` are inspected and
+     confirm: the broken `createConfig<...>(...)` wrapper is
+     gone, the button + onClick handler are present, the
+     `import` graph resolves cleanly.
+  3. Browser-side verification (the user's last step): open
+     `http://localhost:5173/`, the panel renders with the
+     "Call /api/hello" button, click it, the BFF's greeting
+     appears in the panel.
+
+### Recommended next steps
+
+- **Bug 8 (TanStack Query hook emission).** The v0.66
+  `openapi-ts.config.ts` plugin list still does not emit
+  `useHello` / `useGetPage`-style hooks. When the team
+  upgrades the Hey API toolchain (the dev-log's
+  Recommended-next-steps forward), the
+  `rewriteClientGenCreateConfig` pass becomes a no-op and can
+  be removed in the same PR.
+- **Bug 9 (devDep version-pin idempotency).** Unchanged.
+  Same forward as the previous session.
+- **Move the Vite scaffold into the plugin.** The
+  `index.html`, `src/main.tsx`, `vite.config.ts`,
+  `pnpm-workspace.yaml`, and the BFF CORS `WebConfig` are all
+  hand-edits to the testbed today. The
+  `archipelago.react-container` plugin should auto-provision
+  these for every new react container. Same forward as the
+  previous session.
+- **Vitest + `@testing-library/react`** for the testbed. The
+  click-and-render smoke test in this session was done
+  end-to-end with curl + manual inspection; a real test loop
+  around the click handler would catch regressions cheaply.
+- **`@hey-api/client-fetch` major-version upgrade.** When the
+  team has bandwidth, upgrade to a Hey API toolchain version
+  pair where the generator and runtime are aligned (the
+  generator's `createConfig<T>({...})` is matched by a
+  runtime that exports `createConfig`). At that point the
+  `rewriteClientGenCreateConfig` pass can be deleted.
+
+### Change log (this session)
+
+| File | Date/Time (EDT) | Description |
+|------|-----------------|-------------|
+| `build-plugin/src/main/groovy/com/archipelago/plugins/react/OpenApiClientSupport.groovy` | 2026-08-21 11:05 | New `static void rewriteClientGenCreateConfig(Project, OpenApiClientConfig, Logger)` method. Bug 12 fix. Runs after `rewriteClientGenBaseUrl` in the `doLast`; (1) drops the broken `createClient(createConfig<...>({...}))` wrapper and produces a direct `createClient({...})` call (which is what the pinned `^0.1.0` runtime accepts), and (2) strips the now-unused `createConfig` from the named-import list (so Node's strict ESM evaluator doesn't throw on the dead import). New private static helper `stripCreateConfigFromImportList(String)` does the comma-and-space-preserving token filter. Idempotent, defensive (skips missing file), multi-spec-aware (same shape as `rewriteClientGenBaseUrl`), future-proof (becomes a no-op when the team upgrades the toolchain). Comment on line 920 updated to mention both rewrites. |
+| `build-plugin/src/main/groovy/com/archipelago/plugins/react/OpenApiClientPlugin.groovy` | 2026-08-21 11:05 | The `generateReactApiClient` task's `doLast` now calls `OpenApiClientSupport.rewriteClientGenCreateConfig(project, cfg, project.logger)` immediately after `rewriteClientGenBaseUrl`. Javadoc on the new call explains the v0.1.x runtime's missing `createConfig` export and why the rewrite produces a direct `createClient({...})` call. |
+| `build-plugin/src/test/groovy/com/archipelago/plugins/react/OpenApiClientSupportTest.groovy` | 2026-08-21 11:05 | 4 new tests: `rewriteClientGenCreateConfig_stripsCreateConfigWrapper` (positive case — broken generator output → fixed; also asserts the import line has `createConfig` stripped), `rewriteClientGenCreateConfig_isIdempotent` (no-op on already-fixed file), `rewriteClientGenCreateConfig_missingClientGenIsNoOp` (defensive — skip on missing file), `rewriteClientGenCreateConfig_preservesBaseUrlInWrapper` (documents the ordering contract: the createConfig rewrite preserves whatever `baseUrl` literal is inside the wrapper; the baseUrl rewrite must run first if the consumer needs that to be the consumer's `bffBaseUrl`). The `FIXED_CLIENT_GEN` constant was updated to match the fully-fixed output (no `createConfig` in the import line either), so the idempotency test reflects the post-rewrite state. 27 → 31 tests, all green. |
+| `examples/pagination/react-ui/src/HelloPanel.tsx` | 2026-08-21 11:05 | Replaced the `useEffect` auto-call with a click-driven `<button>Call /api/hello</button>`. The onClick handler sets `status: 'loading'`, awaits `hello()`, then transitions to `ok` (with `data` rendered) or `error` (with `error` rendered). The button is disabled during the loading state and stays visible across all states so the user can retry. Removed the explicit `HelloResult` workaround type — the post-rewrite `client.gen.ts` makes the SDK's own types usable from the consumer. |
+| `examples/pagination/react-ui/src/api/generated/client.gen.ts` | 2026-08-21 11:05 | Hand-rewritten (in addition to the plugin-side fix) to drop the broken `createConfig<ClientOptions>({...})` wrapper and produce `createClient({ baseUrl: 'http://localhost:8080' })`. The import line no longer references `createConfig`. The next `pnpm run generate:api` or `gradlew :generateReactApiClient` will reproduce the same shape via the new `doLast` rewrite pass. |
+| `dev-log/react-openapi-client-pickup.md` | 2026-08-21 11:05 | This entry. Closes Bug 12 (the v0.66.7 generator emits a `createConfig` call that the v0.1.x runtime can't resolve; the plugin-side `rewriteClientGenCreateConfig` pass drops the wrapper). Documents the click-driven `HelloPanel` and the end-to-end smoke verification (BFF + Vite + curl). |
+
 

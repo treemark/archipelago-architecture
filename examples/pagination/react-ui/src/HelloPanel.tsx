@@ -9,7 +9,7 @@
 // `dev-log/openapi-static-gen-session-17-pickup.md`.
 //
 // Base-URL note (Bug 10, see dev-log): the generated
-// `client.gen.ts`'s `baseUrl` is now bound to the consumer's
+// `client.gen.ts`'s `baseUrl` is bound to the consumer's
 // `bffBaseUrl` (e.g. `http://localhost:8080`) by a post-generation
 // rewrite in the `generateReactApiClient` task's `doLast`
 // (see `OpenApiClientSupport.rewriteClientGenBaseUrl` in the
@@ -17,39 +17,36 @@
 // longer needed; `hello()` is called with no arguments and uses
 // the default client.
 //
-// NOTE on the SDK's return type (Bug 12, see dev-log): the generated
-// SDK's types are currently broken against the pinned
-// `@hey-api/client-fetch@^0.1.0` runtime. We type the
-// `result` parameter explicitly inside the `useEffect` so this
-// consumer compiles even while the SDK's own types are untyped.
-import { useEffect, useState } from 'react';
+// createConfig note (Bug 12, see dev-log): the generated
+// `client.gen.ts` previously called
+// `createClient(createConfig<ClientOptions>({...}))` at
+// module-evaluation time, but the pinned
+// `@hey-api/client-fetch@^0.1.0` runtime does not export
+// `createConfig`. A second post-generation rewrite
+// (`OpenApiClientSupport.rewriteClientGenCreateConfig`) drops
+// the broken wrapper and produces a direct `createClient({...})`
+// call, so the SDK's types are now usable from the consumer
+// without any local workaround type.
+//
+// UX: a single "Call /api/hello" button triggers the SDK call.
+// State machine: `idle` (button visible) → `loading` (button
+// disabled, "Loading…" message) → `ok` (result rendered) or
+// `error` (error rendered). The button stays visible in all
+// states so the user can retry.
+import { useState } from 'react';
 import { type HelloResponse, hello } from './api/generated';
 
 type Status = 'idle' | 'loading' | 'ok' | 'error';
 
-/**
- * Minimal consumer that calls `GET /api/hello` on the pagination
- * example BFF through the generated SDK and renders the response.
- *
- * Intentionally uses the raw `hello` Fetch SDK function (not a
- * TanStack Query hook): the v0.66 Hey API plugin in
- * `openapi-ts.config.ts` does not yet emit `useHello`-style
- * hooks, so a hand-rolled `useEffect` is the only option for
- * this session. See Bug 8 in
- * `dev-log/react-openapi-client-pickup.md` for the upgrade path.
- */
 export function HelloPanel() {
     const [status, setStatus] = useState<Status>('idle');
     const [data, setData] = useState<HelloResponse | undefined>(undefined);
     const [error, setError] = useState<string | undefined>(undefined);
 
-    useEffect(() => {
-        let cancelled = false;
+    const onClick = () => {
         setStatus('loading');
-        type HelloResult = { error?: unknown; data?: HelloResponse };
         hello()
-            .then((result: HelloResult) => {
-                if (cancelled) return;
+            .then((result) => {
                 if (result.error) {
                     setError(String(result.error));
                     setStatus('error');
@@ -59,19 +56,22 @@ export function HelloPanel() {
                 }
             })
             .catch((e: unknown) => {
-                if (cancelled) return;
                 setError(e instanceof Error ? e.message : String(e));
                 setStatus('error');
             });
-        return () => {
-            cancelled = true;
-        };
-    }, []);
+    };
 
     return (
         <div className="hello-panel">
             <h1>Hello panel</h1>
-            {status === 'idle' && <p>Not yet called.</p>}
+            <button
+                type="button"
+                onClick={onClick}
+                disabled={status === 'loading'}
+            >
+                Call /api/hello
+            </button>
+            {status === 'idle' && <p>Click the button to call the BFF.</p>}
             {status === 'loading' && <p>Loading…</p>}
             {status === 'ok' && (
                 <p>

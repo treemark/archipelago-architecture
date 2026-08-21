@@ -187,6 +187,26 @@ class OpenApiClientPlugin implements Plugin<Project> {
                 OpenApiClientSupport.rewriteClientGenBaseUrl(
                     project, cfg, project.logger
                 )
+                // Bug 12 fix (2026-08-21): the v0.66.7
+                // generator emits
+                // `createClient(createConfig<ClientOptions>({...}))`
+                // in `client.gen.ts`, but the v0.1.x
+                // `@hey-api/client-fetch` runtime we pin does
+                // not export `createConfig`. The call throws
+                // at module-evaluation time, which makes the
+                // consumer's `import { hello } from './api/generated'`
+                // throw before React can render — the page is
+                // blank. `rewriteClientGenCreateConfig` drops
+                // the broken wrapper and produces a direct
+                // `createClient({ baseUrl })` call. Runs after
+                // `rewriteClientGenBaseUrl` so the `baseUrl`
+                // inside the wrapper is already the
+                // consumer's `bffBaseUrl`. See
+                // `OpenApiClientSupport.rewriteClientGenCreateConfig`
+                // for the full rationale.
+                OpenApiClientSupport.rewriteClientGenCreateConfig(
+                    project, cfg, project.logger
+                )
             }
         }
 
