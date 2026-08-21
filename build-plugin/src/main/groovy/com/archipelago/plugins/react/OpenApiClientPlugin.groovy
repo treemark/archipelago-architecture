@@ -170,6 +170,23 @@ class OpenApiClientPlugin implements Plugin<Project> {
                     project.projectDir,
                     [:]
                 )
+                // Bug 10 fix (2026-08-20) v2: after
+                // `pnpm run generate:api` finishes, the
+                // generated `client.gen.ts` still has the
+                // spec-derived `baseUrl` (Springdoc puts the
+                // OpenAPI spec URL in `servers[0].url`, not
+                // the BFF's REST base). Rewrite it to the
+                // consumer's `bffBaseUrl` here, in the
+                // `doLast` so the task graph is fully wired
+                // (the rewrite depends on the file existing,
+                // which it does after the pnpm run). See
+                // `OpenApiClientSupport.rewriteClientGenBaseUrl`
+                // for the full rationale and the v0.66.7
+                // v0.99+ compatibility notes.
+                def cfg = OpenApiClientSupport.configure(project)
+                OpenApiClientSupport.rewriteClientGenBaseUrl(
+                    project, cfg, project.logger
+                )
             }
         }
 

@@ -307,14 +307,31 @@ class OpenApiClientSupport {
             project.projectDir, config.outputDir
         )
         def pluginList = pluginListFor(config.target)
+        // Bug 10 fix (2026-08-20): the @hey-api/client-fetch
+        // plugin's `baseUrl` field is the per-plugin knob that
+        // overrides the spec-derived `servers[0].url`. We pass
+        // the first spec's `bffBaseUrl` (which `configure()` has
+        // already resolved from the per-entry value, the
+        // extension-level default, or the hardcoded fallback in
+        // that order) so the generated `client.gen.ts` is bound
+        // to the real BFF base rather than Springdoc's
+        // `/v3/api-docs` spec URL. The single-spec testbed
+        // (`examples/pagination/react-ui`) only ever has one
+        // spec, so the "first entry" lookup is unambiguous; the
+        // multi-spec branch (Bug 7 follow-up) will need a
+        // separate config per spec when it lands, and the
+        // first-entry `baseUrl` will apply to the first config
+        // (the multi-spec warning above still stands).
+        def firstBffBaseUrl = config.specs[0].bffBaseUrl
+            ?: config.bffBaseUrl
 
         configFile.text = buildOpenApiTsConfigTs(
-            firstSpecRel, outputRel, pluginList
+            firstSpecRel, outputRel, pluginList, firstBffBaseUrl
         )
         logger.lifecycle(
             "Archipelago react-openapi-client: wrote " +
             "${project.relativePath(configFile)} (target=${config.target}, " +
-            "${config.specs.size()} spec(s))."
+            "${config.specs.size()} spec(s), bffBaseUrl=${firstBffBaseUrl ?: '<unset>'})."
         )
         return configFile
     }
@@ -398,6 +415,16 @@ class OpenApiClientSupport {
         // buildOpenApiTsConfigTs below), so the script does
         // not also pass `-o` — keeping a single source of
         // truth.
+        //
+        // Bug 10 fix (2026-08-20) v2: the v0.66.7
+        // config-file loader also silently mangles the
+        // downstream IR processing when the per-plugin
+        // `{ name, baseUrl }` object form is used (this
+        // session's first attempt at the Bug 10 fix), so
+        // the `-c` flag stays (Bug 7's workaround) and the
+        // base URL is rewritten in a post-generation pass
+        // on `client.gen.ts` (see
+        // `OpenApiClientSupport.rewriteClientGenBaseUrl`).
         def expectedScript = "openapi-ts -c @hey-api/client-fetch -f ./openapi-ts.config.ts"
         if (!text.contains(expectedScript)) {
             text = ensureGenerateApiScript(text, expectedScript)
@@ -416,6 +443,134 @@ class OpenApiClientSupport {
             logger.lifecycle(
                 "Archipelago react-openapi-client: ${project.relativePath(pkgFile)} " +
                 "already up to date — no changes."
+            )
+        }
+    }
+
+    /**
+     * Post-generation rewrite of {@code client.gen.ts}'s
+     * {@code baseUrl} literal. Bug 10 (2026-08-20) v2: the
+     * {@code @hey-api/openapi-ts} v0.66.7 generator hard-codes
+     * {@code baseUrl} in {@code client.gen.ts} from the spec's
+     * {@code servers[0].url} field. Springdoc populates
+     * {@code servers[0].url} with the OpenAPI spec URL (e.g.
+     * {@code http://localhost:8080/v3/api-docs}), NOT the BFF's
+     * REST surface — so a generated client that follows the
+     * default calls {@code …/v3/api-docs/api/hello} and 404s.
+     *
+     * The v0.66+ documented fix is the per-plugin
+     * {@code { name, baseUrl }} object form in the config
+     * file's {@code plugins: [...]} entry, but v0.66.7's
+     * config-file loader silently mangles the downstream IR
+     * processing when the object form is used (the CLI
+     * crashes with "Cannot read properties of undefined
+     * (reading 'start')" on the generated `HelloResponse`
+     * schema; verified end-to-end in this session). The
+     * v0.66.7-compatible fix is a post-generation rewrite:
+     * replace the spec-derived {@code baseUrl} literal in
+     * {@code client.gen.ts} with the consumer's
+     * {@code bffBaseUrl} via a regex substitution.
+     *
+     * The {@code baseUrl} literal in {@code client.gen.ts}
+     * is always on a single line of the form
+     * {@code baseUrl: '<some-url>'} (verified across the
+     * v0.66.x line), so a single-line regex anchored on
+     * {@code baseUrl: '<old-url>'} is sufficient and
+     * doesn't touch the type-helper literal in
+     * {@code types.gen.ts} (which uses
+     * {@code baseUrl: '<old-url>' | (string & {})} — a
+     * different shape that we intentionally leave alone;
+     * the type-helper literal is auto-narrowed by the
+     * compiler when the {@code client.gen.ts} literal
+     * changes).
+     *
+     * Idempotent: rewriting the same {@code bffBaseUrl} is
+     * a no-op (the regex matches the new value, replaces it
+     * with itself). Idempotency is verified by the testbed's
+     * {@code ./gradlew :examples:pagination:react-ui:generateReactApiClient}
+     * run after the first invocation.
+     */
+    static void rewriteClientGenBaseUrl(
+        Project project, OpenApiClientConfig config, Logger logger
+    ) {
+        if (!hasAnySpec(config)) {
+            // No-op branch (same as provisionOpenApiTsConfig).
+            return
+        }
+        // Use the first spec's bffBaseUrl (per-entry value
+        // wins; falls back to the extension's default; falls
+        // back to the hardcoded 'http://localhost:8080' the
+        // configure() path always sets). The single-spec
+        // testbed only ever has one spec, so the "first
+        // entry" lookup is unambiguous.
+        def bffBaseUrl = config.specs[0].bffBaseUrl
+            ?: config.bffBaseUrl
+        if (bffBaseUrl == null || bffBaseUrl.isEmpty()) {
+            // Consumer intentionally wants the v0.66+ default
+            // (derive baseUrl from the spec's servers[0].url
+            // — the OpenAPI spec URL). Skip the rewrite.
+            logger.lifecycle(
+                "Archipelago react-openapi-client: no bffBaseUrl " +
+                "set for ${project.path} — leaving client.gen.ts " +
+                "baseUrl as the spec-derived value."
+            )
+            return
+        }
+        config.specs.eachWithIndex { entry, idx ->
+            // The @hey-api/openapi-ts v0.66.7 CLI's
+            // behaviour for a single-input config is to
+            // write the output directly to the `output`
+            // config field as a literal directory (not
+            // `output/<specName>`). The multi-spec case
+            // (when the v0.66+ `inputs: { name: '...' }`
+            // map shape is supported — currently a
+            // follow-up per Bug 7's multi-spec branch)
+            // would land each spec in its own subdir. We
+            // handle BOTH: prefer the per-entry subdir
+            // (multi-spec), fall back to the literal
+            // outputDir (single-spec, the testbed).
+            def perEntryClient = new File(
+                new File(config.outputDir, entry.name),
+                'client.gen.ts'
+            )
+            def flatClient = new File(
+                config.outputDir, 'client.gen.ts'
+            )
+            def clientGen = perEntryClient.exists()
+                ? perEntryClient
+                : flatClient
+            if (!clientGen.exists()) {
+                logger.lifecycle(
+                    "Archipelago react-openapi-client: ${project.relativePath(clientGen)} " +
+                    "does not exist yet — skipping baseUrl rewrite " +
+                    "(the generateReactApiClient task's pnpm step " +
+                    "will produce it on the next run)."
+                )
+                return
+            }
+            def original = clientGen.text
+            // Regex anchored to the single-line
+            // `baseUrl: '<old-url>'` literal. Use a negative
+            // character class for the old URL (so the
+            // substitution stops at the first single-quote
+            // — URLs can contain `:` and `/` but not `'`,
+            // so this is safe).
+            def rewritten = original.replaceAll(
+                /baseUrl:\s*'[^']*'/,
+                "baseUrl: '${bffBaseUrl}'"
+            )
+            if (rewritten == original) {
+                logger.lifecycle(
+                    "Archipelago react-openapi-client: ${project.relativePath(clientGen)} " +
+                    "baseUrl already matches '${bffBaseUrl}' — no rewrite needed."
+                )
+                return
+            }
+            clientGen.text = rewritten
+            logger.lifecycle(
+                "Archipelago react-openapi-client: rewrote " +
+                "${project.relativePath(clientGen)} baseUrl to " +
+                "'${bffBaseUrl}' (spec=${entry.name})."
             )
         }
     }
@@ -571,8 +726,42 @@ class OpenApiClientSupport {
     }
 
     private static String buildOpenApiTsConfigTs(
-        String inputRel, String relOutput, List<String> pluginList
+        String inputRel, String relOutput, List<String> pluginList,
+        String bffBaseUrl
     ) {
+        // Bug 10 fix (2026-08-20) v2: v0.66.7's
+        // config-file loader accepts the `{ name, baseUrl }`
+        // per-plugin object form (the .d.ts UserPlugins
+        // type union includes it) but then mangles the
+        // downstream IR processing — verified end-to-end in
+        // this session, the CLI crashes with
+        // "Cannot read properties of undefined (reading
+        // 'start')" when the form is used. The per-plugin
+        // object form is a v0.99+ / v1.x feature; v0.66.7
+        // only documents the bare-string `plugins: [...]`
+        // array (see the package's README, lines 122-162).
+        //
+        // The fix in this session is two-part:
+        //   1. Keep `buildOpenApiTsConfigTs` emitting the
+        //      bare-string plugin list (the v0.66.7
+        //      supported shape).
+        //   2. Have the `generateReactApiClient` task
+        //      **post-process** the generated
+        //      `client.gen.ts` after `pnpm run generate:api`
+        //      completes, rewriting the `baseUrl` literal
+        //      to the consumer's `bffBaseUrl` via a regex
+        //      substitution. This is robust across Hey API
+        //      versions (the v0.99+ shape will already
+        //      contain the right baseUrl, and the regex
+        //      matches the same single-line literal).
+        //
+        // `bffBaseUrl` is still plumbed through to the task
+        // (see `provisionOpenApiTsConfig`) so the
+        // post-processor can read it. It's only used as a
+        // fallback in `buildOpenApiTsConfigTs` for log /
+        // trace purposes; the actual rewrite happens in the
+        // task's `doLast` block (see
+        // `OpenApiClientPlugin.apply`).
         def plugins = pluginList.collect { "    '$it'," }.join('\n')
         return """\
             import { defineConfig } from '@hey-api/openapi-ts';
@@ -590,6 +779,20 @@ class OpenApiClientSupport {
             // npm script (see package.json) because v0.66.7's
             // config-file loader does not propagate the `client`
             // field reliably.
+            //
+            // Bug 10 fix (2026-08-20) v2: the per-plugin
+            // `{ name, baseUrl }` object form is the
+            // v0.99+ / v1.x shape; v0.66.7's config-file
+            // loader silently mangles the downstream IR
+            // processing when the object form is used
+            // (verified end-to-end: the CLI crashes with
+            // "Cannot read properties of undefined (reading
+            // 'start')" on the generated `HelloResponse`
+            // schema). The fix is a post-generation rewrite
+            // of `client.gen.ts` that replaces the
+            // spec-derived `baseUrl` literal with the
+            // consumer's `bffBaseUrl` (see
+            // `OpenApiClientPlugin.apply`'s task `doLast`).
             export default defineConfig({
               input: '$inputRel',
               output: '$relOutput',
@@ -607,6 +810,25 @@ class OpenApiClientSupport {
         // '@tanstack/react-query' package) — NOT a @hey-api/*
         // subpackage. See the PLUGIN_TANSTACK / PLUGIN_ZOD
         // constants above for the rationale.
+        //
+        // Bug 10 fix (2026-08-20): the @hey-api/client-fetch
+        // plugin is intentionally NOT in this list — it's
+        // activated via the `-c @hey-api/client-fetch` CLI
+        // flag in `generate:api` (Bug 7's v0.66.7 workaround
+        // for the config-file loader's `client` field bug).
+        // The earlier v2 design (this session's first
+        // attempt) added the plugin to the list and tried to
+        // use the per-plugin `{ name, baseUrl }` object
+        // form, but v0.66.7's config-file loader silently
+        // mangles the downstream IR processing when the
+        // object form is used (verified end-to-end: the CLI
+        // crashes with "Cannot read properties of
+        // undefined (reading 'start')" on the generated
+        // `HelloResponse` schema). The post-generation
+        // rewrite of `client.gen.ts` in
+        // `OpenApiClientSupport.rewriteClientGenBaseUrl` is
+        // the v0.66.7-compatible fix; see Bug 10 v2 in
+        // `buildOpenApiTsConfigTs` for the full rationale.
         def plugins = ['@hey-api/typescript', '@hey-api/sdk']
         if (target.contains('tanstack-query')) plugins << PLUGIN_TANSTACK
         if (target.contains('zod'))            plugins << PLUGIN_ZOD

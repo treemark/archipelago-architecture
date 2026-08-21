@@ -19,8 +19,10 @@ import org.springframework.stereotype.Service;
 
 import java.lang.annotation.Annotation;
 import java.lang.reflect.Field;
+import java.lang.reflect.InaccessibleObjectException;
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
+import java.time.LocalDate;
 import java.util.*;
 import java.util.concurrent.Callable;
 import java.util.stream.Collectors;
@@ -46,6 +48,7 @@ public class MockDataService implements ApplicationListener<ContextRefreshedEven
         defaults = new HashMap<Class, MockDataGenerator<?>>();
         defaults.put(String.class, () -> StaticFaker.numerify("MOCK_VALUE-#####"));
         defaults.put(Date.class, () -> new Date());
+        defaults.put(LocalDate.class, () -> LocalDate.now());
         defaults.put(Integer.class, () -> RandomUtil.rand(0, 10));
         defaults.put(
                 UUID.class, () -> UUID.randomUUID());
@@ -160,6 +163,7 @@ public class MockDataService implements ApplicationListener<ContextRefreshedEven
     private <T> T createInternal(Class<T> cls) {
         try {
             if (cls.isInterface()) return null;
+            if (cls.isEnum()) return cls.getEnumConstants()[0];
             T inst = cls.getConstructor().newInstance();
             return populateInternal(inst);
         } catch (InstantiationException
@@ -352,6 +356,7 @@ public class MockDataService implements ApplicationListener<ContextRefreshedEven
                     return duck;
                 }
             } catch (NoSuchMethodException e) {
+            } catch (InaccessibleObjectException e) {
             } catch (Exception e) {
                 logger.error("Failed to process annotation " + anno, e);
             }

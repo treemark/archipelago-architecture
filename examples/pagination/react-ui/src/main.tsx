@@ -1,0 +1,36 @@
+// main.tsx — the pagination example UI's Vite entry point.
+//
+// The example's react-ui is a small dev shell that mounts the
+// generated-SDK-consuming <HelloPanel /> component. The shell
+// is intentionally minimal: no router, no global state, no
+// provider tree. The eventual atoll-shell host will own
+// those concerns and import <HelloPanel /> as a federated
+// module (per `ScaffoldIslandPlugin`'s MF template). This
+// dev shell is the "see it now" path: run
+// `pnpm run dev` from this directory (or
+// `./gradlew :examples:pagination:react-ui:pnpmRun --args dev`)
+// and visit http://localhost:5173/ to see the panel render
+// against the live BFF on http://localhost:8080/.
+//
+// The BFF is reached via the Vite dev server's `/api` proxy
+// (see `vite.config.ts`), so the SDK's relative `/api/hello`
+// fetch resolves to the BFF without any cross-origin CORS
+// dance from the browser. The BFF has a defensive CORS
+// config (`WebConfig.addCorsMappings`) for the case where
+// the proxy is disabled.
+import { StrictMode } from 'react';
+import { createRoot } from 'react-dom/client';
+import { HelloPanel } from './HelloPanel';
+
+const mountNode = document.getElementById('root');
+if (!mountNode) {
+    throw new Error(
+        'Vite entry: #root mount node missing from index.html'
+    );
+}
+
+createRoot(mountNode).render(
+    <StrictMode>
+        <HelloPanel />
+    </StrictMode>
+);

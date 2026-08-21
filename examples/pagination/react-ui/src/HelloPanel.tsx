@@ -8,14 +8,14 @@
 // the *generator* half lives in
 // `dev-log/openapi-static-gen-session-17-pickup.md`.
 //
-// Base-URL workaround (Bug 10, see dev-log): the generated
-// `client.gen.ts` hard-codes `baseUrl: 'http://localhost:8080/v3/api-docs'`,
-// which is Springdoc's OpenAPI-spec URL, not the BFF's REST surface.
-// The generated SDK functions are called with relative URLs
-// (`/api/hello`, `/api/seashell`), so a call without an explicit
-// `baseUrl` override would hit `…/v3/api-docs/api/hello` and 404.
-// We pass the real BFF base on every call until the Gradle plugin
-// wires `bffBaseUrl` through to the generated client.
+// Base-URL note (Bug 10, see dev-log): the generated
+// `client.gen.ts`'s `baseUrl` is now bound to the consumer's
+// `bffBaseUrl` (e.g. `http://localhost:8080`) by a post-generation
+// rewrite in the `generateReactApiClient` task's `doLast`
+// (see `OpenApiClientSupport.rewriteClientGenBaseUrl` in the
+// build plugin). The previous per-call `baseUrl` workaround is no
+// longer needed; `hello()` is called with no arguments and uses
+// the default client.
 //
 // NOTE on the SDK's return type (Bug 12, see dev-log): the generated
 // SDK's types are currently broken against the pinned
@@ -24,8 +24,6 @@
 // consumer compiles even while the SDK's own types are untyped.
 import { useEffect, useState } from 'react';
 import { type HelloResponse, hello } from './api/generated';
-
-const BFF_BASE_URL = 'http://localhost:8080';
 
 type Status = 'idle' | 'loading' | 'ok' | 'error';
 
@@ -49,7 +47,7 @@ export function HelloPanel() {
         let cancelled = false;
         setStatus('loading');
         type HelloResult = { error?: unknown; data?: HelloResponse };
-        hello({ baseUrl: BFF_BASE_URL })
+        hello()
             .then((result: HelloResult) => {
                 if (cancelled) return;
                 if (result.error) {

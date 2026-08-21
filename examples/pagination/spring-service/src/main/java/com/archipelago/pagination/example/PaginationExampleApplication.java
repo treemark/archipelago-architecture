@@ -28,7 +28,7 @@ import org.springframework.transaction.support.TransactionTemplate;
  * {@code application-test.yml} for the Testcontainers-based test profile.
  */
 @Slf4j
-@SpringBootApplication(scanBasePackages = "com.archipelago.core")
+@SpringBootApplication(scanBasePackages = {"com.archipelago.core", "com.archipelago.pagination.example"})
 public class PaginationExampleApplication {
 
     public static void main(String[] args) {

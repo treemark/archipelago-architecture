@@ -13,6 +13,20 @@
         // npm script (see package.json) because v0.66.7's
         // config-file loader does not propagate the `client`
         // field reliably.
+        //
+        // Bug 10 fix (2026-08-20) v2: the per-plugin
+        // `{ name, baseUrl }` object form is the
+        // v0.99+ / v1.x shape; v0.66.7's config-file
+        // loader silently mangles the downstream IR
+        // processing when the object form is used
+        // (verified end-to-end: the CLI crashes with
+        // "Cannot read properties of undefined (reading
+        // 'start')" on the generated `HelloResponse`
+        // schema). The fix is a post-generation rewrite
+        // of `client.gen.ts` that replaces the
+        // spec-derived `baseUrl` literal with the
+        // consumer's `bffBaseUrl` (see
+        // `OpenApiClientPlugin.apply`'s task `doLast`).
         export default defineConfig({
           input: '../spring-service/build/openapi/openapi.json',
           output: 'src/api/generated',

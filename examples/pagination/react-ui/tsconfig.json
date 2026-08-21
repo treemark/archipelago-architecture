@@ -13,7 +13,14 @@
     "resolveJsonModule": true,
     "isolatedModules": true,
     "outDir": "./dist",
-    "rootDir": "./src"
+    "rootDir": "./src",
+    // Vite-specific ambient types. `vite/client` declares
+    // `import.meta.env`, `import.meta.hot`, and the CSS-module
+    // / static-asset helpers. The dev shell's `vite.config.ts`
+    // uses `import.meta.env`; adding the types here means
+    // `tsc --noEmit` (and the IDE) see them without a separate
+    // triple-slash reference.
+    "types": ["vite/client"]
   },
   "include": ["src"],
   "exclude": ["node_modules", "dist"]
