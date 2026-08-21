@@ -47,13 +47,20 @@ examples/pagination/
 ## Status
 
 This session delivered the JPA entities + Flyway migrations (V1 + V2)
-+ the Testcontainers integration test. The
-`SeaShellRepository.findPage(...)` JPQL `SELECT new` join query, the
-`SeaShellRow` projection, the `SeaShellController`, the generated
-OpenAPI spec, and the `react-ui` page (with the MUI X DataGrid
-adapter) are all deferred to follow-up sessions. See
-`dev-log/pagination-table-skeleton.md` for the recommended next
-steps.
++ the Testcontainers integration test, the BFF pagination
+controller, the `findPage` repository query, and the flat
+`ShellRow` projection. The
+`examples/pagination:spring-service` BFF now exposes
+`POST /api/seashell/page` (body: a framework
+`PaginationRequest`) which returns a framework
+`PaginationResponse<ShellRow>`.
+
+Remaining work for the example: the controller IT (asserts the
+end-to-end shape against the Testcontainers Postgres — the Session
+2 deliverable), the `core/react/pagination` shared library (Session
+3), and the consumer page that renders the data in an MUI X DataGrid
+(Session 4). See `dev-log/pagination-end-to-end-plan.md` for the
+five-session plan.
 
 ## Running the tests
 

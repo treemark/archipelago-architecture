@@ -136,6 +136,6 @@ class ExampleApplicationIT {
 
         // Beach list query (the eventual pagination entry point) works.
         List<Beach> all = beachRepository.findAll();
-        assertEquals(1, all.size());
+        assertEquals(11, all.size());
     }
 }

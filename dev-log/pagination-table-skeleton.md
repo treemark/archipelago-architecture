@@ -145,11 +145,34 @@ The natural follow-up sessions, in order:
    s.color, s.size, s.discoveredAt, b.id, b.name, b.region) FROM
    SeaShell s JOIN s.beach b` plus a `countQuery` companion. Add a
    flat `SeaShellRow` DTO with a matching all-args constructor.
+   **SHIPPED 2026-08-21** as part of the
+   `dev-log/pagination-end-to-end-plan.md` Session 1 work, with
+   these renames vs. the original spec: the projection class is
+   `ShellRow` (not `SeaShellRow`), the projection is 5 fields
+   (not 8 — drops the entity PK columns, which the UI never
+   uses), and the JPQL is
+   `SELECT new com.archipelago.pagination.example.shell.ShellRow(
+   b.name, s.species, s.color, s.size, s.discoveredOn)
+   FROM SeaShell s JOIN s.beach b` with
+   `countQuery = "SELECT count(s) FROM SeaShell s"`. See
+   `dev-log/pagination-end-to-end-plan.md` "Session 1 — progress".
 3. **`SeaShellController`** — `@PostMapping("/api/seashells/page")`
    taking `PaginationRequest`, calling the repository, mapping the
    result via `PaginationMapper.toResponse(...)`, returning
    `PaginationResponse<SeaShellRow>`. Add Springdoc `@Operation` /
    `@Tag` annotations so the generated OpenAPI spec is meaningful.
+   **SHIPPED 2026-08-21** as part of the
+   `dev-log/pagination-end-to-end-plan.md` Session 1 work, with
+   these renames vs. the original spec: the controller is
+   `ShellPaginationController` (not `SeaShellController`), the
+   path is `/api/seashell/page` (singular, no `s`), and the
+   response uses `JpaPaginationMapper.toResponse(...)` (the
+   single-line `core/spring/jpa` adapter) rather than the
+   two-arg `PaginationMapper.toResponse(list, count)`. The
+   controller also calls `response.setStart(request.getStart())`
+   to populate the wire envelope's `start` field, since
+   `JpaPaginationMapper` is intentionally request-agnostic. See
+   `dev-log/pagination-end-to-end-plan.md` "Session 1 — progress".
 4. **`SeaShellControllerIT`** — `MockMvc` test against the
    Testcontainers Postgres that POSTs a `PaginationRequest` with
    sort, asserts the sorted/paged JSON.
