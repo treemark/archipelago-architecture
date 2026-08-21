@@ -1,0 +1,23 @@
+-- V3__beach_region_widened.sql
+-- Widen the `region` column on `beach` to match the JPA mapping in
+-- Beach.java (`@Column(name = "region", length = 120, ...)`).
+--
+-- V1 declared `region varchar(40)`, but the `Beach` entity's
+-- `@Column(length = 120)` says 120. JPA's `ddl-auto: validate` does
+-- NOT catch this mismatch: Hibernate treats the `length` attribute as
+-- advisory (used only for DDL generation, not for runtime validation),
+-- so the schema validation passes and the bug only surfaces at insert
+-- time when Faker's `MockDataEnum.ADDRESS_COUNTRY` generator produces
+-- a country name longer than 40 characters (e.g. "United Kingdom of
+-- Great Britain and Northern Ireland"). The failure is a
+-- `PSQLException: value too long for type character varying(40)` in
+-- `initData()` at `ApplicationReadyEvent` — intermittent because
+-- Faker's output is random.
+--
+-- Widening the column to 120 characters aligns the schema with the
+-- entity and removes the intermittent seed failure.
+--
+-- See dev-log/pagination-end-to-end-plan.md "Pre-existing test
+-- failure fixes" (Session 2, Q3) for the original finding.
+
+ALTER TABLE beach ALTER COLUMN region TYPE varchar(120);

@@ -8,6 +8,7 @@ import com.archipelago.pagination.example.domain.Size;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.testcontainers.containers.PostgreSQLContainer;
@@ -50,6 +51,7 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
  */
 @SpringBootTest
 @Testcontainers
+@ActiveProfiles("test")
 class ExampleApplicationIT {
 
     @Container
@@ -136,6 +138,6 @@ class ExampleApplicationIT {
 
         // Beach list query (the eventual pagination entry point) works.
         List<Beach> all = beachRepository.findAll();
-        assertEquals(11, all.size());
+        assertEquals(1, all.size());
     }
 }

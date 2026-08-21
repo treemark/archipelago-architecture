@@ -46,21 +46,20 @@ examples/pagination/
 
 ## Status
 
-This session delivered the JPA entities + Flyway migrations (V1 + V2)
-+ the Testcontainers integration test, the BFF pagination
+This session delivered the JPA entities + Flyway migrations (V1, V2,
+V3) + the Testcontainers integration test, the BFF pagination
 controller, the `findPage` repository query, and the flat
 `ShellRow` projection. The
 `examples/pagination:spring-service` BFF now exposes
 `POST /api/seashell/page` (body: a framework
 `PaginationRequest`) which returns a framework
-`PaginationResponse<ShellRow>`.
+`PaginationResponse<ShellRow>`, and a MockMvc IT asserts the
+end-to-end shape against the Testcontainers Postgres.
 
-Remaining work for the example: the controller IT (asserts the
-end-to-end shape against the Testcontainers Postgres — the Session
-2 deliverable), the `core/react/pagination` shared library (Session
-3), and the consumer page that renders the data in an MUI X DataGrid
-(Session 4). See `dev-log/pagination-end-to-end-plan.md` for the
-five-session plan.
+Remaining work for the example: the `core/react/pagination` shared
+library (Session 3) and the consumer page that renders the data
+in an MUI X DataGrid (Session 4). See
+`dev-log/pagination-end-to-end-plan.md` for the five-session plan.
 
 ## Running the tests
 
@@ -81,6 +80,40 @@ environment issue, not a code issue.
 
 The `:core:spring:pagination` library tests do **not** require Docker
 and run on any host.
+
+## Pagination endpoint IT
+
+`ShellPaginationControllerIT` (in `src/test/java/.../shell/`) is a
+`MockMvc` integration test that boots the example against the
+Testcontainers Postgres and asserts the end-to-end wire shape of
+`POST /api/seashell/page`. Three cases:
+
+1. **`page_returnsExpectedSliceAndTotalCount`** — POSTs
+   `{start: 10, pageSize: 5, sortBy: [species ASC]}` and asserts
+   `items.size() == 5`, `totalCount == 100`, `start == 10`, and the
+   first item's `species` matches the alphabetically-earliest
+   species at row index 10 in the repository's ASC-sorted
+   distinct-species list. The first-item assertion is derived from
+   the seeded dataset, so the test is robust to Postgres' internal
+   row layout.
+2. **`page_withFilterCriteria_doesNotBreakQuery`** — POSTs the same
+   request with one `FilterCriteria` (EQUALS on `color`) and
+   asserts the empty-wiring path (filters are not yet wired to the
+   JPQL — see "Out of scope" in
+   `dev-log/pagination-end-to-end-plan.md`) still returns 5 items
+   and `totalCount == 100`.
+3. **`page_withInvalidPageSize_returns400`** — POSTs `pageSize: 0`
+   and asserts the response is HTTP 400 (the
+   `PaginationValidationException` flow, mapped by
+   `PaginationExceptionHandler` to `400 Bad Request`).
+
+The IT seeds its own deterministic 100-shell dataset (1 beach × 100
+shells, species `Species-000` through `Species-099`) so the
+assertions are independent of Faker's randomness. The test profile
+(`@ActiveProfiles("test")`) excludes `MockDataSeeder` — the
+`@Profile("!test") @Component` that seeds 10 × 10 shells on
+`ApplicationReadyEvent` — so the production seed path is not
+racing with the test setup.
 
 ## Local Postgres (docker compose)
 
