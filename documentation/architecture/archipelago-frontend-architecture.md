@@ -82,7 +82,7 @@ Radix does not leverage MUI internally and is an independent library.[cite:78][c
 All communication between an island's frontend and its BFF is mediated through a **generated contract layer**:
 
 1. Each BFF exposes an **OpenAPI 3.x specification** (YAML or JSON), either authored by hand or generated from server-side annotations (e.g., Java with Springdoc/OpenAPI, or similar).
-2. A **TypeScript client** is generated from the OpenAPI spec using a code generation tool (e.g., `openapi-typescript`, `openapi-generator`, or `@hey-api/openapi-ts`).
+2. A **TypeScript client** is generated from the OpenAPI spec inside the Gradle JVM by `archipelago.react-typescript-client`, a Velocity-templated `openapi-typescript` v7 clone that reads the BFF's `openapi.json` via `io.swagger.parser.v3:swagger-parser` and writes a `paths` / `components` / `operations` `.d.ts` plus a per-operation `openapi-fetch` SDK function layer (`sdk.gen.ts`). The Node CLI is **not** invoked for the types step. The Hey API `@hey-api/openapi-ts` family is the documented alternative; the in-JVM generator is the framework's first-party choice.
 3. The generated client is consumed directly by the island's React components and hooks — no handwritten `fetch` calls against service endpoints.
 
 ### Benefits
@@ -91,12 +91,16 @@ All communication between an island's frontend and its BFF is mediated through a
 - **Contract-first development**: Frontend and BFF teams can work in parallel once the OpenAPI spec is agreed upon.
 - **Interface segregation enforced**: Each island generates a client only for its own BFF. No island imports or instantiates a client for another island's backend.
 - **Regeneration on change**: When the BFF's API evolves, re-running the generator surfaces breaking changes immediately in the TypeScript layer.
+- **No Node CLI dependency**: The types step runs entirely in the Gradle JVM. The pnpm install only needs the runtime packages (`openapi-fetch`, `openapi-react-query`, `@tanstack/react-query`); no `@hey-api/*` devDeps.
 
 ### Recommended Toolchain
 
 | Tool | Role |
 |---|---|
-| `openapi-typescript` or `@hey-api/openapi-ts` | Generates TypeScript types and fetch-based clients from OpenAPI specs |
+| `archipelago.react-typescript-client` (Gradle plugin) | First-party generator: in-JVM Velocity + `swagger-parser` produces a `paths` / `components` / `operations` `.d.ts` and a per-operation `openapi-fetch` SDK function layer (`sdk.gen.ts`). |
+| `openapi-typescript` (npm) or `@hey-api/openapi-ts` | Documented alternative generator; same `paths` / `components` / `operations` output shape. |
+| `openapi-fetch` | Runtime Fetch client; the `client` singleton in the consumer's `src/api/client.ts` wraps this. |
+| `openapi-react-query` | TanStack Query wrapper that uses the generated `paths` map for typed `useQuery` calls. |
 | `openapi-generator` (Java CLI) | Alternative generator with more language targets; useful if BFF is Java-authored |
 | `zod-openapi` or `typebox` | Optional runtime validation layer aligning with generated types |
 | Nx `@nx/js` library generator | Hosts generated client stubs as a shared or island-scoped Nx library |
@@ -105,12 +109,15 @@ All communication between an island's frontend and its BFF is mediated through a
 
 ```
 BFF (Java / Spring / etc.)
-  └── Exposes: openapi.yaml
-        └── CI step: openapi-typescript generates → src/api/generated/
-              └── Island React hooks consume generated client types
+  └── Exposes: build/openapi/openapi.json
+        └── Gradle: archipelago.react-typescript-client generateTsClient
+              └── Writes: src/api/generated/<spec>/{default.d.ts, sdk.gen.ts, index.ts}
+                    └── Island React hooks consume generated client types
 ```
 
 Each island's generated client lives inside its own Nx library or `src/api/generated/` directory. It is **never shared across island boundaries** — sharing a client would couple islands to each other's BFF contracts, violating interface segregation.
+
+The runtime `createClient` singleton is **not** generated. It lives in the consumer's hand-maintained `src/api/client.ts` so the base URL can be sourced from `import.meta.env.VITE_BFF_URL` (or a Storybook fixture) without the generator taking a runtime-config dependency.
 
 ---
 
@@ -259,29 +266,37 @@ Node and pnpm versions are overridable per-project via `gradle.properties`, but 
 
 ### Per-Island Task Pattern
 
-Each island subproject should declare its OpenAPI client generation as a dependency of its pnpm build task, wiring the BFF's Gradle output directly into the frontend build chain:
+Each island subproject applies the opt-in
+`archipelago.react-typescript-client` plugin, which wires the
+BFF's Gradle output directly into the frontend build chain:
 
-```kotlin
-tasks.register<PnpmTask>("generateApiClient") {
-    args = listOf("run", "generate:api")
-    inputs.file("${project(':bff').buildDir}/openapi.yaml")  // BFF Gradle output
-    outputs.dir("src/api/generated")
+```groovy
+plugins {
+    id "archipelago.react-container"  // or "archipelago.react-lib"
+    id "archipelago.react-typescript-client"
 }
 
-tasks.register<PnpmTask>("buildIsland") {
-    dependsOn("generateApiClient")
-    args = listOf("run", "build")
-    inputs.dir("src")
-    inputs.file("package.json")
-    outputs.dir("dist")
-}
-
-tasks.named("assemble") {
-    dependsOn("buildIsland")
+tsClient {
+    // The 'default' spec is auto-resolved from the sibling
+    // spring-service BFF. The base URL is consumer code
+    // in src/api/client.ts.
+    mode = 'types+fetch-client+react-query'
 }
 ```
 
-This pattern enforces the OpenAPI-first workflow described in the [OpenAPI and TypeScript Client Generation](#openapi-and-typescript-client-generation) section: the BFF emits its spec as a Gradle build artifact, and the island's `generateApiClient` task declares it as an `input`, so Gradle's dependency engine guarantees the spec is current before any TypeScript client code is generated.
+The plugin registers a `generateTsClient` task with one input
+file per spec (the BFF's `openapi.json`) and three output
+files per spec (`<outputDir>/<specName>/{default.d.ts,
+sdk.gen.ts, index.ts}`). The task's `doLast` body invokes
+the JVM-side Velocity generator; no Node process is started,
+no `generate:api` script is needed.
+
+Gradle's dependency engine guarantees the BFF's
+`generateOpenApi` task has run before `generateTsClient`
+(the plugin declares the BFF's `openapi.json` as a
+`PathSensitivity.RELATIVE` input). When the BFF's API
+evolves, re-running `generateTsClient` surfaces breaking
+changes immediately in the TypeScript layer.
 
 ### Nx and Gradle Coexistence
 
@@ -415,7 +430,7 @@ The following rules are non-negotiable for any agent or developer adding a new i
 | UI primitives | Radix Primitives (`@radix-ui/*`) | Accessible, unstyled behavior layer[cite:33][cite:78] |
 | Component development | Storybook + `@module-federation/storybook-addon` | Isolated component authoring and documentation[cite:99][cite:100] |
 | API contracts | OpenAPI 3.x (per BFF) | Machine-readable service contracts per island[cite:84] |
-| API client layer | Generated TypeScript stubs (`openapi-typescript` / `@hey-api/openapi-ts`) | Type-safe, contract-bound service communication |
+| API client layer | Generated TypeScript stubs (`archipelago.react-typescript-client` — in-JVM Velocity generator producing the `openapi-typescript` v7 `paths` / `components` / `operations` shape plus a per-operation `openapi-fetch` SDK function layer; runtime uses `openapi-fetch` + `openapi-react-query`) | Type-safe, contract-bound service communication |
 | Monorepo tooling | Nx workspace | Unified build graph, library management, Storybook presets[cite:98][cite:100] |
 | Shared dependency control | Module Federation `shared` singleton config | Prevents duplicate React/Radix instances[cite:93][cite:96] |
 | Gradle–frontend bridge | `com.github.node-gradle.node` (v7.1.0+) | Orchestrates pnpm builds from Gradle, wires OpenAPI generation as task dependencies |

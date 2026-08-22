@@ -8,23 +8,36 @@ import org.gradle.api.tasks.PathSensitivity
 /**
  * Plugin for React modules (libraries and containers) that consume
  * one or more sibling islands' BFF OpenAPI specs and want a
- * strongly-typed Fetch client (+ optional TanStack Query hooks)
- * generated into {@code src/api/generated/<specName>/}.
+ * strongly-typed Fetch client generated into
+ * {@code src/api/generated/<specName>/}.
  *
- * Built on top of a JVM-side {@code openapi-typescript} v7 compatible
- * types generator (see
- * {@code com.archipelago.plugins.react.typescript.generator}). The
- * plugin:
+ * Built on top of a JVM-side {@code openapi-typescript} v7
+ * compatible types generator plus a thin
+ * {@code openapi-fetch} SDK function layer (see
+ * {@code com.archipelago.plugins.react.typescript.generator}).
+ * The plugin:
  *
- *   1. Idempotently patches the consumer's {@code package.json} to
- *      declare the runtime dependencies required by the
+ *   1. Idempotently patches the consumer's {@code package.json}
+ *      to declare the runtime dependencies required by the
  *      {@code mode} (see {@link TypescriptClientExtension#mode}).
  *      The Hey API devDeps are removed if present.
  *   2. Registers a {@code generateTsClient} task with one input
- *      file per spec (the BFF's {@code openapi.json}) and one
- *      output subdir per spec. The task body invokes the JVM-side
- *      generator; no Node process is started, no
- *      {@code generate:api} script is needed.
+ *      file per spec (the BFF's {@code openapi.json}) and three
+ *      output files per spec:
+ *      <ul>
+ *        <li>{@code <outputDir>/<specName>/default.d.ts} — the
+ *            {@code paths} / {@code components} / {@code operations}
+ *            type surface (the {@code openapi-typescript} v7 shape)</li>
+ *        <li>{@code <outputDir>/<specName>/sdk.gen.ts} —
+ *            per-operation {@code openapi-fetch} SDK functions
+ *            (one exported const per operation, with the
+ *            {@code Content-Type} header wired for body methods)</li>
+ *        <li>{@code <outputDir>/<specName>/index.ts} — barrel
+ *            re-export of {@code default} + {@code sdk.gen}</li>
+ *      </ul>
+ *      The {@code createClient} instance is consumer code
+ *      (the example ships {@code src/api/client.ts}); the SDK
+ *      functions import from {@code './client'}.
  *
  * **Opt-in.** This plugin is NOT auto-applied by
  * {@code ReactLibPlugin} or {@code ReactContainerPlugin}.
@@ -36,8 +49,7 @@ import org.gradle.api.tasks.PathSensitivity
  * }
  *
  * tsClient {
- *     mode       = 'types+fetch-client+react-query'
- *     bffBaseUrl = 'http://localhost:8080'
+ *     mode = 'types+fetch-client+react-query'
  * }
  * </pre>
  *
@@ -49,6 +61,13 @@ import org.gradle.api.tasks.PathSensitivity
 class TypescriptClientPlugin implements Plugin<Project> {
 
     static final String PLUGIN_ID = 'archipelago.react-typescript-client'
+
+    /** Per-spec output filename for the types-only file. */
+    static final String TYPES_FILE = 'default.d.ts'
+    /** Per-spec output filename for the openapi-fetch SDK functions. */
+    static final String SDK_FILE = 'sdk.gen.ts'
+    /** Per-spec output filename for the barrel re-export. */
+    static final String BARREL_FILE = 'index.ts'
 
     @Override
     void apply(Project project) {
@@ -63,8 +82,9 @@ class TypescriptClientPlugin implements Plugin<Project> {
         def taskProvider = project.tasks.register('generateTsClient') {
             group = 'build'
             description =
-                'Generates the OpenAPI-typescript-compatible .d.ts ' +
-                'files into src/api/generated/<specName>/. ' +
+                'Generates the openapi-typescript-compatible .d.ts ' +
+                'plus the per-operation openapi-fetch SDK layer ' +
+                'into src/api/generated/<specName>/. ' +
                 'Runs as part of the standard React build chain.'
         }
 
@@ -83,19 +103,34 @@ class TypescriptClientPlugin implements Plugin<Project> {
 
             // Wire inputs + outputs + doLast body.
             taskProvider.configure {
-                // One input per spec, one output per spec.
+                // One input per spec, three outputs per spec. Each
+                // output is declared explicitly so Gradle's
+                // UP-TO-DATE check is precise (a change to the
+                // SDK template alone re-runs the SDK render but
+                // not the types render).
                 cfg.specs.each { specEntry ->
                     inputs.file(specEntry.specFile)
                         .withPathSensitivity(PathSensitivity.RELATIVE)
-                    outputs.dir(new File(cfg.outputDir, specEntry.name))
+                    def specDir = new File(cfg.outputDir, specEntry.name)
+                    outputs.file(new File(specDir, TYPES_FILE))
+                    outputs.file(new File(specDir, SDK_FILE))
+                    outputs.file(new File(specDir, BARREL_FILE))
                 }
                 doLast {
+                    def generator = new OpenApiTypescriptGenerator()
                     cfg.specs.each { specEntry ->
-                        def outFile = new File(
-                            new File(cfg.outputDir, specEntry.name),
-                            specEntry.name + '.d.ts')
-                        new OpenApiTypescriptGenerator()
-                            .generate(specEntry.specFile, outFile)
+                        def specDir = new File(cfg.outputDir, specEntry.name)
+                        specDir.mkdirs()
+                        def model = generator.parseModel(specEntry.specFile)
+                        new File(specDir, TYPES_FILE).text =
+                            generator.renderWithHeader(
+                                OpenApiTypescriptGenerator.TYPES_TEMPLATE, model)
+                        new File(specDir, SDK_FILE).text =
+                            generator.renderWithHeader(
+                                OpenApiTypescriptGenerator.SDK_TEMPLATE, model)
+                        new File(specDir, BARREL_FILE).text =
+                            generator.renderWithHeader(
+                                OpenApiTypescriptGenerator.BARREL_TEMPLATE, model)
                     }
                 }
             }

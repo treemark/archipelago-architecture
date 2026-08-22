@@ -14,7 +14,6 @@ class TypescriptClientSupport {
         'types+fetch-client+react-query',
     ]
 
-    static final String DEFAULT_BFF_BASE_URL = 'http://localhost:8080'
     static final String OPENAPI_FETCH_VERSION = '^0.13.0'
     static final String OPENAPI_REACT_QUERY_VERSION = '^0.5.0'
     static final String TANSTACK_REACT_QUERY_VERSION = '^5.59.0'
@@ -26,7 +25,7 @@ class TypescriptClientSupport {
             def autoSpec = ApiClientSupport.deriveBffSpecFile(project)
             if (autoSpec != null && autoSpec.exists()) {
                 def entry = new TypescriptClientExtension.SpecEntry(
-                    name: 'default', specFile: autoSpec, bffBaseUrl: null)
+                    name: 'default', specFile: autoSpec)
                 ext.specs << entry
                 project.logger.info(
                     "archipelago.react-typescript-client: synthesised " +
@@ -43,14 +42,6 @@ class TypescriptClientSupport {
             ext.outputDir = new File(project.projectDir,
                 'src/api/generated')
         }
-        if (ext.bffBaseUrl == null) {
-            ext.bffBaseUrl = DEFAULT_BFF_BASE_URL
-        }
-        ext.specs.each { entry ->
-            if (entry.bffBaseUrl == null) {
-                entry.bffBaseUrl = ext.bffBaseUrl
-            }
-        }
         def runtimeDeps = ['openapi-fetch: ' + OPENAPI_FETCH_VERSION]
         if (mode == 'types+fetch-client+react-query') {
             runtimeDeps << 'openapi-react-query: ' + OPENAPI_REACT_QUERY_VERSION
@@ -60,7 +51,6 @@ class TypescriptClientSupport {
             specs: ext.specs,
             outputDir: ext.outputDir,
             mode: mode,
-            bffBaseUrl: ext.bffBaseUrl,
             runtimeDependencies: runtimeDeps,
         )
     }

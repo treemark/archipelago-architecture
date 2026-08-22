@@ -40,8 +40,10 @@ class TypescriptClientSupportTest {
         assertEquals 'types+fetch-client+react-query', cfg.mode
         assertEquals new File(consumerDir, 'src/api/generated'),
             cfg.outputDir
-        assertEquals TypescriptClientSupport.DEFAULT_BFF_BASE_URL,
-            cfg.bffBaseUrl
+        // The base URL is consumer code now; the DSL no
+        // longer carries a bffBaseUrl field.
+        assertFalse 'DSL must not carry bffBaseUrl any more',
+            cfg.hasProperty('bffBaseUrl')
     }
 
     @Test
@@ -79,8 +81,7 @@ class TypescriptClientSupportTest {
         def ext = new TypescriptClientExtension()
         ext.specs << new TypescriptClientExtension.SpecEntry(
             name: 'default',
-            specFile: new File(consumerDir, 'spec.json'),
-            bffBaseUrl: 'http://localhost:8080')
+            specFile: new File(consumerDir, 'spec.json'))
         def support = new TypescriptClientSupport()
         def cfg = support.configure(project, ext)
         TypescriptClientSupport.patchPackageJson(project, cfg)
@@ -103,8 +104,7 @@ class TypescriptClientSupportTest {
         def ext = new TypescriptClientExtension()
         ext.specs << new TypescriptClientExtension.SpecEntry(
             name: 'default',
-            specFile: new File(consumerDir, 'spec.json'),
-            bffBaseUrl: 'http://localhost:8080')
+            specFile: new File(consumerDir, 'spec.json'))
         def support = new TypescriptClientSupport()
         def cfg = support.configure(project, ext)
         TypescriptClientSupport.patchPackageJson(project, cfg)

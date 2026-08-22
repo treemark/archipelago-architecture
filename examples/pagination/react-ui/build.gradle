@@ -1,20 +1,31 @@
 plugins {
     id "archipelago.react-container"
-    // Opt-in: see dev-log/react-openapi-client-pickup.md.
-    // Idempotently provisions openapi-ts.config.ts + patches
-    // package.json (devDeps + generate:api script) and
-    // registers a `generateReactApiClient` task that drives
-    // `@hey-api/openapi-ts` against the sibling
-    // pagination-spring-service BFF's openapi.json.
-    id "archipelago.react-openapi-client"
+    // Opt-in: see dev-log/pagination-java-velocity-generator.md.
+    // Replaces the old archipelago.react-openapi-client
+    // (Hey API v0.66 + post-generation rewrites for Bugs
+    // 5/7/8/10/12). The new plugin reads the BFF's
+    // openapi.json in-JVM via swagger-parser, renders a
+    // Velocity template, and writes three files per spec
+    // into src/api/generated/<specName>/:
+    //   - default.d.ts  — paths / components / operations
+    //                     type surface (openapi-typescript
+    //                     v7 shape)
+    //   - sdk.gen.ts    — per-operation openapi-fetch SDK
+    //                     functions
+    //   - index.ts      — barrel re-export
+    // The runtime createClient singleton lives in the
+    // hand-maintained src/api/client.ts (not generated).
+    // A QueryClientProvider mount in src/main.tsx is the
+    // documented expectation for the eventual atoll-shell
+    // host, which will own the provider tree.
+    id "archipelago.react-typescript-client"
 }
 
-openapiClient {
-    // Container default per the dev-log; emits the Fetch SDK
-    // + TanStack Query hooks on top of the schema-derived
-    // types. The single 'default' spec entry is auto-resolved
-    // from the sibling spring-service BFF (see
-    // ApiClientSupport.deriveBffSpecFile).
-    target = 'fetch+tanstack-query'
-    bffBaseUrl = 'http://localhost:8080'
+tsClient {
+    // The 'default' spec is auto-resolved from the sibling
+    // spring-service BFF (see
+    // ApiClientSupport.deriveBffSpecFile). The base URL
+    // is consumer code in src/api/client.ts; the DSL no
+    // longer carries a bffBaseUrl field.
+    mode = 'types+fetch-client+react-query'
 }

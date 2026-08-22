@@ -1,0 +1,108 @@
+##
+## sdk.gen.ts.vm
+##
+## Per-spec TypeScript SDK functions backed by `openapi-fetch`.
+## One function per operation in the spec. Each function:
+##   1. Maps the operation's path + HTTP method to the matching
+##      `client.<METHOD>(url, init)` call.
+##   2. Injects `Content-Type: application/json` for HTTP
+##      methods that carry a request body (POST, PUT, PATCH)
+##      when the spec's request body has an `application/json`
+##      media type.
+##
+## Per-operation typing: each emitted SDK function has a
+## matching `${op}Init` type alias (the request body / params /
+## headers / signal shape) and a `${op}Response` type alias
+## (the 2XX response body from `operations[opId]['responses']`).
+##
+## Calling convention:
+##   const { data, error } = useQuery({
+##     queryFn: async () => (await hello({ signal })).data!,
+##   });
+##   // data: HelloResponse
+##   // error: openapi-fetch error type | null
+##
+## Or, more idiomatically with `useQuery`:
+##   const query = useQuery({
+##     queryFn: () => hello({ signal }),
+##     select: (res) => res.data as HelloResponse,
+##   });
+##
+## Notes on the shape, relative to Hey API's `sdk.gen.ts`:
+##   - No `import { client } from './client.gen'` — the
+##     consumer creates the client (see the example's
+##     `src/api/client.ts`). Importing from `'../../client'`
+##     keeps the SDK decoupled from how the consumer chooses
+##     to instantiate the client (env vars, fixtures,
+##     Storybook, etc.).
+##   - No `createConfig<ClientOptions>({...})` wrapper (the
+##     Hey API v0.66 Bug 12 shape) — we never emit it.
+##   - No `baseUrl: '...'` literal (the Hey API Bug 10
+##     shape) — the base URL is the consumer's concern,
+##     baked into the client instance.
+##
+## Context:
+##   doc      OpenApiModel
+##   util     TemplateUtil
+##
+#set( $httpMethods = ["get","put","post","delete","options","head","patch","trace"] )
+#set( $httpMethodsUpper = ["GET","PUT","POST","DELETE","OPTIONS","HEAD","PATCH","TRACE"] )
+import { client } from '../../client';
+import type { operations, components } from './default';
+#set( $blank = "" )
+#foreach( $pathKey in $util.insertionOrder($doc.paths) )
+#set( $opIndex = 0 )
+#foreach( $method in $httpMethods )
+#set( $methodUpper = $httpMethodsUpper[$opIndex] )
+#set( $opIndex = $opIndex + 1 )
+#if( $doc.paths[$pathKey].operations.containsKey($method) )
+#set( $op = $doc.paths[$pathKey].operations[$method] )
+#set( $hasJsonBody = false )
+#set( $jsonBodyType = "" )
+#if( $method == "post" || $method == "put" || $method == "patch" )
+#if( $op.requestBody && $op.requestBody.content.containsKey("application/json") )
+#set( $hasJsonBody = true )
+#set( $jsonBodyType = $util.typeForSchemaInline($op.requestBody.content["application/json"]) )
+#end
+#end
+/**
+ * Request init shape for `$op.operationId`. The body
+ * (when present) is the schema for the spec's
+ * `application/json` request body; the headers / signal
+ * pass through to `client.METHOD`.
+ */
+export type ${op.operationId}Init = {
+    headers?: Record<string, string>;
+    signal?: AbortSignal;
+#if( $hasJsonBody )
+    body: $jsonBodyType;
+#end
+};
+
+/**
+ * Response body for `$op.operationId`. The shape is
+ * the 200 response body in the operation's `responses`
+ * map; multi-status operations fall back to a union.
+ */
+export type ${op.operationId}Response = NonNullable<operations["$op.operationId"]["responses"][200]>;
+
+/**
+ * $op.summary
+ */
+export const $op.operationId = (init: ${op.operationId}Init) => client.$methodUpper(
+    '$pathKey',
+#if( $hasJsonBody )
+    {
+        ...init,
+        headers: {
+            'Content-Type': 'application/json',
+            ...(init.headers ?? {}),
+        },
+    }
+#else
+    init
+#end
+);
+#end
+#end
+#end

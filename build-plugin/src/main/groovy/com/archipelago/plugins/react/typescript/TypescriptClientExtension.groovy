@@ -9,8 +9,7 @@ package com.archipelago.plugins.react.typescript
  * tsClient {
  *     // Defaults: name = 'default', spec derived from the sibling BFF
  *     // project (via ApiClientSupport.deriveBffSpecFile).
- *     mode       = 'types+fetch-client+react-query'
- *     bffBaseUrl = 'http://localhost:8080'
+ *     mode = 'types+fetch-client+react-query'
  * }
  * </pre>
  *
@@ -20,23 +19,28 @@ package com.archipelago.plugins.react.typescript
  *     specs {
  *         spec('default') {
  *             specFile = file('../atoll-spring-service/build/openapi/openapi.json')
- *             bffBaseUrl = 'http://localhost:8080'
  *         }
  *         spec('core') {
  *             specFile = file('../core-spring-service/build/openapi/openapi.json')
- *             bffBaseUrl = 'http://localhost:9090'
  *         }
  *     }
  *     mode = 'types+fetch-client+react-query'
  * }
  * </pre>
+ *
+ * The base URL is **not** a DSL concern — it lives in the
+ * consumer's hand-maintained {@code src/api/client.ts}. The
+ * generator only emits the per-operation SDK functions and
+ * the type surface; the {@code createClient({ baseUrl })}
+ * singleton is consumer code so the same generated
+ * {@code sdk.gen.ts} can be reused in tests, Storybook
+ * stories, and dev with different base URLs.
  */
 class TypescriptClientExtension {
     /**
      * Per-spec entries. Each entry has a `name` (used as the
      * output subdir) and a `specFile` (the OpenAPI 3.x spec
-     * to consume). The `bffBaseUrl` is the runtime base URL
-     * the {@code openapi-fetch} client should target.
+     * to consume).
      */
     final List<SpecEntry> specs = []
     /** Output directory root. Each spec lands in its own subdir. */
@@ -46,19 +50,15 @@ class TypescriptClientExtension {
      * <ul>
      *   <li>{@code 'types'} — emit only the {@code .d.ts} types</li>
      *   <li>{@code 'types+fetch-client'} — also provision a
-     *       {@code src/api/<spec>.client.ts} that wires
-     *       {@code openapi-fetch}'s {@code createClient<paths>}</li>
-     *   <li>{@code 'types+fetch-client+react-query'} — also provision
-     *       a {@code src/api/<spec>.$api.ts} that wires
-     *       {@code openapi-react-query}'s {@code createClient(fetchClient)}</li>
+     *       hand-maintained {@code src/api/client.ts} that wires
+     *       {@code openapi-fetch}'s {@code createClient}</li>
+     *   <li>{@code 'types+fetch-client+react-query'} — also
+     *       provision a {@code QueryClientProvider} mount
+     *       documentation in the consumer's {@code main.tsx}
+     *       and add {@code openapi-react-query} as a runtime dep</li>
      * </ul>
      */
     String mode
-    /**
-     * Default BFF base URL (used when a {@code SpecEntry} does
-     * not specify its own). Default: {@code http://localhost:8080}.
-     */
-    String bffBaseUrl
 
     /**
      * Container for the {@code specs { spec('name') { ... } }}
@@ -98,6 +98,5 @@ class TypescriptClientExtension {
     static class SpecEntry {
         String name
         File specFile
-        String bffBaseUrl
     }
 }

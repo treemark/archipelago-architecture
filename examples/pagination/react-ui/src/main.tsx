@@ -3,10 +3,12 @@
 // The example's react-ui is a small dev shell that mounts the
 // generated-SDK-consuming <HelloPanel /> component. The shell
 // is intentionally minimal: no router, no global state, no
-// provider tree. The eventual atoll-shell host will own
-// those concerns and import <HelloPanel /> as a federated
-// module (per `ScaffoldIslandPlugin`'s MF template). This
-// dev shell is the "see it now" path: run
+// provider tree beyond the QueryClientProvider required by
+// the openapi-react-query-driven HelloPanel. The eventual
+// atoll-shell host will own those concerns and import
+// <HelloPanel /> as a federated module (per
+// `ScaffoldIslandPlugin`'s MF template). This dev shell is
+// the "see it now" path: run
 // `pnpm run dev` from this directory (or
 // `./gradlew :examples:pagination:react-ui:pnpmRun --args dev`)
 // and visit http://localhost:5173/ to see the panel render
@@ -20,7 +22,10 @@
 // the proxy is disabled.
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { HelloPanel } from './HelloPanel';
+
+const queryClient = new QueryClient();
 
 const mountNode = document.getElementById('root');
 if (!mountNode) {
@@ -31,6 +36,8 @@ if (!mountNode) {
 
 createRoot(mountNode).render(
     <StrictMode>
-        <HelloPanel />
+        <QueryClientProvider client={queryClient}>
+            <HelloPanel />
+        </QueryClientProvider>
     </StrictMode>
 );

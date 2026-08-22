@@ -14,8 +14,6 @@ class TypescriptClientConfig {
     final File outputDir
     /** Resolved mode (one of {@link TypescriptClientSupport#VALID_MODES}). */
     final String mode
-    /** Resolved default BFF base URL (per-spec overrides win). */
-    final String bffBaseUrl
     /** Runtime npm dependencies the consumer needs for {@link #mode}. */
     final List<String> runtimeDependencies
 
@@ -23,7 +21,6 @@ class TypescriptClientConfig {
         this.specs = (args.specs as List<TypescriptClientExtension.SpecEntry>) ?: []
         this.outputDir = args.outputDir as File
         this.mode = args.mode as String
-        this.bffBaseUrl = args.bffBaseUrl as String
         this.runtimeDependencies = (args.runtimeDependencies as List<String>) ?: []
     }
 }
