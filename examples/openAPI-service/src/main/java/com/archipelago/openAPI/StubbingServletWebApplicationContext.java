@@ -1,4 +1,4 @@
-package com.archielago.openAPI;
+package com.archipelago.openAPI;
 
 import org.springframework.context.annotation.AnnotationConfigUtils;
 import org.springframework.mock.web.MockServletContext;

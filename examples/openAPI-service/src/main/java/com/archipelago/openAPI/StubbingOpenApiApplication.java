@@ -1,4 +1,4 @@
-package com.archielago.openAPI;
+package com.archipelago.openAPI;
 
 import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -114,7 +114,7 @@ import java.util.Map;
  * — the spec is the only output. The 8080 server question is a
  * separate follow-up session.
  */
-@SpringBootApplication
+@SpringBootApplication//(scanBasePackages = {"com.archipelago.core", "com.archipelago.openAPI"})
 public class StubbingOpenApiApplication {
 
     private static final Logger log = LoggerFactory.getLogger(StubbingOpenApiApplication.class);
