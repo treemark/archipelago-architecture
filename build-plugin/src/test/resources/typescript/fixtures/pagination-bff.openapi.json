@@ -69,6 +69,57 @@
           }
         }
       }
+    },
+    "/api/seashell/{shellId}" : {
+      "get" : {
+        "tags" : [ "seashell" ],
+        "summary" : "Fetch one shell by id",
+        "operationId" : "getShell",
+        "parameters" : [ {
+          "name" : "shellId",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid",
+            "exampleSetFlag" : false
+          },
+          "exampleSetFlag" : false
+        }, {
+          "name" : "expand",
+          "in" : "query",
+          "required" : false,
+          "schema" : {
+            "type" : "string",
+            "enum" : [ "beach", "none" ],
+            "exampleSetFlag" : false
+          },
+          "exampleSetFlag" : false
+        }, {
+          "name" : "X-Trace-Id",
+          "in" : "header",
+          "required" : false,
+          "schema" : {
+            "type" : "string",
+            "exampleSetFlag" : false
+          },
+          "exampleSetFlag" : false
+        } ],
+        "responses" : {
+          "200" : {
+            "description" : "OK",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ShellRow",
+                  "exampleSetFlag" : false
+                },
+                "exampleSetFlag" : false
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components" : {

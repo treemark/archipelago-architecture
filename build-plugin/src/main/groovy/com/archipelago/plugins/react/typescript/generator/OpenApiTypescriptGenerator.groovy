@@ -220,5 +220,65 @@ class OpenApiTypescriptGenerator {
             if (parts == null || parts.isEmpty()) return ''
             return parts.join(sep)
         }
+
+        /**
+         * Return {@code name} as a valid TypeScript property key.
+         * If {@code name} is a valid bare identifier
+         * (matches {@code /^[A-Za-z_$][A-Za-z0-9_$]*$/}), return
+         * it verbatim. Otherwise return it as a single-quoted
+         * string literal — e.g. {@code "X-Trace-Id"} →
+         * {@code 'X-Trace-Id'}.
+         *
+         * <p>Used by the templates wherever a spec name (header
+         * param, cookie param, etc.) becomes a TS property
+         * name. Kebab-case header names like {@code X-Trace-Id}
+         * are legal in OpenAPI but not legal as unquoted TS
+         * property names; the consumer's {@code tsc} would
+         * reject {@code X-Trace-Id?: string;} as a parse
+         * error.
+         */
+        String tsIdentifierOrLiteral(String name) {
+            if (name == null) return '""'
+            if (name.matches('^[A-Za-z_$][A-Za-z0-9_$]*$')) {
+                return name
+            }
+            // Escape backslash, single-quote, and the four
+            // JSON-required escapes (defensive; spec names
+            // don't usually contain these, but a malformed
+            // spec could).
+            def escaped = name
+                .replace('\\', '\\\\')
+                .replace("'", "\\'")
+                .replace('"', '\\"')
+                .replace('\n', '\\n')
+                .replace('\r', '\\r')
+                .replace('\t', '\\t')
+            return "'" + escaped + "'"
+        }
+
+        /**
+         * Return a TypeScript property-access expression for
+         * the given {@code name}, meant to be appended after
+         * a {@code .} (e.g. {@code options.<returned>}). If
+         * {@code name} is a valid bare identifier, returns
+         * just the name ({@code expand}). Otherwise returns
+         * a bracketed double-quoted string literal
+         * ({@code ["X-Trace-Id"]}) which when appended after
+         * a dot yields {@code options.["X-Trace-Id"]} — a
+         * valid TS computed-property access.
+         */
+        String tsPropertyAccess(String name) {
+            if (name == null) return '[""]'
+            if (name.matches('^[A-Za-z_$][A-Za-z0-9_$]*$')) {
+                return name
+            }
+            def escaped = name
+                .replace('\\', '\\\\')
+                .replace('"', '\\"')
+                .replace('\n', '\\n')
+                .replace('\r', '\\r')
+                .replace('\t', '\\t')
+            return '["' + escaped + '"]'
+        }
     }
 }

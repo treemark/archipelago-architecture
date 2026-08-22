@@ -7,60 +7,74 @@
  */
 import { client } from '../../client';
 import type { operations, components } from './default';
-/**
- * Request init shape for `postPage`. The body
- * (when present) is the schema for the spec's
- * `application/json` request body; the headers / signal
- * pass through to `client.METHOD`.
- */
-export type postPageInit = {
-    headers?: Record<string, string>;
-    signal?: AbortSignal;
-    body: components["schemas"]["PaginationRequest"];
-};
-
-/**
- * Response body for `postPage`. The shape is
- * the 200 response body in the operation's `responses`
- * map; multi-status operations fall back to a union.
- */
-export type postPageResponse = NonNullable<operations["postPage"]["responses"][200]>;
-
-/**
- * Page of sea shells joined to their parent beach, sorted and paged server-side
- */
-export const postPage = (init: postPageInit) => client.POST(
-    '/api/seashell/page',
-    {
-        ...init,
-        headers: {
-            'Content-Type': 'application/json',
-            ...(init.headers ?? {}),
-        },
+/** Page of sea shells joined to their parent beach, sorted and paged server-side */
+export const postPage = async (
+    request: components["schemas"]["PaginationRequest"],
+    options?: {
+        signal?: AbortSignal;
     }
-);
-/**
- * Request init shape for `hello`. The body
- * (when present) is the schema for the spec's
- * `application/json` request body; the headers / signal
- * pass through to `client.METHOD`.
- */
-export type helloInit = {
-    headers?: Record<string, string>;
-    signal?: AbortSignal;
+): Promise<NonNullable<operations["postPage"]["responses"][200]>> => {
+    const response = await client.POST(
+        '/api/seashell/page',
+        {
+            body: request,
+            headers: { 'Content-Type': 'application/json' },
+            signal: options?.signal,
+        }
+    );
+    if (!response.data) throw response.error;
+    return response.data as NonNullable<operations["postPage"]["responses"][200]>;
 };
 
-/**
- * Response body for `hello`. The shape is
- * the 200 response body in the operation's `responses`
- * map; multi-status operations fall back to a union.
- */
-export type helloResponse = NonNullable<operations["hello"]["responses"][200]>;
+/** Response body for `postPage`. */
+export type postPageResponse = NonNullable<operations["postPage"]["responses"][200]>;
+/** Returns a greeting identifying the service */
+export const hello = async (
+    options?: {
+        signal?: AbortSignal;
+    }
+): Promise<NonNullable<operations["hello"]["responses"][200]>> => {
+    const response = await client.GET(
+        '/api/hello',
+        {
+            signal: options?.signal,
+        }
+    );
+    if (!response.data) throw response.error;
+    return response.data as NonNullable<operations["hello"]["responses"][200]>;
+};
 
-/**
- * Returns a greeting identifying the service
- */
-export const hello = (init: helloInit) => client.GET(
-    '/api/hello',
-    init
-);
+/** Response body for `hello`. */
+export type helloResponse = NonNullable<operations["hello"]["responses"][200]>;
+/** Fetch one shell by id */
+export const getShell = async (
+    shellId: string,
+    options?: {
+        expand?: "beach" | "none";
+        'X-Trace-Id'?: string;
+        signal?: AbortSignal;
+    }
+): Promise<NonNullable<operations["getShell"]["responses"][200]>> => {
+    const response = await client.GET(
+        '/api/seashell/{shellId}',
+        {
+            params: {
+                path: {
+                    shellId,
+                },
+                query: {
+                    ...(options !== undefined && options.expand !== undefined ? { expand: options.expand } : {}),
+                },
+                header: {
+                    ...(options !== undefined && options.["X-Trace-Id"] !== undefined ? { 'X-Trace-Id': options.["X-Trace-Id"] } : {}),
+                },
+            },
+            signal: options?.signal,
+        }
+    );
+    if (!response.data) throw response.error;
+    return response.data as NonNullable<operations["getShell"]["responses"][200]>;
+};
+
+/** Response body for `getShell`. */
+export type getShellResponse = NonNullable<operations["getShell"]["responses"][200]>;

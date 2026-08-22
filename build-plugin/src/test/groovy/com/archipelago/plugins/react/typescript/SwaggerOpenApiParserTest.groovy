@@ -24,11 +24,28 @@ class SwaggerOpenApiParserTest {
             'src/test/resources/typescript/fixtures/pagination-bff.openapi.json'))
         assertNotNull model
         assertEquals '3.1.0', model.openapi
-        assertEquals 2, model.paths.size()
+        assertEquals 3, model.paths.size()
         assertTrue model.paths.containsKey('/api/hello')
         assertTrue model.paths.containsKey('/api/seashell/page')
+        assertTrue model.paths.containsKey('/api/seashell/{shellId}')
         assertTrue model.paths['/api/hello'].operations.containsKey('get')
         assertTrue model.paths['/api/seashell/page'].operations.containsKey('post')
+        // The new getShell operation has a required path param and two
+        // optional params (one query, one header). They must all be
+        // present on the parsed model so the SDK template can emit
+        // strongly-typed init shapes.
+        def getShell = model.paths['/api/seashell/{shellId}'].operations['get']
+        assertNotNull getShell
+        assertEquals 'getShell', getShell.operationId
+        assertEquals 1, getShell.pathParams.size()
+        assertEquals 'shellId', getShell.pathParams[0].name
+        assertTrue getShell.pathParams[0].required
+        assertEquals 1, getShell.queryParams.size()
+        assertEquals 'expand', getShell.queryParams[0].name
+        assertFalse getShell.queryParams[0].required
+        assertEquals 1, getShell.headerParams.size()
+        assertEquals 'X-Trace-Id', getShell.headerParams[0].name
+        assertFalse getShell.headerParams[0].required
         // The other seven methods must be absent.
         ['put', 'delete', 'options', 'head', 'patch', 'trace'].each { m ->
             assertFalse "path should not have $m",

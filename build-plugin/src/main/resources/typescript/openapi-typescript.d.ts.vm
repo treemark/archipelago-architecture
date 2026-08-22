@@ -6,6 +6,33 @@
 ## atoll/atoll-react-lib/src/api/generated/index.ts reference for a
 ## real-world example of the output this template produces.
 ##
+## The `operations[opId].parameters` block is NOT a `?: never`
+## placeholder for every operation — it carries the real
+## `path / query / header / cookie` param types per the spec,
+## mirroring the upstream openapi-typescript v7 CLI's
+## `parameters-array.cjs` transform. See
+## `node_modules/.pnpm/openapi-typescript@7.13.0/.../dist/transform/parameters-array.cjs`
+## in the atoll lockfile for the upstream source of truth.
+##
+## Why this matters: the consumer's openapi-fetch client is
+## `createClient<paths>({...})`. openapi-fetch's `ParamsOption<T>`
+## reads `T["parameters"]` to type the call site's
+## `init.params.{path,query,header,cookie}`. If `T["parameters"]`
+## is `?: never` for every location, the consumer's
+## `client.METHOD(url, { params: { path: { id: '123' } } })`
+## doesn't typecheck — TS sees `init.params.path` as `never |
+## undefined` and rejects the `{ id: '123' }` literal. The
+## generated SDK function is a thin wrapper around
+## `client.METHOD`; if the underlying call is untyped, the
+## wrapper is too.
+##
+## Per-location rule (matches upstream):
+##   - empty location:  `${loc}?: never;`
+##   - non-empty + all optional entries: `${loc}?: { ${props} };`
+##   - non-empty + at least one required entry: `${loc}: { ${props} };`
+## Path params are always required by spec, so the `path`
+## location is never all-optional and never carries a `?`.
+##
 ## Logic is delegated to Groovy helpers on the `util` bean.
 ##
 ## Context:
@@ -59,10 +86,37 @@ export interface operations {
 #set( $op = $doc.paths[$pathKey].operations[$method] )
     $op.operationId: {
         parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
+#set( $paramLocations = ["query", "header", "path", "cookie"] )
+#foreach( $loc in $paramLocations )
+#set( $locParams = [] )
+#set( $sourceList = [] )
+#if( $loc == "query" )
+#set( $sourceList = $op.queryParams )
+#elseif( $loc == "header" )
+#set( $sourceList = $op.headerParams )
+#elseif( $loc == "path" )
+#set( $sourceList = $op.pathParams )
+#elseif( $loc == "cookie" )
+#set( $sourceList = $op.cookieParams )
+#end
+#set( $dummy = $locParams.addAll($sourceList) )
+#set( $hasAny = !$locParams.isEmpty() )
+#if( $hasAny )
+#set( $allOptional = true )
+#foreach( $p in $locParams )
+#if( $p.required )
+#set( $allOptional = false )
+#end
+#end
+            $loc#if( $allOptional )?#end: {
+#foreach( $p in $locParams )
+                $util.tsIdentifierOrLiteral($p.name)#if( !$p.required )?#end: $util.typeForSchemaInline($p.schema);
+#end
+            };
+#else
+            $loc?: never;
+#end
+#end
         };
 #if( $op.requestBody )
         requestBody: {

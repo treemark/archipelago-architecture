@@ -23,11 +23,13 @@
 // is type-only and can't be `export *`'d into a runtime
 // barrel (Vite/Rollup would fail to resolve it at build time).
 //
-// Calling convention: the SDK function takes an `init` object
-// (the request body, headers, signal) and returns an
-// `openapi-fetch` `FetchResponse<…>` with `data` and `error`
-// halves. The consumer unwraps via `useQuery`'s `select` to
-// get a typed `data` half.
+// Calling convention: the SDK function takes positional
+// required args (matching the Java controller's signature)
+// plus a single named optional `options?` object that
+// carries the optional spec params + `signal?: AbortSignal`
+// (for useQuery cancellation). The return type is a direct
+// `Promise<HelloResponse>` — no `select` cast, no
+// `{ data, error, response }` unwrap.
 //
 // UX: a single "Call /api/hello" button triggers the SDK
 // call. State machine: `idle` (button visible) → `loading`
@@ -36,13 +38,11 @@
 // visible in all states so the user can retry.
 import { useQuery } from '@tanstack/react-query';
 import { hello } from './api/generated/default';
-import type { helloResponse } from './api/generated/default/sdk.gen';
 
 export function HelloPanel() {
     const { data, error, isPending, refetch } = useQuery({
         queryKey: ['hello'],
         queryFn: ({ signal }) => hello({ signal }),
-        select: (res) => res.data as helloResponse,
     });
 
     return (

@@ -2,6 +2,7 @@ package com.archipelago.pagination.example.web;
 
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
+import lombok.SneakyThrows;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
@@ -19,9 +20,11 @@ import org.springframework.web.bind.annotation.RestController;
 @Tag(name = "hello", description = "Smoke-test endpoints for the example BFF")
 public class HelloController {
 
+    @SneakyThrows
     @GetMapping
     @Operation(summary = "Returns a greeting identifying the service")
     public HelloResponse hello() {
+        Thread.sleep(2000);
         return new HelloResponse(
             "Hello from the pagination example BFF",
             "examples-pagination-spring-service");

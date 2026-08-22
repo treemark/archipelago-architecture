@@ -2,30 +2,58 @@
 ## sdk.gen.ts.vm
 ##
 ## Per-spec TypeScript SDK functions backed by `openapi-fetch`.
-## One function per operation in the spec. Each function:
-##   1. Maps the operation's path + HTTP method to the matching
-##      `client.<METHOD>(url, init)` call.
-##   2. Injects `Content-Type: application/json` for HTTP
-##      methods that carry a request body (POST, PUT, PATCH)
-##      when the spec's request body has an `application/json`
-##      media type.
+## One function per operation in the spec. The signature
+## mirrors the BFF controller's Java signature: positional
+## typed required args (path params + required query/header/
+## cookie params + body), a single named optional `options?`
+## for everything optional (spec params + `signal`), and a
+## direct `Promise<successBody>` return — the SDK unwraps
+## the openapi-fetch `{ data, error, response }` and throws
+## on error so the consumer sees the same shape Java sees
+## (return value or thrown exception).
 ##
-## Per-operation typing: each emitted SDK function has a
-## matching `${op}Init` type alias (the request body / params /
-## headers / signal shape) and a `${op}Response` type alias
-## (the 2XX response body from `operations[opId]['responses']`).
+## Argument order (matches the Java controller):
+##   1. path params               (positional, required)
+##   2. required query/header/cookie params
+##                                 (positional, required, in
+##                                 spec declaration order)
+##   3. request body              (positional, required if
+##                                 the op declares one)
+##   4. options?                  (named, optional — contains
+##                                 optional spec params +
+##                                 `signal?: AbortSignal`)
+##
+## Each function body:
+##   - calls `client.METHOD(url, init)` with the right
+##     `init.params.{path,query,header,cookie}`, `init.body`,
+##     `init.headers` (Content-Type injection for body
+##     methods), and `init.signal` (from `options.signal`).
+##   - if `response.error` is set, throws it. Otherwise
+##     returns `response.data` cast to the typed success
+##     body. The `as` cast is the standard openapi-fetch
+##     unwrap: the client returns a content map (e.g.
+##     `{ 'application/json': Body }`), and our spec
+##     declares exactly one content type per response, so
+##     the cast is sound.
+##   - The success body type is `NonNullable<operations
+##     [opId]['responses'][200]>` — the same expression
+##     the existing `${op}Response` type alias uses.
+##
+## Path-param substitution is `openapi-fetch`'s job at
+## runtime; the SDK function emits the URL literal with
+## `{shellId}` etc. intact and the typed positional arg
+## is what `openapi-fetch` reads when it builds the
+## actual request URL.
 ##
 ## Calling convention:
-##   const { data, error } = useQuery({
-##     queryFn: async () => (await hello({ signal })).data!,
-##   });
-##   // data: HelloResponse
-##   // error: openapi-fetch error type | null
+##   // Java: postPage(PaginationRequest request)
+##   // TS  : await postPage(request)            // positional body
+##   // TS  : await postPage(request, { signal })  // with cancellation
 ##
-## Or, more idiomatically with `useQuery`:
 ##   const query = useQuery({
-##     queryFn: () => hello({ signal }),
-##     select: (res) => res.data as HelloResponse,
+##     queryKey: ['hello'],
+##     queryFn: ({ signal }) => hello({ signal }),
+##     // data is typed as HelloResponse | undefined — no unwrap needed
 ##   });
 ##
 ## Notes on the shape, relative to Hey API's `sdk.gen.ts`:
@@ -65,44 +93,138 @@ import type { operations, components } from './default';
 #set( $jsonBodyType = $util.typeForSchemaInline($op.requestBody.content["application/json"]) )
 #end
 #end
-/**
- * Request init shape for `$op.operationId`. The body
- * (when present) is the schema for the spec's
- * `application/json` request body; the headers / signal
- * pass through to `client.METHOD`.
- */
-export type ${op.operationId}Init = {
-    headers?: Record<string, string>;
-    signal?: AbortSignal;
-#if( $hasJsonBody )
-    body: $jsonBodyType;
+/** $op.summary */
+export const $op.operationId = async (
+#foreach( $p in $op.pathParams )
+    $util.tsIdentifierOrLiteral($p.name): $util.typeForSchemaInline($p.schema),
 #end
+#set( $requiredQHC = [] )
+#foreach( $p in $op.queryParams )
+#if( $p.required )
+#set( $dummy = $requiredQHC.add($p) )
+#end
+#end
+#foreach( $p in $op.headerParams )
+#if( $p.required )
+#set( $dummy = $requiredQHC.add($p) )
+#end
+#end
+#foreach( $p in $op.cookieParams )
+#if( $p.required )
+#set( $dummy = $requiredQHC.add($p) )
+#end
+#end
+#foreach( $p in $requiredQHC )
+    $util.tsIdentifierOrLiteral($p.name): $util.typeForSchemaInline($p.schema),
+#end
+#if( $hasJsonBody )
+    request: $jsonBodyType,
+#end
+    options?: {
+#set( $optionalQHC = [] )
+#foreach( $p in $op.queryParams )
+#if( !$p.required )
+#set( $dummy = $optionalQHC.add($p) )
+#end
+#end
+#foreach( $p in $op.headerParams )
+#if( !$p.required )
+#set( $dummy = $optionalQHC.add($p) )
+#end
+#end
+#foreach( $p in $op.cookieParams )
+#if( !$p.required )
+#set( $dummy = $optionalQHC.add($p) )
+#end
+#end
+#foreach( $p in $optionalQHC )
+        $util.tsIdentifierOrLiteral($p.name)?: $util.typeForSchemaInline($p.schema);
+#end
+        signal?: AbortSignal;
+    }
+): Promise<NonNullable<operations["$op.operationId"]["responses"][200]>> => {
+    const response = await client.$methodUpper(
+        '$pathKey',
+        {
+#set( $hasAnyParams = false )
+#if( !$op.pathParams.isEmpty() )
+#set( $hasAnyParams = true )
+#end
+#if( !$requiredQHC.isEmpty() )
+#set( $hasAnyParams = true )
+#end
+#if( !$optionalQHC.isEmpty() )
+#set( $hasAnyParams = true )
+#end
+#if( $hasAnyParams )
+            params: {
+#if( !$op.pathParams.isEmpty() )
+                path: {
+#foreach( $p in $op.pathParams )
+                    $util.tsIdentifierOrLiteral($p.name),
+#end
+                },
+#end
+#set( $hasQuery = !$op.queryParams.isEmpty() )
+#set( $hasHeader = !$op.headerParams.isEmpty() )
+#set( $hasCookie = !$op.cookieParams.isEmpty() )
+#if( $hasQuery )
+                query: {
+#foreach( $p in $op.queryParams )
+#if( $p.required )
+                    $util.tsIdentifierOrLiteral($p.name),
+#end
+#end
+#foreach( $p in $op.queryParams )
+#if( !$p.required )
+                    ...(options !== undefined && options.$util.tsPropertyAccess($p.name) !== undefined ? { $util.tsIdentifierOrLiteral($p.name): options.$util.tsPropertyAccess($p.name) } : {}),
+#end
+#end
+                },
+#end
+#if( $hasHeader )
+                header: {
+#foreach( $p in $op.headerParams )
+#if( $p.required )
+                    $util.tsIdentifierOrLiteral($p.name),
+#end
+#end
+#foreach( $p in $op.headerParams )
+#if( !$p.required )
+                    ...(options !== undefined && options.$util.tsPropertyAccess($p.name) !== undefined ? { $util.tsIdentifierOrLiteral($p.name): options.$util.tsPropertyAccess($p.name) } : {}),
+#end
+#end
+                },
+#end
+#if( $hasCookie )
+                cookie: {
+#foreach( $p in $op.cookieParams )
+#if( $p.required )
+                    $util.tsIdentifierOrLiteral($p.name),
+#end
+#end
+#foreach( $p in $op.cookieParams )
+#if( !$p.required )
+                    ...(options !== undefined && options.$util.tsPropertyAccess($p.name) !== undefined ? { $util.tsIdentifierOrLiteral($p.name): options.$util.tsPropertyAccess($p.name) } : {}),
+#end
+#end
+                },
+#end
+            },
+#end
+#if( $hasJsonBody )
+            body: request,
+            headers: { 'Content-Type': 'application/json' },
+#end
+            signal: options?.signal,
+        }
+    );
+    if (!response.data) throw response.error;
+    return response.data as NonNullable<operations["$op.operationId"]["responses"][200]>;
 };
 
-/**
- * Response body for `$op.operationId`. The shape is
- * the 200 response body in the operation's `responses`
- * map; multi-status operations fall back to a union.
- */
+/** Response body for `$op.operationId`. */
 export type ${op.operationId}Response = NonNullable<operations["$op.operationId"]["responses"][200]>;
-
-/**
- * $op.summary
- */
-export const $op.operationId = (init: ${op.operationId}Init) => client.$methodUpper(
-    '$pathKey',
-#if( $hasJsonBody )
-    {
-        ...init,
-        headers: {
-            'Content-Type': 'application/json',
-            ...(init.headers ?? {}),
-        },
-    }
-#else
-    init
-#end
-);
 #end
 #end
 #end

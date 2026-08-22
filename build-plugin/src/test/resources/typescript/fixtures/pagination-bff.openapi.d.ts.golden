@@ -31,6 +31,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/seashell/{shellId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["getShell"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -98,6 +114,24 @@ export interface operations {
         requestBody?: never;
         responses: {
             200: components["schemas"]["HelloResponse"];
+        };
+    };
+    getShell: {
+        parameters: {
+            query?: {
+                expand?: "beach" | "none";
+            };
+            header?: {
+                'X-Trace-Id'?: string;
+            };
+            path: {
+                shellId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: components["schemas"]["ShellRow"];
         };
     };
 }
