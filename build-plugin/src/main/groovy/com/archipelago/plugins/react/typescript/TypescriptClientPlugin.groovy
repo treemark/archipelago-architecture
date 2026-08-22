@@ -1,5 +1,6 @@
 package com.archipelago.plugins.react.typescript
 
+import com.archipelago.plugins.react.ApiClientSupport
 import com.archipelago.plugins.react.typescript.generator.OpenApiTypescriptGenerator
 import org.gradle.api.Plugin
 import org.gradle.api.Project
@@ -115,6 +116,40 @@ class TypescriptClientPlugin implements Plugin<Project> {
                     outputs.file(new File(specDir, TYPES_FILE))
                     outputs.file(new File(specDir, SDK_FILE))
                     outputs.file(new File(specDir, BARREL_FILE))
+                }
+                // Order: ensure each spec's producer (the BFF's
+                // generateOpenApi task) has run before this task
+                // resolves its input file. Mirrors the existing
+                // bootJar.dependsOn 'generateOpenApi' wiring in
+                // archipelago.spring-service-openapi. Only wired
+                // for the convention-derived 'default' spec
+                // (synthesised by ApiClientSupport.deriveBffSpecFile)
+                // so explicitly-supplied specs { spec('...') }
+                // entries stay free for the consumer to order
+                // themselves. Tolerates a BFF that did NOT apply
+                // archipelago.spring-service-openapi (no
+                // generateOpenApi task) by logging + skipping — the
+                // input file is then the consumer's responsibility.
+                cfg.specs.each { specEntry ->
+                    def autoSpec = ApiClientSupport.deriveBffSpecFile(project)
+                    if (autoSpec == null || autoSpec != specEntry.specFile) {
+                        return
+                    }
+                    def bff = project.rootProject.findProject(
+                        "${project.parent.path}:spring-service")
+                    if (bff == null) {
+                        return
+                    }
+                    def genTask = bff.tasks.findByName('generateOpenApi')
+                    if (genTask == null) {
+                        project.logger.info(
+                            "archipelago.react-typescript-client: " +
+                            "BFF '${bff.path}' has no generateOpenApi " +
+                            "task; generateTsClient will run only if the " +
+                            "spec file already exists at '${specEntry.specFile}'.")
+                        return
+                    }
+                    dependsOn genTask
                 }
                 doLast {
                     def generator = new OpenApiTypescriptGenerator()

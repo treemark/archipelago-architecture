@@ -304,7 +304,7 @@ Nx manages the JavaScript monorepo build graph (libraries, islands, affected-onl
 
 ```kotlin
 tasks.register<PnpmTask>("nxBuildAffected") {
-    dependsOn("generateApiClient")
+    dependsOn("generateTsClient")
     args = listOf("exec", "nx", "affected", "--target=build")
     inputs.dir("apps")
     inputs.dir("libs")

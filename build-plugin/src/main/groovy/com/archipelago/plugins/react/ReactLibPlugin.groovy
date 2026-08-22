@@ -14,9 +14,11 @@ import org.gradle.api.Project
  * - Applies com.github.node-gradle.node for pnpm-based builds
  * - Configures Node.js and pnpm versions from properties
  * - Registers build tasks for TypeScript compilation and library packaging
- * - Sets up OpenAPI client generation as a build dependency (captures the
- *   BFF→UI contract via ApiClientSupport, which depends on the sibling
- *   BFF's `generateOpenApi` task by name)
+ * - Optionally depends on the opt-in `archipelago.react-typescript-client`
+ *   plugin's `generateTsClient` task when that plugin is also applied
+ *   (JVM-side Velocity generator; no pnpm round-trip, no
+ *   `pnpm run generate:api` dependency). See
+ *   dev-log/2026-08-22-delete-legacy-apiclientsupport.md.
  * - Configures inputs/outputs for incremental builds
  * - Registers a polyglot `assemble` task so `./gradlew assemble` from the
  *   repo root picks up node modules alongside Java modules
@@ -104,26 +106,20 @@ class ReactLibPlugin implements Plugin<Project> {
             }
         }
 
-        // Generate TypeScript client from the BFF's OpenAPI spec. This is a
-        // real task now (was a no-op stub before this session) — it takes
-        // the BFF's `build/openapi/openapi.json` as a Gradle input, declares
-        // the generated directory as its output, and depends on the BFF's
-        // `generateOpenApi` task so Gradle guarantees the spec is
-        // current. See ApiClientSupport for the full wiring.
-        def generatedDir = project.file('src/api/generated')
-        ApiClientSupport.ensureApiClientGitignore(project, generatedDir)
-        ApiClientSupport.registerGenerateApiClientTask(
-            project,
-            ApiClientSupport.deriveBffSpecFile(project),
-            generatedDir
-        )
-
-        // The `archipelago.react-openapi-client` plugin is OPT-IN:
-        // consumers add it via an explicit `plugins { id ... }` line in
-        // their build.gradle when they want a strongly-typed client
-        // (multi-spec, opt-in plugins for TanStack Query / Zod). It's
-        // NOT auto-applied here, so presentation-only libs don't pay
-        // for the wiring.
+        // The `archipelago.react-typescript-client` plugin is the
+        // canonical strongly-typed client path (JVM-side Velocity
+        // generator; no pnpm round-trip). It is OPT-IN: consumers add it
+        // via an explicit `plugins { id ... }` line in their
+        // build.gradle. When applied, the plugin registers a
+        // `generateTsClient` task that `pnpmBuild` will depend on
+        // (see below). Libraries without a BFF don't apply the plugin
+        // and pay no wiring cost.
+        //
+        // The historical `archipelago.react-openapi-client` plugin
+        // (Hey API + post-generation mungers) and the legacy
+        // `ApiClientSupport.registerGenerateApiClientTask` path were
+        // removed in the 2026-08-22 cleanup session; see
+        // dev-log/2026-08-22-delete-legacy-apiclientsupport.md.
 
         // Concrete `pnpmBuild` task that runs `pnpm run build` (the
         // consumer's build script in package.json). We register this
@@ -138,9 +134,21 @@ class ReactLibPlugin implements Plugin<Project> {
         def pnpmBuild = project.tasks.register('pnpmBuild') {
             group = 'build'
             description = "Run 'pnpm run build' for ${project.name} (the consumer's build script)."
-            dependsOn 'pnpmInstall', 'generateApiClient'
+            dependsOn 'pnpmInstall'
+            // Conditionally depend on the JVM-side generator's task
+            // (no pnpm round-trip, no broken generate:api script).
+            // Mirrors the same logic in ReactContainerPlugin.
+            if (project.plugins.hasPlugin(
+                'archipelago.react-typescript-client'
+            )) {
+                dependsOn 'generateTsClient'
+            }
             doLast {
-                def pnpmExec = ApiClientSupport.resolvePnpmExec(project)
+                // pnpmExec resolution moved to
+                // NpmGithubPackagesPublishPlugin.resolvePnpmExec
+                // (the canonical home; mirrors what
+                // ApiClientSupport.resolvePnpmExec used to do).
+                def pnpmExec = NpmGithubPackagesPublishPlugin.resolvePnpmExec(project)
                 // Pass GITHUB_TOKEN as an env var so pnpm install (run as a
                 // child of pnpm run build) can authenticate to GitHub
                 // Packages for the cross-island @archipelago/* deps. The
@@ -206,7 +214,8 @@ class ReactLibPlugin implements Plugin<Project> {
         // the root builds Java (bootJar / jar), Node (pnpm run build), and
         // Pulumi (jar) modules uniformly. The task itself is empty — the
         // real work is the dependency on `buildReactLib`, which transitively
-        // depends on `generateApiClient` → the BFF's `generateOpenApi`.
+        // depends on `pnpmBuild` → (optional) `generateTsClient` → the
+        // BFF's `generateOpenApi`.
         project.tasks.register('assemble') {
             group = 'build'
             description = "Assemble the ${project.name} react library (pnpm build + generated API client)."

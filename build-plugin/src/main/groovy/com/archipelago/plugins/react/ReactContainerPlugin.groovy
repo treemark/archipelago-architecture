@@ -10,13 +10,19 @@ import org.gradle.api.Project
 /**
  * Plugin for React container modules (deployable React applications).
  *
- * Builds and packages React apps for deployment (Docker, etc.). The plugin
- * wires the BFF→UI OpenAPI contract via ApiClientSupport (same helper
- * ReactLibPlugin uses), so every `<island>-react-container` automatically
- * depends on the sibling `<island>-spring` module's `generateOpenApi`
- * task. Generated TypeScript client code lands in `src/api/generated/`,
- * which the plugin keeps out of git via an idempotent `.gitignore`
- * addendum.
+ * Builds and packages React apps for deployment (Docker, etc.). The
+ * consumer wires the BFF→UI OpenAPI contract by ALSO applying the
+ * opt-in `archipelago.react-typescript-client` plugin
+ * (JVM-side Velocity generator; no pnpm round-trip). When that
+ * plugin is present, `pnpmBuild` automatically depends on its
+ * `generateTsClient` task, so generated TypeScript client code
+ * lands in `src/api/generated/<specName>/` before the consumer's
+ * `pnpm run build` runs. The generated files are gitignored by
+ * the consumer's existing repo-level rules; the plugin no longer
+ * maintains a `.gitignore` addendum. See
+ * dev-log/2026-08-22-delete-legacy-apiclientsupport.md for the
+ * rationale and the deletion of the legacy `pnpm run
+ * generate:api` path that previously blocked `./gradlew assemble`.
  *
  * Container-image publishing to ECR/GHCR is a separate, later task.
  * Library publishing to GitHub Packages' npm registry is wired in via
@@ -25,6 +31,13 @@ import org.gradle.api.Project
  * Usage in react-container build.gradle:
  *   plugins {
  *       id 'archipelago.react-container'
+ *   }
+ *   // Optionally, to enable a strongly-typed API client:
+ *   plugins {
+ *       id 'archipelago.react-typescript-client'
+ *   }
+ *   tsClient {
+ *       mode = 'types+fetch-client+react-query'
  *   }
  */
 class ReactContainerPlugin implements Plugin<Project> {
@@ -64,35 +77,54 @@ class ReactContainerPlugin implements Plugin<Project> {
             distBaseUrl = 'https://nodejs.org/dist'
         }
 
-        // BFF→UI OpenAPI contract wiring. Idempotent .gitignore addendum +
-        // real `generateApiClient` task that depends on the BFF's
-        // `generateOpenApi` task. See ApiClientSupport for details.
-        def generatedDir = project.file('src/api/generated')
-        ApiClientSupport.ensureApiClientGitignore(project, generatedDir)
-        ApiClientSupport.registerGenerateApiClientTask(
-            project,
-            ApiClientSupport.deriveBffSpecFile(project),
-            generatedDir
-        )
-
-        // The `archipelago.react-openapi-client` plugin is OPT-IN:
-        // consumers add it via an explicit `plugins { id ... }` line in
-        // their build.gradle when they want a strongly-typed client
-        // (multi-spec, opt-in plugins for TanStack Query / Zod). It's
-        // NOT auto-applied here, so containers without a BFF (e.g. a
-        // static landing page) don't pay for the wiring.
+        // The `archipelago.react-typescript-client` plugin is the
+        // canonical strongly-typed client path (JVM-side Velocity
+        // generator; no pnpm round-trip). It is OPT-IN: consumers add it
+        // via an explicit `plugins { id ... }` line in their
+        // build.gradle. When applied, the plugin registers a
+        // `generateTsClient` task that `pnpmBuild` will depend on
+        // (see below). Containers without a BFF (e.g. a static landing
+        // page) don't apply the plugin and pay no wiring cost.
+        //
+        // The historical `archipelago.react-openapi-client` plugin
+        // (Hey API + post-generation mungers) and the legacy
+        // `ApiClientSupport.registerGenerateApiClientTask` path were
+        // removed in the 2026-08-22 cleanup session; see
+        // dev-log/2026-08-22-delete-legacy-apiclientsupport.md.
 
         // Concrete `pnpmBuild` task (replaces the pattern-based `pnpm_build`
-        // reference which is only resolvable at invocation time). The npm
-        // `prebuild` hook in package.json also calls `pnpm run generate:api`,
-        // so a developer running `pnpm run build` from a terminal also gets
-        // the spec regeneration for free.
+        // reference which is only resolvable at invocation time). The
+        // dependency graph for this task depends on whether the
+        // consumer also applies the (opt-in) typescript-client
+        // plugin:
+        //   - If applied: pnpmBuild → pnpmInstall → generateTsClient.
+        //     The generated files are produced in-JVM (Velocity) so
+        //     they are guaranteed up-to-date before the consumer's
+        //     `pnpm run build` runs.
+        //   - If not applied: pnpmBuild → pnpmInstall only. No API
+        //     client is generated; the consumer is responsible for
+        //     any generation tooling it needs in its own package.json.
         def pnpmBuild = project.tasks.register('pnpmBuild') {
             group = 'build'
             description = "Run 'pnpm run build' for ${project.name} (the consumer's build script)."
-            dependsOn 'pnpmInstall', 'generateApiClient'
+            dependsOn 'pnpmInstall'
+            // Conditionally depend on the JVM-side generator's task
+            // (no pnpm round-trip, no broken generate:api script).
+            // The plugin id is referenced as a String so this code
+            // compiles even if the consumer's build.gradle hasn't
+            // applied the plugin yet (afterEvaluate resolves the
+            // presence check).
+            if (project.plugins.hasPlugin(
+                'archipelago.react-typescript-client'
+            )) {
+                dependsOn 'generateTsClient'
+            }
             doLast {
-                def pnpmExec = ApiClientSupport.resolvePnpmExec(project)
+                // pnpmExec resolution moved to
+                // NpmGithubPackagesPublishPlugin.resolvePnpmExec
+                // (the canonical home; mirrors what
+                // ApiClientSupport.resolvePnpmExec used to do).
+                def pnpmExec = NpmGithubPackagesPublishPlugin.resolvePnpmExec(project)
                 // Pass GITHUB_TOKEN as an env var so pnpm install (run as a
                 // child of pnpm run build) can authenticate to GitHub
                 // Packages for the cross-island @archipelago/* deps. See
@@ -135,8 +167,8 @@ class ReactContainerPlugin implements Plugin<Project> {
         // Polyglot `assemble` task. Mirrors ReactLibPlugin's; `./gradlew
         // assemble` from the repo root picks up this module as part of
         // the build-everything entry point. Depends on `buildReact` so
-        // the chain is: assemble → buildReact → pnpmBuild →
-        // generateApiClient → upstream BFF's generateOpenApi.
+        // the chain is: assemble → buildReact → pnpmBuild → (optional)
+        // generateTsClient → upstream BFF's generateOpenApi.
         project.tasks.register('assemble') {
             group = 'build'
             description = "Assemble the ${project.name} react container (pnpm build + generated API client)."

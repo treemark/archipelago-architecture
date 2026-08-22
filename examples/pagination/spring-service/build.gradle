@@ -52,7 +52,7 @@ dependencies {
     // :core:spring:jpa, but kept explicit so this service's dependency graph
     // is readable without chasing transitive chains.
     implementation project(':core:spring:pagination')
-
+    implementation project(':core:spring:web')
     // Flyway 10 (shipped with Spring Boot 3.4) split database support into a
     // separate artifact per vendor. flyway-core comes transitively from
     // :core:spring:jpa; only the vendor module stays in the consumer.
