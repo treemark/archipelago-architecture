@@ -67,6 +67,19 @@ class OpenApiModel {
         // Responses: keyed by status code string ("200", "4xx", "default").
         // Each entry has a schema (possibly null) and a description.
         Map<String, Response> responses = new LinkedHashMap<>()
+
+        /**
+         * The grouping key for the per-tag class-per-tag SDK
+         * layout (see {@code dev-log/pagination-class-per-tag-sdk.md}).
+         * Returns {@code tags[0]} when the operation has at
+         * least one tag, otherwise the string {@code "default"}
+         * so the operation falls into a fail-loud
+         * {@code DefaultService} instead of being silently
+         * dropped.
+         */
+        String getFirstTag() {
+            return tags && !tags.isEmpty() ? tags[0] : 'default'
+        }
     }
 
     static class Parameter {

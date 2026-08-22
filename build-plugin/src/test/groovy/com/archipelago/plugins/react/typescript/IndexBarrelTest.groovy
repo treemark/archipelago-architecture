@@ -8,18 +8,28 @@ import static org.junit.Assert.assertEquals
 import static org.junit.Assert.assertTrue
 
 /**
- * Golden test for the per-spec barrel re-export
- * (index.ts).
+ * Golden + shape test for the top-level per-spec barrel
+ * re-export ({@code index.ts}).
  *
- * The barrel is the consumer's import surface: a single
- * `import { hello, paths } from './api/generated'` covers
- * both the SDK functions and the type surface without
- * reaching into the per-file `default` / `sdk.gen` internals.
+ * In the Session 3b++ per-tag SDK layout (see
+ * {@code dev-log/pagination-class-per-tag-sdk.md}), the
+ * top-level barrel re-exports from the per-tag services
+ * sub-barrel:
  *
- * The golden is short (two `export * from …` lines plus a
- * header), but pinning it explicitly guards against a
- * future refactor that accidentally drops one of the
- * re-exports or renames a file.
+ * <pre>
+ * export * from './services';
+ * </pre>
+ *
+ * The services barrel then re-exports each per-tag class
+ * file. Consumers should import runtime values
+ * ({@code *Service} classes and their {@code *Init} /
+ * {@code *Response} type aliases) from the top-level
+ * barrel, and import types ({@code paths},
+ * {@code components}, {@code operations}) from
+ * {@code ./default} directly. Mixing the two into one
+ * {@code export *} re-export doesn't work because
+ * Vite/Rollup can't resolve a {@code .d.ts}-only module
+ * at runtime; the type imports have to be type-only.
  */
 class IndexBarrelTest {
 
@@ -51,10 +61,11 @@ class IndexBarrelTest {
     }
 
     @Test
-    void reExportsSdk() {
-        // The barrel re-exports runtime values from
-        // `sdk.gen.ts` so consumers can write
-        // `import { hello } from './api/generated/default'`.
+    void reExportsServicesBarrel() {
+        // The top-level barrel re-exports runtime values
+        // from the per-tag services sub-barrel so
+        // consumers can write
+        // `import { HelloService } from './api/generated/default'`.
         // It deliberately does NOT re-export from the
         // type-only `./default` (the `.d.ts` file); a
         // `export * from './default'` would fail at
@@ -68,9 +79,15 @@ class IndexBarrelTest {
         def generated = generator.renderWithHeader(
             OpenApiTypescriptGenerator.BARREL_TEMPLATE, model)
 
-        assertTrue "barrel must re-export './sdk.gen'",
-            generated.contains("export * from './sdk.gen';")
+        assertTrue "barrel must re-export './services'",
+            generated.contains("export * from './services';")
         assertEquals "barrel must not re-export './default' (it is .d.ts-only)",
             -1, generated.indexOf("export * from './default';")
+        // The flat `sdk.gen` re-export is gone in the
+        // per-tag layout (Session 3b++). The old test
+        // asserted it was present; the new layout
+        // redirects to `./services` instead.
+        assertEquals "barrel must not re-export './sdk.gen' (removed in Session 3b++)",
+            -1, generated.indexOf("export * from './sdk.gen';")
     }
 }

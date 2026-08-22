@@ -1,11 +1,10 @@
-// Re-export barrel for the generated spec. The SDK
-// functions in `sdk.gen.ts` are runtime exports; the
-// type surface in `default.d.ts` is a declaration-only
-// file. Consumers should import runtime values
-// (the SDK functions) from this barrel, and import
-// types (paths, components, operations) from
-// `./default` directly. Mixing the two into one
-// `export *` re-export doesn't work because Vite/
-// Rollup can't resolve a `.d.ts`-only module at
-// runtime; the type imports have to be type-only.
-export * from './sdk.gen';
+// Re-export barrel for the generated spec. The per-tag
+// service files in `services/` export the `*Service` classes
+// and their per-operation `*Init` / `*Response` type
+// aliases. Consumers should import runtime values from this
+// barrel, and import types (paths, components, operations)
+// from `./default` directly. Mixing the two into one
+// `export *` re-export doesn't work because Vite/Rollup
+// can't resolve a `.d.ts`-only module at runtime; the type
+// imports have to be type-only.
+export * from './services';

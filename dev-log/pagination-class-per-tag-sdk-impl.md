@@ -1,0 +1,52 @@
+# Class-per-tag SDK layout — implementation
+
+## Summary
+
+Implementing `dev-log/pagination-class-per-tag-sdk.md` in
+`build-plugin/` and the pagination example. The flat
+`sdk.gen.ts` is replaced by per-tag class files
+(`services/<tag>.gen.ts`), a shared `types.gen.ts`, and
+a `services/index.ts` barrel. The top-level `index.ts`
+re-exports `./services` only. Consumers construct
+`*Service` classes with their `openapi-fetch` `Client`.
+
+## Recommended next steps
+
+- (closed) Add `getFirstTag()` accessor on `Operation` and `uniqueTags()` model helper.
+- (closed) Add `types.gen.ts.vm` template (shared domain types).
+- (closed) Add `services.gen.ts.vm` template (per-tag class file).
+- (closed) Wire generator for fan-out: `services/<tag>.gen.ts` per unique tag, plus `types.gen.ts`, `services/index.ts`, top-level `index.ts`.
+- (closed) Replace `sdk.gen.ts.golden` with per-tag goldens + types/index goldens.
+- (closed) Update `SdkGenTemplateTest` and `IndexBarrelTest` to assert the new shape.
+- (closed) Regenerate `examples/pagination/react-ui/src/api/generated/default/` and delete `sdk.gen.ts`.
+- (closed) Rewrite `HelloPanel.tsx` to use `HelloService(client).hello()`.
+
+## Change log
+
+| File | Date/Time (EDT) | Description |
+|------|-----------------|-------------|
+| `build-plugin/src/main/groovy/com/archipelago/plugins/react/typescript/generator/OpenApiModel.groovy` | 2026-08-22 19:30 | Added `Operation.getFirstTag()` accessor (returns `tags[0]` or `'default'`). |
+| `build-plugin/src/main/groovy/com/archipelago/plugins/react/typescript/generator/OpenApiTypescriptGenerator.groovy` | 2026-08-22 19:30 | New template constants (`TYPES_GEN_TEMPLATE`, `SERVICES_TEMPLATE`, `SERVICES_HEADER`, `TYPES_GEN_HEADER`); `TemplateUtil` helpers (`uniqueTags`, `operationsForTag`, `pathKeyFor`, `pascalCase`, `classNameForTag`, `uniqueResponseAlias`, `typeForSchemaInlineAsNamedType`, `join`, `methodUpper`, `pascalCaseOperationId`); `generateTree` and `renderForTag` for fan-out. |
+| `build-plugin/src/main/resources/typescript/types.gen.ts.vm` | 2026-08-22 19:30 | New template. One `export type` per `components.schemas` entry, refs resolved to bare type name. |
+| `build-plugin/src/main/resources/typescript/services.gen.ts.vm` | 2026-08-22 19:30 | New template. One per-tag file. `<Tag>Service` class, one `*Init` interface and `*Response` alias per operation, one `async` method per operation with `Client<paths>`. |
+| `build-plugin/src/main/resources/typescript/index.ts.vm` | 2026-08-22 19:30 | Now re-exports `./services` instead of `./sdk.gen`. |
+| `build-plugin/src/main/resources/typescript/sdk.gen.ts.vm` | 2026-08-22 19:30 | Deleted. |
+| `build-plugin/src/main/groovy/com/archipelago/plugins/react/typescript/TypescriptClientPlugin.groovy` | 2026-08-22 19:30 | `generateTsClient` task now calls `generateTree` for fan-out. Updated file constants + outputs. |
+| `build-plugin/src/test/groovy/com/archipelago/plugins/react/typescript/SdkGenTemplateTest.groovy` | 2026-08-22 19:30 | Deleted. |
+| `build-plugin/src/test/groovy/com/archipelago/plugins/react/typescript/ServicesGenTemplateTest.groovy` | 2026-08-22 19:30 | New: golden + shape tests for the per-tag class file (`seashell`, `hello`), the shared `types.gen.ts`, and the per-tag services barrel. |
+| `build-plugin/src/test/groovy/com/archipelago/plugins/react/typescript/IndexBarrelTest.groovy` | 2026-08-22 19:30 | Updated: barrel re-exports `./services`; does NOT re-export `./sdk.gen` (removed). |
+| `build-plugin/src/test/groovy/com/archipelago/plugins/react/typescript/PerTagGeneratorSmokeTest.groovy` | 2026-08-22 19:30 | New: smoke tests for the `generateTree` fan-out (file presence, class shape, etc.) plus an opt-in helper test for regenerating goldens. |
+| `build-plugin/src/test/resources/typescript/fixtures/pagination-bff.services.seashell.gen.ts.golden` | 2026-08-22 19:30 | New golden (per-tag seashell class file). |
+| `build-plugin/src/test/resources/typescript/fixtures/pagination-bff.services.hello.gen.ts.golden` | 2026-08-22 19:30 | New golden (per-tag hello class file). |
+| `build-plugin/src/test/resources/typescript/fixtures/pagination-bff.services.index.ts.golden` | 2026-08-22 19:30 | New golden (per-tag services barrel). |
+| `build-plugin/src/test/resources/typescript/fixtures/pagination-bff.types.gen.ts.golden` | 2026-08-22 19:30 | New golden (shared domain types). |
+| `build-plugin/src/test/resources/typescript/fixtures/pagination-bff.index.ts.golden` | 2026-08-22 19:30 | Updated: re-exports `./services`. |
+| `build-plugin/src/test/resources/typescript/fixtures/pagination-bff.sdk.gen.ts.golden` | 2026-08-22 19:30 | Deleted. |
+| `examples/pagination/react-ui/src/HelloPanel.tsx` | 2026-08-22 19:30 | Rewritten: constructs `new HelloService(client)` once at module scope; calls `helloService.hello({ options: { signal } })` via the per-tag class. |
+| `examples/pagination/react-ui/src/api/generated/default/sdk.gen.ts` | 2026-08-22 19:30 | Deleted (regenerated by `generateTsClient`). |
+| `examples/pagination/react-ui/src/api/generated/default/index.ts` | 2026-08-22 19:30 | Regenerated: re-exports `./services`. |
+| `examples/pagination/react-ui/src/api/generated/default/types.gen.ts` | 2026-08-22 19:30 | Regenerated (new file). |
+| `examples/pagination/react-ui/src/api/generated/default/services/seashell.gen.ts` | 2026-08-22 19:30 | Regenerated (new file). |
+| `examples/pagination/react-ui/src/api/generated/default/services/hello.gen.ts` | 2026-08-22 19:30 | Regenerated (new file). |
+| `examples/pagination/react-ui/src/api/generated/default/services/index.ts` | 2026-08-22 19:30 | Regenerated (new file). |
+| `dev-log/pagination-class-per-tag-sdk-impl.md` | 2026-08-22 19:30 | This progress file. |

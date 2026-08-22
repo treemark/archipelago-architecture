@@ -1,0 +1,266 @@
+##
+## services.gen.ts.vm
+##
+## Per-tag class file template. One output file per unique
+## tag in the spec. Emits:
+##
+##   - one `export class <Tag>Service` with a
+##     `constructor(private readonly client: Client)`
+##   - one `export interface <Op>Init` per operation
+##   - one `export type <Op>Response | <Op>Response2 | ...`
+##     type alias per operation (suffix-disambiguated
+##     against the spec's schema names, see
+##     `util.uniqueResponseAlias` and the plan's
+##     "Naming policy" section)
+##   - one `async <operationId>(init: <Op>Init)` method per
+##     operation, calling `this.client.METHOD(url, ...)` and
+##     throwing on error like the flat `sdk.gen.ts.vm` did
+##
+## File name: `<tag>.gen.ts`, written under `services/`.
+## Kebab-case tags are preserved verbatim in the file name
+## (e.g. `user-profile.gen.ts`); the class name is
+## PascalCased (`UserProfileService`).
+##
+## Context:
+##   doc      OpenApiModel
+##   util     TemplateUtil
+##
+/**
+ * Mirrors the BFF controller for the `$tag` tag. All
+ * operations tagged `$tag` in the source spec become methods
+ * on `${util.classNameForTag($tag)}`. Construct once at app
+ * boot with the shared `openapi-fetch` client; reuse the
+ * instance.
+ */
+import type { Client } from 'openapi-fetch';
+import type { paths } from '../default';
+#set( $opList = $util.operationsForTag($doc, $tag) )
+#set( $aliasByOpId = [] )
+#set( $taken = [] )
+#set( $dummy = $taken.addAll($util.insertionOrder($doc.components.schemas)) )
+#foreach( $entry in $opList )
+#set( $method = $entry.keySet().iterator().next() )
+#set( $op = $entry[$method] )
+#set( $desired = "${util.pascalCaseOperationId($op.operationId)}Response" )
+#set( $aliased = $util.uniqueResponseAlias($desired, $taken) )
+#set( $dummy = $aliasByOpId.add({"$op.operationId": "$aliased"}) )
+#set( $dummy = $taken.add($aliased) )
+#end
+#set( $imported = [] )
+#set( $seenImport = [] )
+#foreach( $entry in $opList )
+#set( $method = $entry.keySet().iterator().next() )
+#set( $op = $entry[$method] )
+#if( $op.requestBody && $op.requestBody.content.containsKey("application/json") )
+#set( $bodySchema = $op.requestBody.content["application/json"] )
+#if( $bodySchema.refName && !$seenImport.contains($bodySchema.refName) )
+#set( $dummy = $seenImport.add($bodySchema.refName) )
+#set( $dummy = $imported.add($bodySchema.refName) )
+#end
+#end
+#foreach( $locList in [$op.pathParams, $op.queryParams, $op.headerParams, $op.cookieParams] )
+#foreach( $p in $locList )
+#if( $p.schema && $p.schema.refName && !$seenImport.contains($p.schema.refName) )
+#set( $dummy = $seenImport.add($p.schema.refName) )
+#set( $dummy = $imported.add($p.schema.refName) )
+#end
+#end
+#end
+#set( $resp = $util.pickFirstSchema($op.responses["200"]) )
+#if( $resp && $resp.refName && !$seenImport.contains($resp.refName) )
+#set( $dummy = $seenImport.add($resp.refName) )
+#set( $dummy = $imported.add($resp.refName) )
+#end
+#end
+#if( !$imported.isEmpty() )
+import type { ${util.join($imported, ", ")} } from '../types.gen';
+#end
+import type { operations } from '../default';
+#foreach( $entry in $opList )
+#set( $method = $entry.keySet().iterator().next() )
+#set( $op = $entry[$method] )
+#set( $pascal = $util.pascalCaseOperationId($op.operationId) )
+#set( $hasJsonBody = false )
+#set( $jsonBodyType = "" )
+#if( $method == "post" || $method == "put" || $method == "patch" )
+#if( $op.requestBody && $op.requestBody.content.containsKey("application/json") )
+#set( $hasJsonBody = true )
+#set( $bodySchema = $op.requestBody.content["application/json"] )
+#if( $bodySchema.refName )
+#set( $jsonBodyType = $bodySchema.refName )
+#else
+#set( $jsonBodyType = $util.typeForSchemaInline($bodySchema) )
+#end
+#end
+#end
+#set( $optionalQHC = [] )
+#foreach( $p in $op.queryParams )
+#if( !$p.required )
+#set( $dummy = $optionalQHC.add($p) )
+#end
+#end
+#foreach( $p in $op.headerParams )
+#if( !$p.required )
+#set( $dummy = $optionalQHC.add($p) )
+#end
+#end
+#foreach( $p in $op.cookieParams )
+#if( !$p.required )
+#set( $dummy = $optionalQHC.add($p) )
+#end
+#end
+
+/** Init shape for `${util.classNameForTag($tag)}.${op.operationId}`. */
+export interface ${pascal}Init {
+#if( !$op.pathParams.isEmpty() )
+    path: {
+#foreach( $p in $op.pathParams )
+        $util.tsIdentifierOrLiteral($p.name): $util.typeForSchemaInline($p.schema);
+#end
+    };
+#end
+#if( $hasJsonBody )
+    request: $jsonBodyType;
+#end
+    options?: {
+#foreach( $p in $optionalQHC )
+        $util.tsIdentifierOrLiteral($p.name)?: $util.typeForSchemaInline($p.schema);
+#end
+        signal?: AbortSignal;
+    };
+}
+
+#end
+#foreach( $entry in $opList )
+#set( $method = $entry.keySet().iterator().next() )
+#set( $op = $entry[$method] )
+#set( $alias = "" )
+#foreach( $m in $aliasByOpId )
+#if( $m.containsKey($op.operationId) )
+#set( $alias = $m[$op.operationId] )
+#end
+#end
+/** Response body for `${util.classNameForTag($tag)}.${op.operationId}`. */
+export type $alias = NonNullable<operations["$op.operationId"]["responses"][200]>;
+
+#end
+/**
+ * Mirrors the BFF's controllers whose operations carry tag
+ * `$tag`.
+ */
+export class ${util.classNameForTag($tag)} {
+    constructor(private readonly client: Client<paths>) {}
+
+#foreach( $entry in $opList )
+#set( $method = $entry.keySet().iterator().next() )
+#set( $op = $entry[$method] )
+#set( $pascal = $util.pascalCaseOperationId($op.operationId) )
+#set( $hasJsonBody = false )
+#set( $jsonBodyType = "" )
+#if( $method == "post" || $method == "put" || $method == "patch" )
+#if( $op.requestBody && $op.requestBody.content.containsKey("application/json") )
+#set( $hasJsonBody = true )
+#set( $bodySchema = $op.requestBody.content["application/json"] )
+#if( $bodySchema.refName )
+#set( $jsonBodyType = $bodySchema.refName )
+#else
+#set( $jsonBodyType = $util.typeForSchemaInline($bodySchema) )
+#end
+#end
+#end
+#set( $pathKey = $util.pathKeyFor($doc, $op) )
+#set( $resp = $util.pickFirstSchema($op.responses["200"]) )
+#set( $respType = "never" )
+#if( $resp && $resp.refName )
+#set( $respType = $resp.refName )
+#end
+#set( $alias = "" )
+#foreach( $m in $aliasByOpId )
+#if( $m.containsKey($op.operationId) )
+#set( $alias = $m[$op.operationId] )
+#end
+#end
+#set( $optionalQHC = [] )
+#foreach( $p in $op.queryParams )
+#if( !$p.required )
+#set( $dummy = $optionalQHC.add($p) )
+#end
+#end
+#foreach( $p in $op.headerParams )
+#if( !$p.required )
+#set( $dummy = $optionalQHC.add($p) )
+#end
+#end
+#foreach( $p in $op.cookieParams )
+#if( !$p.required )
+#set( $dummy = $optionalQHC.add($p) )
+#end
+#end
+#set( $hasAnyParams = false )
+#if( !$op.pathParams.isEmpty() )
+#set( $hasAnyParams = true )
+#end
+#if( !$optionalQHC.isEmpty() )
+#set( $hasAnyParams = true )
+#end
+#set( $optionalQ = [] )
+#set( $optionalH = [] )
+#set( $optionalC = [] )
+#foreach( $p in $optionalQHC )
+#if( $p.in == "query" )
+#set( $dummy = $optionalQ.add($p) )
+#elseif( $p.in == "header" )
+#set( $dummy = $optionalH.add($p) )
+#elseif( $p.in == "cookie" )
+#set( $dummy = $optionalC.add($p) )
+#end
+#end
+#if( $op.summary )
+
+    /** $op.summary */
+#end
+    async ${op.operationId}(init: ${pascal}Init): Promise<$respType> {
+        const response = await this.client.${util.methodUpper($method)}(
+            '$pathKey',
+            {
+#if( $hasAnyParams )
+                params: {
+#if( !$op.pathParams.isEmpty() )
+                    path: init.path,
+#end
+#if( !$optionalQ.isEmpty() )
+                    query: {
+#foreach( $p in $optionalQ )
+                        ...(init.options !== undefined && init.options.$util.tsPropertyAccess($p.name) !== undefined ? { $util.tsIdentifierOrLiteral($p.name): init.options.$util.tsPropertyAccess($p.name) } : {}),
+#end
+                    },
+#end
+#if( !$optionalH.isEmpty() )
+                    header: {
+#foreach( $p in $optionalH )
+                        ...(init.options !== undefined && init.options.$util.tsPropertyAccess($p.name) !== undefined ? { $util.tsIdentifierOrLiteral($p.name): init.options.$util.tsPropertyAccess($p.name) } : {}),
+#end
+                    },
+#end
+#if( !$optionalC.isEmpty() )
+                    cookie: {
+#foreach( $p in $optionalC )
+                        ...(init.options !== undefined && init.options.$util.tsPropertyAccess($p.name) !== undefined ? { $util.tsIdentifierOrLiteral($p.name): init.options.$util.tsPropertyAccess($p.name) } : {}),
+#end
+                    },
+#end
+                },
+#end
+#if( $hasJsonBody )
+                body: init.request,
+                headers: { 'Content-Type': 'application/json' },
+#end
+                signal: init.options?.signal,
+            }
+        );
+        if (!response.data) throw response.error;
+        return response.data as $alias;
+    }
+#end
+}
+

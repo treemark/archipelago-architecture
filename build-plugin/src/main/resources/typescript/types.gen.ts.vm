@@ -1,0 +1,28 @@
+##
+## types.gen.ts.vm
+##
+## Shared domain types -- types referenced by more than one
+## per-tag service file. The rule of thumb (see
+## dev-log/pagination-class-per-tag-sdk.md): if a type is
+## referenced by more than one service, it lives here;
+## operation-specific request/response types live alongside
+## the class that uses them in `services/<tag>.gen.ts`.
+##
+## In practice the implementation is simpler: every schema
+## declared under `components.schemas` is emitted as a named
+## top-level `export type` here. The per-tag service files
+## then `import type` the ones they need. The shapes are
+## byte-identical to the inline shapes that
+## `components.schemas` exposes inside `default.d.ts` -- the
+## `default.d.ts` interface is still the source of truth for
+## the runtime client's `paths` type-arg.
+##
+## Context:
+##   doc      OpenApiModel
+##   util     TemplateUtil
+##
+#foreach( $schemaKey in $util.insertionOrder($doc.components.schemas) )
+#set( $schema = $doc.components.schemas[$schemaKey] )
+export type $schemaKey = $util.typeForSchemaInlineAsNamedType($schema);
+
+#end

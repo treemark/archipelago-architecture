@@ -82,7 +82,7 @@ Radix does not leverage MUI internally and is an independent library.[cite:78][c
 All communication between an island's frontend and its BFF is mediated through a **generated contract layer**:
 
 1. Each BFF exposes an **OpenAPI 3.x specification** (YAML or JSON), either authored by hand or generated from server-side annotations (e.g., Java with Springdoc/OpenAPI, or similar).
-2. A **TypeScript client** is generated from the OpenAPI spec inside the Gradle JVM by `archipelago.react-typescript-client`, a Velocity-templated `openapi-typescript` v7 clone that reads the BFF's `openapi.json` via `io.swagger.parser.v3:swagger-parser` and writes a `paths` / `components` / `operations` `.d.ts` plus a per-operation `openapi-fetch` SDK function layer (`sdk.gen.ts`). The Node CLI is **not** invoked for the types step. The Hey API `@hey-api/openapi-ts` family is the documented alternative; the in-JVM generator is the framework's first-party choice.
+2. A **TypeScript client** is generated from the OpenAPI spec inside the Gradle JVM by `archipelago.react-typescript-client`, a Velocity-templated `openapi-typescript` v7 clone that reads the BFF's `openapi.json` via `io.swagger.parser.v3:swagger-parser`. The output is the per-tag class-per-tag SDK layout (Session 3b++): a `paths` / `components` / `operations` `.d.ts`, a shared `types.gen.ts`, one `<Tag>Service` class file per unique OpenAPI `tags[0]` value under `services/<tag>.gen.ts`, a `services/index.ts` barrel, and a top-level `index.ts` barrel. The Node CLI is **not** invoked for the types step. The Hey API `@hey-api/openapi-ts` family is the documented alternative; the in-JVM generator is the framework's first-party choice.
 3. The generated client is consumed directly by the island's React components and hooks — no handwritten `fetch` calls against service endpoints.
 
 ### Benefits
@@ -97,7 +97,7 @@ All communication between an island's frontend and its BFF is mediated through a
 
 | Tool | Role |
 |---|---|
-| `archipelago.react-typescript-client` (Gradle plugin) | First-party generator: in-JVM Velocity + `swagger-parser` produces a `paths` / `components` / `operations` `.d.ts` and a per-operation `openapi-fetch` SDK function layer (`sdk.gen.ts`). |
+| `archipelago.react-typescript-client` (Gradle plugin) | First-party generator: in-JVM Velocity + `swagger-parser` produces a `paths` / `components` / `operations` `.d.ts`, a shared `types.gen.ts`, and per-tag `<Tag>Service` class files. |
 | `openapi-typescript` (npm) or `@hey-api/openapi-ts` | Documented alternative generator; same `paths` / `components` / `operations` output shape. |
 | `openapi-fetch` | Runtime Fetch client; the `client` singleton in the consumer's `src/api/client.ts` wraps this. |
 | `openapi-react-query` | TanStack Query wrapper that uses the generated `paths` map for typed `useQuery` calls. |
@@ -111,8 +111,8 @@ All communication between an island's frontend and its BFF is mediated through a
 BFF (Java / Spring / etc.)
   └── Exposes: build/openapi/openapi.json
         └── Gradle: archipelago.react-typescript-client generateTsClient
-              └── Writes: src/api/generated/<spec>/{default.d.ts, sdk.gen.ts, index.ts}
-                    └── Island React hooks consume generated client types
+              └── Writes: src/api/generated/<spec>/{default.d.ts, types.gen.ts, services/<tag>.gen.ts, services/index.ts, index.ts}
+                    └── Island React components construct <Tag>Service(client) and call methods on it
 ```
 
 Each island's generated client lives inside its own Nx library or `src/api/generated/` directory. It is **never shared across island boundaries** — sharing a client would couple islands to each other's BFF contracts, violating interface segregation.
@@ -285,9 +285,10 @@ tsClient {
 ```
 
 The plugin registers a `generateTsClient` task with one input
-file per spec (the BFF's `openapi.json`) and three output
-files per spec (`<outputDir>/<specName>/{default.d.ts,
-sdk.gen.ts, index.ts}`). The task's `doLast` body invokes
+file per spec (the BFF's `openapi.json`) and the per-tag
+class-per-tag output tree (`<outputDir>/<specName>/{default.d.ts,
+types.gen.ts, services/<tag>.gen.ts, services/index.ts,
+index.ts}`). The task's `doLast` body invokes
 the JVM-side Velocity generator; no Node process is started,
 no `generate:api` script is needed.
 

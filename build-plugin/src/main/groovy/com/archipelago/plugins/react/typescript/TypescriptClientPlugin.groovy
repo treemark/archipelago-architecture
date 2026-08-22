@@ -22,23 +22,33 @@ import org.gradle.api.tasks.PathSensitivity
  *      to declare the runtime dependencies required by the
  *      {@code mode} (see {@link TypescriptClientExtension#mode}).
  *      The Hey API devDeps are removed if present.
- *   2. Registers a {@code generateTsClient} task with one input
- *      file per spec (the BFF's {@code openapi.json}) and three
- *      output files per spec:
+ *   2. Registers a {@code generateTsClient} task that writes
+ *      the per-tag class-per-tag SDK layout (Session 3b++,
+ *      see {@code dev-log/pagination-class-per-tag-sdk.md})
+ *      into each {@code <outputDir>/<specName>/}:
  *      <ul>
  *        <li>{@code <outputDir>/<specName>/default.d.ts} — the
  *            {@code paths} / {@code components} / {@code operations}
  *            type surface (the {@code openapi-typescript} v7 shape)</li>
- *        <li>{@code <outputDir>/<specName>/sdk.gen.ts} —
- *            per-operation {@code openapi-fetch} SDK functions
- *            (one exported const per operation, with the
- *            {@code Content-Type} header wired for body methods)</li>
- *        <li>{@code <outputDir>/<specName>/index.ts} — barrel
- *            re-export of {@code default} + {@code sdk.gen}</li>
+ *        <li>{@code <outputDir>/<specName>/types.gen.ts} —
+ *            shared domain types referenced by more than one
+ *            per-tag service file</li>
+ *        <li>{@code <outputDir>/<specName>/index.ts} — top-level
+ *            barrel re-exporting the per-tag services barrel</li>
+ *        <li>{@code <outputDir>/<specName>/services/<tag>.gen.ts} —
+ *            one per unique OpenAPI {@code tags[0]} value,
+ *            containing the {@code *Service} class plus its
+ *            per-operation {@code *Init} / {@code *Response}
+ *            type aliases</li>
+ *        <li>{@code <outputDir>/<specName>/services/index.ts} —
+ *            per-tag services barrel re-exporting each
+ *            generated class file</li>
  *      </ul>
  *      The {@code createClient} instance is consumer code
- *      (the example ships {@code src/api/client.ts}); the SDK
- *      functions import from {@code './client'}.
+ *      (the example ships {@code src/api/client.ts}); the
+ *      service classes import {@code Client} from
+ *      {@code openapi-fetch} and are constructed with the
+ *      client.
  *
  * **Opt-in.** This plugin is NOT auto-applied by
  * {@code ReactLibPlugin} or {@code ReactContainerPlugin}.
@@ -65,10 +75,12 @@ class TypescriptClientPlugin implements Plugin<Project> {
 
     /** Per-spec output filename for the types-only file. */
     static final String TYPES_FILE = 'default.d.ts'
-    /** Per-spec output filename for the openapi-fetch SDK functions. */
-    static final String SDK_FILE = 'sdk.gen.ts'
-    /** Per-spec output filename for the barrel re-export. */
+    /** Per-spec output filename for the shared domain types. */
+    static final String TYPES_GEN_FILE = 'types.gen.ts'
+    /** Per-spec output filename for the top-level barrel. */
     static final String BARREL_FILE = 'index.ts'
+    /** Per-spec output subdirectory for per-tag service files. */
+    static final String SERVICES_SUBDIR = 'services'
 
     @Override
     void apply(Project project) {
@@ -114,8 +126,9 @@ class TypescriptClientPlugin implements Plugin<Project> {
                         .withPathSensitivity(PathSensitivity.RELATIVE)
                     def specDir = new File(cfg.outputDir, specEntry.name)
                     outputs.file(new File(specDir, TYPES_FILE))
-                    outputs.file(new File(specDir, SDK_FILE))
+                    outputs.file(new File(specDir, TYPES_GEN_FILE))
                     outputs.file(new File(specDir, BARREL_FILE))
+                    outputs.dir(new File(specDir, SERVICES_SUBDIR))
                 }
                 // Order: ensure each spec's producer (the BFF's
                 // generateOpenApi task) has run before this task
@@ -155,17 +168,16 @@ class TypescriptClientPlugin implements Plugin<Project> {
                     def generator = new OpenApiTypescriptGenerator()
                     cfg.specs.each { specEntry ->
                         def specDir = new File(cfg.outputDir, specEntry.name)
-                        specDir.mkdirs()
-                        def model = generator.parseModel(specEntry.specFile)
-                        new File(specDir, TYPES_FILE).text =
-                            generator.renderWithHeader(
-                                OpenApiTypescriptGenerator.TYPES_TEMPLATE, model)
-                        new File(specDir, SDK_FILE).text =
-                            generator.renderWithHeader(
-                                OpenApiTypescriptGenerator.SDK_TEMPLATE, model)
-                        new File(specDir, BARREL_FILE).text =
-                            generator.renderWithHeader(
-                                OpenApiTypescriptGenerator.BARREL_TEMPLATE, model)
+                        // generateTree writes default.d.ts,
+                        // types.gen.ts, services/<tag>.gen.ts (one
+                        // per unique tag), services/index.ts, and
+                        // the top-level index.ts. Existing files
+                        // in the specDir are not pruned; a stale
+                        // tag file from a removed operation would
+                        // still be on disk. The dev workflow is to
+                        // wipe src/api/generated between spec
+                        // changes, and CI does the same.
+                        generator.generateTree(specEntry.specFile, specDir)
                     }
                 }
             }

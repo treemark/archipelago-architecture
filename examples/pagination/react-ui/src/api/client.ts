@@ -1,5 +1,6 @@
 // src/api/client.ts — the singleton openapi-fetch client used
-// by the generated SDK functions in src/api/generated/sdk.gen.ts.
+// by the generated `<Tag>Service` class instances in
+// `src/api/generated/default/services/<tag>.gen.ts`.
 //
 // This file is HAND-MAINTAINED. The generator does not touch
 // it. The motivation is to keep the base URL out of generated
