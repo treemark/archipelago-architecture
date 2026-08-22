@@ -1,0 +1,87 @@
+##
+## openapi-typescript.d.ts.vm
+##
+## Emits a single .d.ts file in the canonical openapi-typescript v7
+## `paths` / `components` / `operations` shape. See the
+## atoll/atoll-react-lib/src/api/generated/index.ts reference for a
+## real-world example of the output this template produces.
+##
+## Logic is delegated to Groovy helpers on the `util` bean.
+##
+## Context:
+##   doc      OpenApiModel
+##   util     TemplateUtil
+##
+#set( $httpMethods = ["get","put","post","delete","options","head","patch","trace"] )
+export interface paths {
+#foreach( $pathKey in $util.insertionOrder($doc.paths) )
+    "$pathKey": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+#foreach( $method in $httpMethods )
+#if( $doc.paths[$pathKey].operations.containsKey($method) )
+        $method: operations["$doc.paths[$pathKey].operations[$method].operationId"];
+#else
+        $method?: never;
+#end
+#end
+    };
+#end
+}
+export type webhooks = Record<string, never>;
+export interface components {
+    schemas: {
+#foreach( $schemaKey in $util.insertionOrder($doc.components.schemas) )
+#set( $schema = $doc.components.schemas[$schemaKey] )
+        $schemaKey: {
+#foreach( $propEntry in $util.insertionOrderEntries($schema.properties) )
+#if( $schema.required.contains($propEntry.key) )
+            $propEntry.key: $util.typeForSchemaInline($propEntry.value);
+#else
+            $propEntry.key?: $util.typeForSchemaInline($propEntry.value);
+#end
+#end
+        };
+#end
+    };
+    responses: {};
+    parameters: {};
+    requestBodies: {};
+}
+export interface operations {
+#foreach( $pathKey in $util.insertionOrder($doc.paths) )
+#foreach( $method in $httpMethods )
+#if( $doc.paths[$pathKey].operations.containsKey($method) )
+#set( $op = $doc.paths[$pathKey].operations[$method] )
+    $op.operationId: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+#if( $op.requestBody )
+        requestBody: {
+            content: {
+#foreach( $mediaEntry in $util.insertionOrderEntries($op.requestBody.content) )
+                "$mediaEntry.key": $util.typeForSchemaInline($mediaEntry.value);
+#end
+            };
+        };
+#else
+        requestBody?: never;
+#end
+        responses: {
+#foreach( $respEntry in $util.insertionOrderEntries($op.responses) )
+            $respEntry.key: $util.typeForSchemaInline($util.pickFirstSchema($respEntry.value));
+#end
+        };
+    };
+#end
+#end
+#end
+}

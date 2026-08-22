@@ -1,0 +1,203 @@
+{
+  "openapi" : "3.1.0",
+  "info" : {
+    "title" : "OpenAPI definition",
+    "version" : "v0"
+  },
+  "servers" : [ {
+    "url" : "http://localhost:8080/v3/api-docs",
+    "description" : "Generated server url"
+  } ],
+  "tags" : [ {
+    "name" : "hello",
+    "description" : "Smoke-test endpoints for the example BFF"
+  }, {
+    "name" : "seashell",
+    "description" : "Paginated sea shell lookup"
+  } ],
+  "paths" : {
+    "/api/seashell/page" : {
+      "post" : {
+        "tags" : [ "seashell" ],
+        "summary" : "Page of sea shells joined to their parent beach, sorted and paged server-side",
+        "operationId" : "postPage",
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/PaginationRequest",
+                "exampleSetFlag" : false
+              },
+              "exampleSetFlag" : false
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "description" : "OK",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/PaginationResponseShellRow",
+                  "exampleSetFlag" : false
+                },
+                "exampleSetFlag" : false
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/hello" : {
+      "get" : {
+        "tags" : [ "hello" ],
+        "summary" : "Returns a greeting identifying the service",
+        "operationId" : "hello",
+        "responses" : {
+          "200" : {
+            "description" : "OK",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/HelloResponse",
+                  "exampleSetFlag" : false
+                },
+                "exampleSetFlag" : false
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "components" : {
+    "schemas" : {
+      "FilterCriteria" : {
+        "properties" : {
+          "column" : {
+            "type" : "string",
+            "exampleSetFlag" : false
+          },
+          "value" : {
+            "type" : "string",
+            "exampleSetFlag" : false
+          },
+          "operator" : {
+            "type" : "string",
+            "exampleSetFlag" : false,
+            "enum" : [ "GREATER_THAN", "LESS_THAN", "EQUALS", "CONTAINS", "NOT_EQUALS", "IS_NULL", "IS_NOT_NULL" ]
+          }
+        },
+        "exampleSetFlag" : false
+      },
+      "PaginationRequest" : {
+        "properties" : {
+          "sortBy" : {
+            "type" : "array",
+            "exampleSetFlag" : false,
+            "items" : {
+              "$ref" : "#/components/schemas/SortBy",
+              "exampleSetFlag" : false
+            }
+          },
+          "filterCriteria" : {
+            "type" : "array",
+            "exampleSetFlag" : false,
+            "items" : {
+              "$ref" : "#/components/schemas/FilterCriteria",
+              "exampleSetFlag" : false
+            }
+          },
+          "start" : {
+            "type" : "integer",
+            "format" : "int64",
+            "exampleSetFlag" : false
+          },
+          "pageSize" : {
+            "type" : "integer",
+            "format" : "int32",
+            "exampleSetFlag" : false
+          }
+        },
+        "exampleSetFlag" : false
+      },
+      "SortBy" : {
+        "properties" : {
+          "columnName" : {
+            "type" : "string",
+            "exampleSetFlag" : false
+          },
+          "ascending" : {
+            "type" : "boolean",
+            "exampleSetFlag" : false
+          }
+        },
+        "exampleSetFlag" : false
+      },
+      "PaginationResponseShellRow" : {
+        "properties" : {
+          "items" : {
+            "type" : "array",
+            "exampleSetFlag" : false,
+            "items" : {
+              "$ref" : "#/components/schemas/ShellRow",
+              "exampleSetFlag" : false
+            }
+          },
+          "start" : {
+            "type" : "integer",
+            "format" : "int64",
+            "exampleSetFlag" : false
+          },
+          "totalCount" : {
+            "type" : "integer",
+            "format" : "int64",
+            "exampleSetFlag" : false
+          }
+        },
+        "exampleSetFlag" : false
+      },
+      "ShellRow" : {
+        "properties" : {
+          "beach" : {
+            "type" : "string",
+            "exampleSetFlag" : false
+          },
+          "species" : {
+            "type" : "string",
+            "exampleSetFlag" : false
+          },
+          "color" : {
+            "type" : "string",
+            "exampleSetFlag" : false
+          },
+          "size" : {
+            "type" : "string",
+            "exampleSetFlag" : false,
+            "enum" : [ "SMALL", "MEDIUM", "LARGE" ]
+          },
+          "discoveredOn" : {
+            "type" : "string",
+            "format" : "date",
+            "exampleSetFlag" : false
+          }
+        },
+        "exampleSetFlag" : false
+      },
+      "HelloResponse" : {
+        "properties" : {
+          "message" : {
+            "type" : "string",
+            "exampleSetFlag" : false
+          },
+          "service" : {
+            "type" : "string",
+            "exampleSetFlag" : false
+          }
+        },
+        "exampleSetFlag" : false
+      }
+    }
+  }
+}

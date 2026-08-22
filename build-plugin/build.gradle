@@ -59,6 +59,26 @@ dependencies {
     api 'org.springframework.boot:spring-boot-gradle-plugin:3.4.5'
     api 'io.spring.gradle:dependency-management-plugin:1.1.7'
 
+    // Required by archipelago.react-typescript-client (the Session 3b
+    // Java + Velocity React types generator). Resolves $ref and
+    // produces a normalised model that the Velocity template
+    // renders into the openapi-typescript v7 .d.ts shape. Note
+    // the swagger-parser 2.x family split its classes across
+    // multiple jars: this top-level artifact exposes the
+    // io.swagger.parser.OpenAPIParser entry point; the v3
+    // implementation class is in swagger-parser-v3, the model
+    // classes in swagger-parser-core, and the URL resolver in
+    // swagger-parser-safe-url-resolver. Maven Central's POM for
+    // swagger-parser:2.1.22 declares all three as transitive
+    // runtime dependencies, so a single coordinate is enough.
+    // Implementation (not api) — the swagger-parser is a build-
+    // time implementation detail of the new plugin's generator,
+    // not part of the plugin's public API surface that
+    // consumers see. The ~700 KB jar is loaded into the
+    // build-plugin's own classloader, not the consumer's
+    // application classpath.
+    implementation 'io.swagger.parser.v3:swagger-parser:2.1.22'
+
     // (The old `org.springdoc:springdoc-openapi-gradle-plugin:1.9.0` `api` dep that
     // SpringServicePlugin used to apply `org.springdoc.openapi-gradle-plugin` was
     // removed when the OpenAPI generation path moved to archipelago.spring-service-openapi,
@@ -105,6 +125,18 @@ gradlePlugin {
         reactOpenApiClientPlugin {
             id = "archipelago.react-openapi-client"
             implementationClass = "com.archipelago.plugins.react.OpenApiClientPlugin"
+        }
+        // Session 3b: replaces the Hey-API-based
+        // archipelago.react-openapi-client. Generates the
+        // openapi-typescript v7 .d.ts file inside the Gradle JVM
+        // via Velocity templates and swagger-parser — no Node CLI
+        // invocation. See dev-log/pagination-java-velocity-generator.md.
+        // Sits alongside the old plugin for one release; the
+        // pagination example is the only consumer of the new
+        // plugin. Old plugin stays intact for now.
+        reactTypescriptClientPlugin {
+            id = "archipelago.react-typescript-client"
+            implementationClass = "com.archipelago.plugins.react.typescript.TypescriptClientPlugin"
         }
         springLibPlugin {
             id = "archipelago.spring-lib"
