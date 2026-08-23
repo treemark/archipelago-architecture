@@ -21,6 +21,63 @@ re-exports `./services` only. Consumers construct
 - (closed) Regenerate `examples/pagination/react-ui/src/api/generated/default/` and delete `sdk.gen.ts`.
 - (closed) Rewrite `HelloPanel.tsx` to use `HelloService(client).hello()`.
 
+## Summary (continued 1)
+
+A follow-up to the class-per-tag rewrite above. The previous
+rewrite of `HelloPanel.tsx` was *intended* to be
+button-driven (a single `<button>Call /api/hello</button>`
+triggers the SDK call), but the bare `useQuery({...})` defaults
+to `enabled: true`, which makes TanStack Query invoke
+`queryFn` immediately on mount. The user observed `/api/hello`
+firing on page load before any click, and the button was
+effectively a "refetch" button, not a "fetch" button.
+
+Fix: add `enabled: false` to the `useQuery` options. With
+`enabled: false`, `queryFn` is not invoked on mount, the
+query starts in a non-fetching state, and `refetch()` (called
+from the button's `onClick`) becomes the *only* network
+invocation. The `data` / `error` / `isPending` state machine
+in the render block is unchanged — the button still
+transitions `idle → loading → ok/error` as documented in the
+file's docstring (lines 34-38). `tsc --noEmit` stays clean.
+
+Side effects worth knowing:
+
+- No initial `isPending` flash on mount (intentional).
+- After the first click, navigating away and back won't
+  re-fire `queryFn` automatically — the user has to click
+  again. (Hard reload already discards the in-memory cache
+  anyway since the Vite dev server has no persistence.)
+
+## Summary (continued 2)
+
+The first follow-up above added `enabled: false` to the
+`useQuery` to suppress the auto-fire on mount. That fixed the
+network-on-load symptom but introduced a second one: the
+button rendered as grayed-out with the "Loading…" message
+visible from first paint, no network call ever happened, and
+clicks were no-ops. Diagnosis: in TanStack Query v5 + React
+18 `StrictMode`, the disabled-observer `refetch()` from
+`useQuery({ enabled: false })` latches `isPending: true` on
+the first mount frame and never resolves — the observer is
+born disabled, the fetch is never observed, and the
+`StrictMode` unmount/remount cycle aborts any in-flight
+`signal` mid-flight so the promise never settles.
+
+Fix: switch from `useQuery` to `useMutation`. `useMutation`
+is purpose-built for user-triggered fetches; it has no
+`enabled`-driven observer lifecycle, so it has none of the
+latching/abort issues. The destructure maps 1:1
+(`isPending`/`data`/`error`/`mutate`), so the render block
+stays essentially the same. The `signal` is now created
+locally per click via `new AbortController().signal` and
+handed to `mutate({ signal })` — this is the v5 idiomatic
+shape (the `signal` is on the variables object, not a
+top-level option). `tsc --noEmit` is clean. Manual smoke
+test pending the user's confirmation.
+
+
+
 ## Change log
 
 | File | Date/Time (EDT) | Description |
@@ -50,3 +107,8 @@ re-exports `./services` only. Consumers construct
 | `examples/pagination/react-ui/src/api/generated/default/services/hello.gen.ts` | 2026-08-22 19:30 | Regenerated (new file). |
 | `examples/pagination/react-ui/src/api/generated/default/services/index.ts` | 2026-08-22 19:30 | Regenerated (new file). |
 | `dev-log/pagination-class-per-tag-sdk-impl.md` | 2026-08-22 19:30 | This progress file. |
+| `examples/pagination/react-ui/src/HelloPanel.tsx` | 2026-08-22 19:42 | Added `enabled: false` to the `useQuery` options so the SDK call only fires on button click, not on mount. Brief inline comment explains the why. |
+| `dev-log/pagination-class-per-tag-sdk-impl.md` | 2026-08-22 19:42 | Appended this follow-up to the Summary section; added the new change-log row. |
+| `examples/pagination/react-ui/src/HelloPanel.tsx` | 2026-08-22 19:45 | Switched from `useQuery({ enabled: false, refetch })` to `useMutation`. The `enabled: false` refetch path latched `isPending: true` on first mount under React 18 StrictMode and never resolved, leaving the button permanently disabled. `useMutation` is the idiomatic TanStack v5 pattern for user-triggered fetches; destructure and render block are unchanged. Docstring updated with the rationale. |
+| `dev-log/pagination-class-per-tag-sdk-impl.md` | 2026-08-22 19:45 | Appended the second follow-up to the Summary section (now "Summary (continued 2)"); added the new change-log rows. Renamed the first follow-up heading from "Summary (continued)" to "Summary (continued 1)" for clarity. |
+

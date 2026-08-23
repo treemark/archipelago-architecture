@@ -36,16 +36,23 @@
 // (button disabled, "Loading…" message) → `ok` (result
 // rendered) or `error` (error rendered). The button stays
 // visible in all states so the user can retry.
-import { useQuery } from '@tanstack/react-query';
+//
+// We use `useMutation` rather than `useQuery({ enabled: false,
+// refetch })` because the latter has a known sharp edge in
+// TanStack v5 + React 18 StrictMode: the disabled-observer
+// `refetch()` can latch `isPending: true` on first mount and
+// never resolve. `useMutation` is purpose-built for
+// user-triggered fetches and has none of that baggage.
+import { useMutation } from '@tanstack/react-query';
 import { client } from './api/client';
 import { HelloService } from './api/generated/default';
 
 const helloService = new HelloService(client);
 
 export function HelloPanel() {
-    const { data, error, isPending, refetch } = useQuery({
-        queryKey: ['hello'],
-        queryFn: ({ signal }) => helloService.hello({ options: { signal } }),
+    const { data, error, isPending, mutate } = useMutation({
+        mutationFn: ({ signal }: { signal: AbortSignal }) =>
+            helloService.hello({ options: { signal } }),
     });
 
     return (
@@ -53,7 +60,7 @@ export function HelloPanel() {
             <h1>Hello panel</h1>
             <button
                 type="button"
-                onClick={() => refetch()}
+                onClick={() => mutate({ signal: new AbortController().signal })}
                 disabled={isPending}
             >
                 Call /api/hello
