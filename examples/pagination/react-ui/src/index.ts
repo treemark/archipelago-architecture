@@ -1,4 +1,12 @@
 // archipelago-architecture-examples-pagination-react-ui entry point — auto-provisioned by archipelago.react-container.
-// Replace this with real exports as components are added.
+// Real exports follow. New panels (HelloPanel, the placeholder
+// PaginationPanel, and the HomePage that routes between them)
+// are added here as they land. See
+// dev-log/pre-session3-home-page.md for the HomePage work, and
+// dev-log/pagination-end-to-end-plan.md for the upcoming
+// Session 3 (core/react/pagination) and Session 4 (MUI X
+// DataGrid consumer that replaces PaginationPanel).
 export {};
+export { HomePage } from './HomePage';
 export { HelloPanel } from './HelloPanel';
+export { PaginationPanel } from './PaginationPanel';

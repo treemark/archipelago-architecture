@@ -539,6 +539,14 @@ by the user. The findings are copied from
 | `examples/pagination/spring-service/src/main/resources/db/migration/V3__beach_region_widened.sql` | 2026-08-21 13:50 | Session 2. New migration widening `beach.region` from `varchar(40)` to `varchar(120)` to match the `Beach` entity's `@Column(length = 120)`. The pre-existing schema/entity mismatch caused `PSQLException: value too long for type character varying(40)` in `initData()` whenever Faker's `MockDataEnum.ADDRESS_COUNTRY` produced a > 40-char country name. Intermittent and unpredictable. |
 | `examples/pagination/README.md` | 2026-08-21 13:50 | Session 2. Updated the "Status" section to mark the controller IT, the `PaginationExceptionHandler`, and the V3 migration as shipped. Appended a "Pagination endpoint IT" section describing the three test cases and the test-profile mechanism that disables `MockDataSeeder`. |
 | `dev-log/pagination-table-skeleton.md` | 2026-08-21 13:50 | Session 2. Marked "Recommended next step" #5 (`SeaShellControllerIT`) as SHIPPED, with a pointer to this plan file. |
+| `examples/pagination/react-ui/src/HomePage.tsx` | 2026-08-23 11:00 | Pre-Session-3. New top-level dev-shell component. Hand-rolled `useHashRoute()` hook + `NavLink` sub-component. Mounts `<HelloPanel />` and the placeholder `<PaginationPanel />` based on the current hash segment. Exports `useHashRoute` for testability. |
+| `examples/pagination/react-ui/src/PaginationPanel.tsx` | 2026-08-23 11:00 | Pre-Session-3. New placeholder. No `useQuery`, no MUI dep, no SDK import. Replaced in Session 4. |
+| `examples/pagination/react-ui/src/main.tsx` | 2026-08-23 11:00 | Pre-Session-3. Replaced the direct `<HelloPanel />` mount with `<HomePage />`; kept `QueryClientProvider` at the root. |
+| `examples/pagination/react-ui/src/index.ts` | 2026-08-23 11:00 | Pre-Session-3. Added real exports of `HomePage` and `PaginationPanel`. |
+| `examples/pagination/react-ui/index.html` | 2026-08-23 11:00 | Pre-Session-3. Updated the mount-node comment to reference `HomePage` and the hash router. |
+| `examples/pagination/README.md` | 2026-08-23 11:00 | Pre-Session-3. Appended a "Home page (pre-Session-3)" subsection to the Status section. |
+| `dev-log/pre-session3-home-page.md` | 2026-08-23 11:00 | Pre-Session-3. New dev-log file (per AGENTS.md §5). |
+| `dev-log/pagination-end-to-end-plan.md` | 2026-08-23 11:00 | Pre-Session-3. This row. |
 
 ## Session 1 — progress
 

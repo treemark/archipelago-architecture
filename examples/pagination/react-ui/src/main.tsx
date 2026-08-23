@@ -1,18 +1,21 @@
 // main.tsx — the pagination example UI's Vite entry point.
 //
 // The example's react-ui is a small dev shell that mounts the
-// generated-SDK-consuming <HelloPanel /> component. The shell
-// is intentionally minimal: no router, no global state, no
-// provider tree beyond the QueryClientProvider required by
-// the openapi-react-query-driven HelloPanel. The eventual
-// atoll-shell host will own those concerns and import
-// <HelloPanel /> as a federated module (per
-// `ScaffoldIslandPlugin`'s MF template). This dev shell is
-// the "see it now" path: run
+// generated-SDK-consuming <HomePage /> component (see
+// src/HomePage.tsx). The home page mounts <HelloPanel /> and
+// the placeholder <PaginationPanel /> behind a hand-rolled
+// hash router — see dev-log/pre-session3-home-page.md. The
+// shell is intentionally minimal: no react-router-dom, no
+// global state, no provider tree beyond the
+// QueryClientProvider required by the openapi-react-query-
+// driven HelloPanel. The eventual atoll-shell host will own
+// those concerns and import each panel as a federated module
+// (per `ScaffoldIslandPlugin`'s MF template). This dev shell
+// is the "see it now" path: run
 // `pnpm run dev` from this directory (or
 // `./gradlew :examples:pagination:react-ui:pnpmRun --args dev`)
-// and visit http://localhost:5173/ to see the panel render
-// against the live BFF on http://localhost:8080/.
+// and visit http://localhost:5173/ to see the home page
+// render against the live BFF on http://localhost:8080/.
 //
 // The BFF is reached via the Vite dev server's `/api` proxy
 // (see `vite.config.ts`), so the SDK's relative `/api/hello`
@@ -23,7 +26,7 @@
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { HelloPanel } from './HelloPanel';
+import { HomePage } from './HomePage';
 
 const queryClient = new QueryClient();
 
@@ -37,7 +40,7 @@ if (!mountNode) {
 createRoot(mountNode).render(
     <StrictMode>
         <QueryClientProvider client={queryClient}>
-            <HelloPanel />
+            <HomePage />
         </QueryClientProvider>
     </StrictMode>
 );

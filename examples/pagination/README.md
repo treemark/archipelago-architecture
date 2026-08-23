@@ -61,6 +61,21 @@ library (Session 3) and the consumer page that renders the data
 in an MUI X DataGrid (Session 4). See
 `dev-log/pagination-end-to-end-plan.md` for the five-session plan.
 
+### Home page (pre-Session-3)
+
+`examples/pagination/react-ui` now mounts a `<HomePage />` (see
+`src/HomePage.tsx`) in place of the bare `<HelloPanel />`. The
+home page renders a small nav with three links — `Home` (`#/`),
+`Hello panel` (`#/hello`), and `Pagination panel`
+(`#/pagination`) — behind a hand-rolled hash router. `<HelloPanel
+/>` and a placeholder `<PaginationPanel />` are mounted under
+their respective routes; the landing view is a one-paragraph
+index. Session 4 replaces the placeholder with the MUI X
+DataGrid consumer. See `dev-log/pre-session3-home-page.md` for
+the full rationale (hash routing chosen because the dev shell
+deliberately avoids `react-router-dom`; the atoll host will own
+routing when this shell becomes a federated module island).
+
 ## Running the tests
 
 ```bash

@@ -4,11 +4,15 @@
     <meta charset="UTF-8" />
     <!--
       The pagination example's react-ui is a Vite-served dev
-      shell that mounts <HelloPanel /> from
-      `src/HelloPanel.tsx`. The shell's only job is to provide
-      a DOM mount node for the React 18 `createRoot` call in
-      `src/main.tsx`; the actual app lives in
-      `src/HelloPanel.tsx` and the generated SDK under
+      shell that mounts <HomePage /> from `src/HomePage.tsx`.
+      The home page mounts <HelloPanel /> and the placeholder
+      <PaginationPanel /> behind a hand-rolled hash router
+      (#/, #/hello, #/pagination) — see
+      dev-log/pre-session3-home-page.md. The shell's only job
+      is to provide a DOM mount node for the React 18
+      `createRoot` call in `src/main.tsx`; the actual panels
+      live in `src/HelloPanel.tsx` and
+      `src/PaginationPanel.tsx`, and the generated SDK under
       `src/api/generated/`.
     -->
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
