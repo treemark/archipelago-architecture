@@ -494,6 +494,17 @@ by the user. The findings are copied from
   (per
   `dev-log/react-openapi-client-pickup.md` lines 24-32).
   This is an evaluation, not an action in this plan.
+- **Multi-filter (`logicOperator: 'and' | 'or'`) on the
+  BFF.** MUI X DataGrid Community only supports a single
+  filter, so this server contract is currently sufficient.
+  If/when the consumer migrates to Pro (or otherwise needs
+  `logicOperator`), add a top-level `logicOperator: 'AND'
+  | 'OR'` field to `PaginationRequest` and a JPA-side
+  `Specification.and(...)` / `.or(...)` builder. Today:
+  not in scope; the field does not exist on the wire.
+  Recorded during the Session 3 prep validation
+  (see "Consumer compatibility" in
+  `core/spring/pagination/README.md`).
 
 ## Open questions
 

@@ -53,6 +53,70 @@ PaginationResponse<SeaShellRow> response =
     PaginationMapper.toResponse(rows, totalCount);
 ```
 
+## Consumer compatibility
+
+The wire shape is round-trippable with a MUI X DataGrid (Community)
+consumer using `paginationMode="server"` and `sortingMode="server"`,
+driven by a `useQuery` (or equivalent) data fetcher:
+
+- **Offset derivation.** MUI hands a
+  `{ page, pageSize }` pair; the server takes a `start`
+  offset. The adapter in `core/react/pagination` does
+  `start = page * pageSize`. The server's
+  `start / pageSize` integer-division in
+  `PaginationMapper.toPageable` makes the reverse direction
+  lossy in the same way (e.g. `start=15, pageSize=10` is
+  recovered as `page=1`, never `page=1.5`); the
+  `(page, pageSize)` model is the UI-side primitive, `start`
+  is the server-side primitive.
+- **`rowCount`.** The MUI grid's `rowCount` prop maps
+  directly to `PaginationResponse.totalCount`.
+- **`rows`.** Maps to `PaginationResponse.items`.
+- **Sort.** `GridSortItem` is `{ field, sort: 'asc' | 'desc'
+  | null }`; `SortBy` is `{ columnName, ascending }`. Two
+  translation rules for the adapter:
+  - `sort: null` means "in the model but unsorted" — the
+    adapter drops that item before sending (the server's
+    `SortBy` is bi-state).
+  - `ascending = sort === 'asc'`. `null` is filtered out
+    before the mapping, so the adapter never has to map it
+    to a boolean.
+  - `field` must match the JPQL projection alias in the
+    repository's `SELECT new` clause (e.g. `beach`,
+    `species`, `color`, `size`, `discoveredOn` for the
+    pagination example). An unknown column will fail at
+    query time — intentionally, so a typo in a UI sort
+    header surfaces in development, not as a confusing
+    empty result in production.
+- **Filter.** MUI's `GridFilterItem` is
+  `{ field, operator, value }` where `operator` is a
+  string like `'contains'`, `'>'`, `'='`, `'isEmpty'`,
+  `'isNotEmpty'`. The server's `Operator` enum
+  (`GREATER_THAN`, `LESS_THAN`, `EQUALS`, `CONTAINS`,
+  `NOT_EQUALS`, `IS_NULL`, `IS_NOT_NULL`) is a name-mapped
+  superset of MUI's built-in string operators; the
+  translation table is the adapter's responsibility.
+  `FilterCriteria.value` is `String` — the adapter must
+  format non-string values (e.g. ISO-8601 `YYYY-MM-DD`
+  for `LocalDate` columns) before sending. Multi-filter
+  (`logicOperator: 'and' | 'or'`) is **not** supported by
+  this server contract — MUI Community only supports
+  single-filter, so the field is effectively unused until
+  the consumer migrates to Pro; see the
+  "Out of scope (deferred to follow-up sessions)" section
+  in `dev-log/pagination-end-to-end-plan.md`.
+- **`getRowId`.** A consumer-supplied `getRowId` is
+  required for correctness with server-paginated data
+  (the default array-index fallback is wrong across
+  pages). This is a UI-only concern; the server carries
+  no row-identity concept.
+- **Loading / error.** No `isLoading` / `isError` prop on
+  the MUI grid. The consumer's `useQuery` wrapper drives
+  `loading={isFetching}` and an empty `rows` on error.
+  The BFF's `PaginationExceptionHandler` (example-scoped)
+  maps `PaginationValidationException` to a 400 with a
+  structured JSON body.
+
 ## Versioning
 
 This module follows the framework's standard library-versioning
