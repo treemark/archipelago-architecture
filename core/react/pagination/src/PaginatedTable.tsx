@@ -1,0 +1,171 @@
+// PaginatedTable.tsx — generic MUI X DataGrid (Community v7)
+// wrapper for server-paginated tables.
+//
+// The component is **generator-agnostic by design**: it accepts a
+// `fetchPage` function that returns a `Promise<PaginationResponse<TRow>>`.
+// The consumer wires its own data-fetching strategy (hand-rolled
+// `useQuery` around a generated SDK, `useSWR`, a hand-rolled
+// `useState` + `fetch`, or anything else) and the grid consumes the
+// result. The library never imports from any generated client.
+//
+// Server-pagination contract:
+//   * MUI emits a `paginationModel = { page, pageSize }`.
+//   * MUI emits a `sortModel: { field, sort: 'asc' | 'desc' | null }[]`.
+//   * The adapter (`adapter.ts`) maps both to the framework's
+//     `PaginationRequest`.
+//   * The grid re-renders when `fetchPage` resolves with a new
+//     `response.items` / `response.totalCount`.
+//   * `getRowId` is a required prop: the default array-index
+//     fallback is wrong across server pages (per
+//     `core/spring/pagination/README.md` line 108-110).
+//
+// Error path: a `<div role="alert">` renders below the grid
+// (RTL-friendly). Loading path: delegated to MUI's built-in
+// `loading={isFetching}` state — no overlay slot needed.
+
+import { useEffect, useRef, useState } from 'react';
+import { DataGrid, GridColDef, GridValidRowModel } from '@mui/x-data-grid';
+import {
+    MuiPaginationModel,
+    MuiSortModel,
+    PaginationRequest,
+    PaginationResponse,
+    muiPaginationToRequest,
+    paginationResponseToMuiRowCount,
+} from './adapter';
+
+export interface PaginatedTableProps<TRow extends GridValidRowModel> {
+    /** Column definitions, as you would pass to MUI's `<DataGrid>`. */
+    columns: GridColDef<TRow>[];
+    /**
+     * The data fetcher. Receives a framework `PaginationRequest`
+     * (mapped from MUI's `paginationModel` + `sortModel` by the
+     * adapter) and must return the matching
+     * `PaginationResponse<TRow>`. Called on mount and whenever
+     * `paginationModel` or `sortModel` changes.
+     */
+    fetchPage: (request: PaginationRequest) => Promise<PaginationResponse<TRow>>;
+    /**
+     * Extracts a stable row identity for React's key. Required for
+     * correctness with server-paginated data. The default
+     * array-index fallback is wrong across pages.
+     */
+    getRowId: (row: TRow) => string;
+    /** Initial page size. Default 10. */
+    initialPageSize?: number;
+    /**
+     * Initial sort model. Default `[]` (no sort). The first item's
+     * `field` must match a column key in `columns`; an unknown
+     * `field` is a no-op (the BFF rejects unknown columns at query
+     * time, which is intentional — see
+     * `core/spring/pagination/README.md` lines 79-90).
+     */
+    initialSortModel?: MuiSortModel;
+    /**
+     * Optional filter criteria, applied to every `fetchPage` call.
+     * The Session 2 BFF accepts the shape but does not yet wire it
+     * to the JPQL (`WHERE 1=1`); MUI Community only supports a
+     * single filter. Both constraints are documented in
+     * `dev-log/pagination-end-to-end-plan.md` "Out of scope".
+     */
+    filterCriteria?: PaginationRequest['filterCriteria'];
+}
+
+interface State<TRow> {
+    data: TRow[];
+    totalCount: number;
+    isLoading: boolean;
+    error: Error | null;
+}
+
+function emptyState<TRow>(): State<TRow> {
+    return {
+        data: [],
+        totalCount: 0,
+        isLoading: true,
+        error: null,
+    };
+}
+
+/**
+ * Renders a server-paginated, server-sorted MUI X DataGrid. The
+ * `fetchPage` prop is the only data-fetching surface; the
+ * component does not bundle `useQuery`, `useSWR`, or any other
+ * fetching library.
+ */
+export function PaginatedTable<TRow extends GridValidRowModel>({
+    columns,
+    fetchPage,
+    getRowId,
+    initialPageSize = 10,
+    initialSortModel = [],
+    filterCriteria,
+}: PaginatedTableProps<TRow>) {
+    const [paginationModel, setPaginationModel] =
+        useState<MuiPaginationModel>({ page: 0, pageSize: initialPageSize });
+    const [sortModel, setSortModel] = useState<MuiSortModel>(initialSortModel);
+    const [state, setState] = useState<State<TRow>>(() => emptyState<TRow>());
+
+    // Track the latest request so an out-of-order response from a
+    // previous (slower) request does not clobber a newer one.
+    const requestSeq = useRef(0);
+
+    useEffect(() => {
+        const request = muiPaginationToRequest(
+            paginationModel,
+            sortModel,
+            filterCriteria
+        );
+        const seq = ++requestSeq.current;
+        setState((prev) => ({ ...prev, isLoading: true, error: null }));
+        fetchPage(request)
+            .then((response) => {
+                if (seq !== requestSeq.current) {
+                    return;
+                }
+                setState({
+                    data: (response.items ?? []) as TRow[],
+                    totalCount: paginationResponseToMuiRowCount(response),
+                    isLoading: false,
+                    error: null,
+                });
+            })
+            .catch((err: unknown) => {
+                if (seq !== requestSeq.current) {
+                    return;
+                }
+                setState({
+                    data: [],
+                    totalCount: 0,
+                    isLoading: false,
+                    error:
+                        err instanceof Error
+                            ? err
+                            : new Error(String(err)),
+                });
+            });
+    }, [paginationModel, sortModel, filterCriteria, fetchPage]);
+
+    return (
+        <div className="paginated-table">
+            <DataGrid<TRow>
+                columns={columns}
+                rows={state.data}
+                rowCount={state.totalCount}
+                loading={state.isLoading}
+                getRowId={getRowId}
+                paginationMode="server"
+                sortingMode="server"
+                paginationModel={paginationModel}
+                onPaginationModelChange={setPaginationModel}
+                sortModel={sortModel}
+                onSortModelChange={setSortModel}
+            />
+            {state.error && (
+                <div className="paginated-table__error" role="alert">
+                    Error: {state.error.message}
+                </div>
+            )}
+        </div>
+    );
+}

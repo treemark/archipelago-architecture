@@ -179,7 +179,19 @@ The natural follow-up sessions, in order:
 5. **`core/react/pagination` library** — generic MUI X DataGrid
    wrapper plus a structural `PaginatedTypes<TRow>` adapter (to and
    from MUI's `paginationModel` / `sortModel` / `rowCount`). No
-   dependency on a specific generated client.
+   dependency on a specific generated client. **SHIPPED
+   2026-08-23** as Session 3 of
+   `dev-log/pagination-end-to-end-plan.md`. The new module
+   ships `PaginatedTable<TRow>`, a pure `adapter.ts` (no React,
+   no MUI runtime), 11 Vitest adapter cases + 3 RTL component
+   cases, and a `pnpmTest` Gradle task aliased as `test`. The
+   `tsconfig.build.json` excludes `src/test/**/*` and
+   `vitest.config.ts` so the `tsc` build stays inside the
+   `src/` rootDir; the test files are type-checked separately
+   by Vitest + Vite. Verified green 3x in a row with
+   `./gradlew :core:react:pagination:test :core:react:pagination:buildReactLib`.
+   See `dev-log/pagination-core-react-pagination.md` for the
+   full session log.
 6. **`examples/pagination/react-ui`** — Vite + React + MUI, fetches
    via the generated OpenAPI client, renders `<PaginatedTable>`. Wire
    `examples:pagination:react-ui` into `settings.gradle` at this
@@ -358,7 +370,10 @@ Key design choices made this session:
 6. **`core/react/pagination` library** — generic MUI X DataGrid
    wrapper plus a structural `PaginatedTypes<TRow>` adapter (to and
    from MUI's `paginationModel` / `sortModel` / `rowCount`). No
-   dependency on a specific generated client.
+   dependency on a specific generated client. **SHIPPED
+   2026-08-23** — see Session 3 of
+   `dev-log/pagination-end-to-end-plan.md` and
+   `dev-log/pagination-core-react-pagination.md`.
 7. **`examples/pagination/react-ui`** — Vite + React + MUI, fetches
    via the generated OpenAPI client, renders `<PaginatedTable>`. Wire
    `examples:pagination:react-ui` into `settings.gradle` at this
@@ -585,7 +600,7 @@ This dev-log entry was created by the **session that built `:core:spring:jpa`** 
 3. **`SeaShellRepository.findPage(Pageable)`** — JPQL `SELECT new com.archipelago.pagination.example.dto.SeaShellRow(...)` plus a `countQuery` companion. Add a flat `SeaShellRow` DTO with a matching all-args constructor. Unchanged from prior sessions.
 4. **`SeaShellController`** — `@PostMapping("/api/seashells/page")` taking `PaginationRequest`, calling the repository, mapping the result via `JpaPaginationMapper.toResponse(...)`, returning `PaginationResponse<SeaShellRow>`. Add Springdoc `@Operation` / `@Tag` annotations so the generated OpenAPI spec is meaningful. Unchanged.
 5. ✅ **`SeaShellControllerIT`** — `MockMvc` test against the Testcontainers Postgres that POSTs a `PaginationRequest` with sort, asserts the sorted/paged JSON. **SHIPPED in Session 2 of `pagination-end-to-end-plan.md`** (renamed to `ShellPaginationControllerIT`; matches the Session 1 controller rename).
-6. **`core/react/pagination` library** — generic MUI X DataGrid wrapper plus a structural `PaginatedTypes<TRow>` adapter (to and from MUI's `paginationModel` / `sortModel` / `rowCount`). No dependency on a specific generated client. Unchanged.
+6. **`core/react/pagination` library** — generic MUI X DataGrid wrapper plus a structural `PaginatedTypes<TRow>` adapter (to and from MUI's `paginationModel` / `sortModel` / `rowCount`). No dependency on a specific generated client. **SHIPPED 2026-08-23** — Session 3 of `dev-log/pagination-end-to-end-plan.md`; full log in `dev-log/pagination-core-react-pagination.md`.
 7. **`examples/pagination/react-ui`** — Vite + React + MUI, fetches via the generated OpenAPI client, renders `<PaginatedTable>`. Wire `examples:pagination:react-ui` into `settings.gradle` at this point. Unchanged.
 8. **Module Federation singleton entry** for `@mui/x-data-grid` — deferred until `federation-shared-config` lands. (Tracked separately in `atoll-open-questions.md` Q3.) Unchanged.
 9. **Container image publishing** for the example's `spring-service` — not needed; the example is not deployed, only integration-tested. Unchanged.

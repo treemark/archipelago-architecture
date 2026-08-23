@@ -1846,3 +1846,34 @@ v0.99.x or v1.x release. Forwarded to the next session:
 `./gradlew :build-plugin:build` — 41 tests, all green.
 
 
+
+## Session 3 pointer — `core/react/pagination` shared library
+
+Session 3 of `dev-log/pagination-end-to-end-plan.md` lands the
+new `core/react/pagination` React library. The library is
+**generator-agnostic** by design — it does NOT import from the
+consumer's generated SDK, and its `fetchPage` prop accepts any
+function with the shape
+`(PaginationRequest) => Promise<PaginationResponse<TRow>>`.
+The four wire types (`SortBy`, `FilterCriteria`,
+`PaginationRequest`, `PaginationResponse<T>`) are defined
+locally in `src/adapter.ts` with the **verbatim** shape of the
+generated `types.gen.ts` (same field names, same optionality,
+same `FilterCriteria.operator` string-literal union), so a
+consumer whose generated types come from the current openapi
+generator (or any future one) can pass them directly without a
+cast. The adapter implements the translation rules in
+`core/spring/pagination/README.md` lines 60-117
+line-for-line. The Session 4 consumer wires a hand-rolled
+`useQuery` wrapper around the generated `SeashellService.postPage`
+and renders `<PaginatedTable<ShellRow>>` from this library.
+See `dev-log/pagination-end-to-end-plan.md` "Session 3 —
+progress" and `dev-log/pagination-core-react-pagination.md`
+for the full session log.
+
+**Bug 8 status:** the consumer continues to use the hand-rolled
+`useQuery` workaround (matching `HelloPanel`'s pattern). The
+library is unchanged when Bug 8 closes; the consumer flips a
+single import to the generated `useGetPage` /
+`getPageOptions` / `getPageQueryKey` hooks. No code change in
+this library is required.

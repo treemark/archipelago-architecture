@@ -1,7 +1,131 @@
+// core/react/pagination — shared React library that wraps
+// MUI X DataGrid (Community v7) for server-paginated, server-sorted
+// tables. Generic over `TRow`; consumer provides `fetchPage`,
+// `getRowId`, and `columns`. Library is generator-agnostic: it
+// defines its own `PaginationRequest` / `PaginationResponse` /
+// `SortBy` / `FilterCriteria` types, mirroring the generated
+// `types.gen.ts` shape verbatim (see src/adapter.ts for the
+// rationale), and does NOT import from any consumer's generated
+// SDK.
+//
+// The library wires a `pnpmTest` task that runs `pnpm run test`
+// (= `vitest run`). The first test framework introduced in any
+// `core/react/*` module (no prior `core/react/` or
+// `core/react/form/` test framework exists). The task uses
+// `project.exec` (Gradle's standard process API), which has the
+// same `ProcessBuilder` semantics as the `ShellUtils.execute`
+// helper the `archipelago.react-lib` plugin's `pnpmBuild` task
+// wraps. pnpm resolution is delegated to the
+// `com.github.gradle.node.NodeExtension` extension that the node
+// plugin (applied by `archipelago.react-lib`) configures; this
+// is the same lookup `pnpmBuild` uses. `vitest.config.ts`
+// switches to jsdom for the RTL component test; the pure-adapter
+// tests run under the same jsdom env for config simplicity.
+//
+// `pnpmInstall.ignoreExitValue = true` is the documented
+// workaround for pnpm 9.5 emitting `[ERR_PNPM_IGNORED_BUILDS]`
+// as exit-code 1 even when the install succeeded; the warning
+// is benign (esbuild's platform-binary postinstall is allowlisted
+// in `pnpm-workspace.yaml`). See
+// `dev-log/2026-07-30-pnpm-workspace-resolution.md` and the
+// sibling `examples/pagination/react-ui/pnpm-workspace.yaml`
+// for the full rationale.
+
 plugins {
     id 'archipelago.react-lib'
 }
 
 dependencies {
-    // Shared React components dependencies
+    // Runtime: MUI X DataGrid v7 + emotion (MUI peer deps).
+    // Dev: Vitest + RTL + jsdom.
+    // See package.json for the version pins.
+}
+
+// Treat the benign `[ERR_PNPM_IGNORED_BUILDS]` warning from
+// pnpm 9.5 as exit-0. See file-level comment for the
+// rationale.
+pnpmInstall {
+    ignoreExitValue = true
+}
+
+// Resolves the pnpm exec path the same way
+// `NpmGithubPackagesPublishPlugin.resolvePnpmExec` does — by
+// asking the `com.github.gradle.node` plugin's extension for
+// the computed pnpm executable. Falls back to the bare `pnpm`
+// on PATH if the extension isn't available (defensive; in this
+// module the node plugin is always applied via
+// `archipelago.react-lib`).
+def pnpmExecProvider = { ->
+    try {
+        def nodeExt = com.github.gradle.node.NodeExtension.get(project)
+        def vc = new com.github.gradle.node.variant.VariantComputer()
+        def pnpmDirProvider = vc.computePnpmDir(nodeExt)
+        def pnpmBinDirProvider = vc.computePnpmBinDir(pnpmDirProvider)
+        def pnpmBinDir = pnpmBinDirProvider.get().asFile
+        def pnpmExecProvider = vc.computePnpmExec(nodeExt, pnpmDirProvider)
+        def pnpmExec = pnpmExecProvider.get()
+        def execFile = new File(pnpmExec)
+        if (execFile.isAbsolute()) {
+            if (!execFile.absolutePath.contains('/bin/')) {
+                execFile = new File(pnpmBinDir, 'pnpm')
+            }
+        } else {
+            execFile = new File(pnpmBinDir, 'pnpm')
+        }
+        return execFile.absolutePath
+    } catch (Exception ignored) {
+        return 'pnpm'
+    }
+}
+
+def pnpmTest = tasks.register('pnpmTest') {
+    group = 'verification'
+    description = "Run 'pnpm run test' for ${project.name} (the Vitest suite)."
+    dependsOn 'pnpmInstall'
+
+    inputs.file('package.json')
+    def tsconfig = file('tsconfig.json')
+    if (tsconfig.exists()) {
+        inputs.file(tsconfig)
+    }
+    def vitestConfig = file('vitest.config.ts')
+    if (vitestConfig.exists()) {
+        inputs.file(vitestConfig)
+    }
+    inputs.dir('src')
+
+    doLast {
+        // Mirror the optional GITHUB_TOKEN pass-through that the
+        // plugin's `pnpmBuild` task uses. The token is only needed
+        // for GitHub Packages fetches of cross-island
+        // @archipelago/* deps; local in-monorepo builds work
+        // without it. Also inject the pnpm bin dir into PATH so
+        // that pnpm 9.5's `runDepsStatusCheck` (which spawns a
+        // child `pnpm install`) can find pnpm — the Gradle
+        // daemon's PATH doesn't include the node-plugin's
+        // pnpm directory.
+        def pnpmExecPath = pnpmExecProvider()
+        def pnpmBinDir = new File(pnpmExecPath).parent
+        def buildToken = project.findProperty('github_token')?.toString()
+            ?: System.getenv('GITHUB_TOKEN')
+        def env = buildToken ? ['GITHUB_TOKEN': buildToken] : [:]
+        env['PATH'] = "${pnpmBinDir}:${System.getenv('PATH') ?: ''}"
+        project.exec {
+            commandLine pnpmExecPath, 'run', 'test'
+            workingDir = project.projectDir
+            environment env
+        }
+    }
+}
+
+// The `archipelago.react-lib` plugin does not apply the
+// `java` plugin (no source set, no `check` task), so the
+// standard `tasks.named('check')` wiring is not available.
+// Register a `test` alias so `./gradlew :core:react:pagination:test`
+// works (the Gradle convention from the `java` world); the
+// `pnpmTest` task is the canonical name.
+tasks.register('test').configure {
+    dependsOn pnpmTest
+    group = 'verification'
+    description = "Alias of pnpmTest. Runs the Vitest suite."
 }

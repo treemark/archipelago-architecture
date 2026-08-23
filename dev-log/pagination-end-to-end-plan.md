@@ -558,6 +558,15 @@ by the user. The findings are copied from
 | `examples/pagination/README.md` | 2026-08-23 11:00 | Pre-Session-3. Appended a "Home page (pre-Session-3)" subsection to the Status section. |
 | `dev-log/pre-session3-home-page.md` | 2026-08-23 11:00 | Pre-Session-3. New dev-log file (per AGENTS.md §5). |
 | `dev-log/pagination-end-to-end-plan.md` | 2026-08-23 11:00 | Pre-Session-3. This row. |
+| `core/react/pagination/package.json` | 2026-08-23 12:30 | Session 3. Added `@mui/x-data-grid@^7`, `@emotion/react@^11`, `@emotion/styled@^11` as runtime deps. Added `vitest@^2`, `@testing-library/react@^16`, `@testing-library/jest-dom@^6`, `jsdom@^25` as devDeps. Added `test` and `test:watch` scripts. The `build` script now uses `tsc -p tsconfig.build.json` (the build-specific tsconfig excludes the test files + `vitest.config.ts` so the `tsc` build stays inside the `src/` rootDir). |
+| `core/react/pagination/pnpm-workspace.yaml` | 2026-08-23 12:30 | Session 3. New. pnpm 11 `onlyBuiltDependencies: [esbuild]` allowlist (Vite/Vitest need esbuild's platform-binary postinstall; without it `pnpm install` fails with `[ERR_PNPM_IGNORED_BUILDS]`). |
+| `core/react/pagination/.pnpmrc` | 2026-08-23 12:30 | Session 3. New. `verify-deps-before-run=false` so pnpm's `runDepsStatusCheck` (which spawns a child `pnpm install`) doesn't trip the same `[ERR_PNPM_IGNORED_BUILDS]` exit-1 on a `pnpm run` invocation. Project-level setting; wins over user-level `pnpm config`. |
+| `core/react/pagination/.gitignore` | 2026-08-23 12:30 | Session 3. Added `coverage/` (vitest output) to the gitignore. |
+| `core/react/pagination/tsconfig.json` | 2026-08-23 12:30 | Session 3. Added `vitest/globals` and `@testing-library/jest-dom` to the `types` array. Added `vitest.config.ts` to `include` so Vitest type-checks the config file. |
+| `core/react/pagination/tsconfig.build.json` | 2026-08-23 12:30 | Session 3. New. Extends `tsconfig.json`; `rootDir: ./src`; `include: ["src"]`; `exclude: ["src/test/**/*", "vitest.config.ts"]`. Used by `pnpm run build` so the emitted `dist/` contains only the public surface, not the test files. |
+| `core/react/pagination/vitest.config.ts` | 2026-08-23 12:30 | Session 3. New. `defineConfig({ test: { environment: 'jsdom', globals: true, setupFiles: ['./src/test/setup.ts'] } })`. |
+| `core/react/pagination/src/test/setup.ts` | 2026-08-23 12:30 | Session 3. New. Imports `@testing-library/jest-dom` (the standard Vitest + RTL setup pattern). |
+| `core/react/pagination/src/adapter.ts` | 2026-08-23 12:35 | Session 3. New. Pure structural adapter (no React runtime; MUI types imported as `import type`). `muiPaginationToRequest` + `muiSortModelToSortBy` + `paginationResponseToMuiRowCount`. The four wire types are defined locally with the generated `types.gen.ts` shape **verbatim**. `MuiPaginationModel` and `MuiSortModel` are `import type` aliases of MUI's `GridPaginationModel` and `GridSortModel`. `muiSortModelToSortBy` drops items whose `sort` is `null` OR `undefined`. |
 
 ## Session 1 — progress
 
@@ -742,3 +751,88 @@ a row" gate). The new IT contributes 3 tests
 green — no framework-lib regressions from this session (Session 2
 touched only the example module and the example's test module, plus
 the V3 migration which is example-scoped).
+| `core/react/pagination/src/PaginatedTable.tsx` | 2026-08-23 12:40 | Session 3. New. Generic `<PaginatedTable<TRow extends GridValidRowModel>>` MUI X DataGrid v7 wrapper. `paginationMode="server"` + `sortingMode="server"`. The single data-fetching surface is the `fetchPage` prop; no `useQuery`, no `@hey-api/openapi-ts`. `getRowId` is a required prop. Out-of-order request handling via a `useRef` sequence counter. Error path: `<div role="alert">` below the grid. Loading: MUI's built-in `loading={isFetching}` state. |
+| `core/react/pagination/src/index.ts` | 2026-08-23 12:45 | Session 3. Replaced the auto-provisioned `export {};` placeholder with the real public surface: `PaginatedTable` + `PaginatedTableProps`, the three adapter functions, and the four wire type aliases. |
+| `core/react/pagination/src/test/adapter.test.ts` | 2026-08-23 12:50 | Session 3. New. Vitest, 11 cases. Covers offset derivation, page-size round-trips, filter pass-through, sort `null` drop, sort `asc`/`desc` mapping, full assembly, `paginationResponseToMuiRowCount` present + missing cases. |
+| `core/react/pagination/src/test/PaginatedTable.test.tsx` | 2026-08-23 12:55 | Session 3. New. Vitest + RTL + jsdom, 3 cases. Mount fires `fetchPage` once, `paginationModel` change re-fires, initial `sortModel` is mapped correctly on mount. |
+| `core/react/pagination/build.gradle` | 2026-08-23 13:00 | Session 3. Added a `pnpmTest` task (delegates to `pnpm run test` via `project.exec`; pnpm bin dir injected into `PATH` for pnpm 11's `runDepsStatusCheck`). Set `pnpmInstall.ignoreExitValue = true`. Added a `test` alias task that depends on `pnpmTest`. |
+| `core/react/pagination/README.md` | 2026-08-23 13:05 | Session 3. New. Documents the `fetchPage` contract, the public surface, the translation rules, the peer/runtime version policy, the build and test commands, and the out-of-scope list. |
+| `dev-log/pagination-core-react-pagination.md` | 2026-08-23 13:10 | Session 3. New. Per-session dev-log (per AGENTS.md §5). |
+| `dev-log/pagination-table-skeleton.md` | 2026-08-23 13:10 | Session 3. Marked all three occurrences of "Recommended next step" item 5/6 (`core/react/pagination` library) as SHIPPED with a pointer to this plan and the Session 3 dev-log. |
+| `dev-log/react-openapi-client-pickup.md` | 2026-08-23 13:10 | Session 3. Appended a pointer entry to this plan file (matches the Bug 8 session's pattern). |
+
+## Session 3 — progress
+
+2026-08-23 12:30 — Wired the new `core/react/pagination` shared
+library end-to-end. The library is a thin MUI X DataGrid v7 wrapper
+plus a pure structural adapter; it does not bundle `useQuery` or
+import from any generated SDK, and the consumer supplies a
+`fetchPage` function that satisfies
+`(PaginationRequest) => Promise<PaginationResponse<TRow>>`. The
+Session 4 consumer is the first caller; the library is reusable by
+any future consumer that can produce that shape.
+
+**Public surface** (`src/index.ts` → `dist/index.d.ts`):
+`PaginatedTable<TRow extends GridValidRowModel>`, the three
+adapter functions (`muiPaginationToRequest`,
+`muiSortModelToSortBy`, `paginationResponseToMuiRowCount`), and
+the four wire type aliases (`SortBy`, `FilterCriteria`,
+`FilterOperator`, `PaginationRequest`, `PaginationResponse`).
+The MUI-side types are imported as `import type` from
+`@mui/x-data-grid` and re-exported under the library's
+preferred names (`MuiPaginationModel`, `MuiSortModel`) for the
+internal adapter signature; consumers should import the MUI
+types directly.
+
+**Adapter** (`src/adapter.ts`): pure structural layer. The four
+wire types are defined locally with the generated
+`types.gen.ts` shape **verbatim** (same field names, same
+optionality, same `FilterCriteria.operator` string-literal
+union) — a block comment at the top of the file explains the
+deliberate duplication. The translation rules implement
+`core/spring/pagination/README.md` lines 60-117 line-for-line:
+`start = page * pageSize`, drop `sort: null`/`undefined` items
+(the latter is a state some MUI v7 versions emit when a header
+click hasn't been applied yet), map `sort: 'asc' | 'desc'` to
+`ascending: boolean`, pass `filterCriteria` through unchanged.
+
+**Component** (`src/PaginatedTable.tsx`): controlled MUI X
+DataGrid v7 wrapper. `paginationMode="server"` +
+`sortingMode="server"`. The single data-fetching surface is the
+`fetchPage` prop; no `useQuery`, no `@hey-api/openapi-ts`.
+`getRowId` is a required prop. Out-of-order request handling via
+a `useRef` sequence counter. Error path: `<div role="alert">`
+below the grid. Loading: MUI's built-in `loading={isFetching}`.
+
+**Tests**: 11 adapter cases (pure JS, ~2ms) + 3 RTL cases
+(jsdom + RTL, ~180ms) = 14/14 green. The Vitest config is the
+first test framework introduced in any `core/react/*` module.
+`tsconfig.build.json` excludes the test files +
+`vitest.config.ts` so `tsc` stays inside the `src/` rootDir;
+the test files are type-checked separately by Vitest + Vite.
+
+**Build wiring** (`build.gradle`): added `pnpmTest` (runs
+`pnpm run test` via `project.exec`; pnpm bin dir injected into
+`PATH` for pnpm 11's `runDepsStatusCheck` child-process spawn).
+Set `pnpmInstall.ignoreExitValue = true` (the benign
+`[ERR_PNPM_IGNORED_BUILDS]` warning from pnpm 9.5/11 fails the
+`PnpmInstallTask` by default; the allowlist in
+`pnpm-workspace.yaml` + `.pnpmrc` `verify-deps-before-run=false`
+together make the install + run flow clean). Added a `test`
+alias task that depends on `pnpmTest` so
+`./gradlew :core:react:pagination:test` works (the Gradle
+convention from the `java` world; the `archipelago.react-lib`
+plugin does not apply the `java` plugin).
+
+**Verification**:
+- `./gradlew :core:react:pagination:test :core:react:pagination:buildReactLib` — green, 3x in a row.
+- `./gradlew :core:react:pagination:assemble` — green.
+- The 14 tests cover the structural adapter exhaustively and the
+  component's mount + page-change + initial-sort paths.
+- The `dist/` output (`index.d.ts`, `index.js`, `PaginatedTable.{d.ts,js}`,
+  `adapter.{d.ts,js}`) reflects the public surface exactly as
+  documented in the README.
+
+**Out of scope (carried forward from the plan):** the
+`usePaginatedQuery` hook, the federation singleton, the Bug 8
+generator fix. None of those touched this session.
