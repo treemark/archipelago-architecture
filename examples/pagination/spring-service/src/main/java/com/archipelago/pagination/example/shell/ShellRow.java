@@ -5,6 +5,7 @@ import lombok.AllArgsConstructor;
 import lombok.Data;
 
 import java.time.LocalDate;
+import java.util.UUID;
 
 /**
  * Flat projection of a {@link com.archipelago.pagination.example.domain.SeaShell}
@@ -14,11 +15,15 @@ import java.time.LocalDate;
  * projection in
  * {@link com.archipelago.pagination.example.domain.SeaShellRepository#findPage}.
  * <p>Field order matches the {@code SELECT new} argument list
- * ({@code beach, species, color, size, discoveredOn}).
+ * ({@code id, beach, species, color, size, discoveredOn}). The
+ * leading {@code id} is the {@code SeaShell}'s primary key; the
+ * UI uses it as the stable React key on the paginated grid (per
+ * Session 4 of {@code dev-log/pagination-end-to-end-plan.md}).
  */
 @Data
 @AllArgsConstructor
 public class ShellRow {
+    UUID id;
     String beach;
     String species;
     String color;

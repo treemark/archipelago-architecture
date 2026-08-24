@@ -195,7 +195,12 @@ The natural follow-up sessions, in order:
 6. **`examples/pagination/react-ui`** — Vite + React + MUI, fetches
    via the generated OpenAPI client, renders `<PaginatedTable>`. Wire
    `examples:pagination:react-ui` into `settings.gradle` at this
-   point.
+   point. **SHIPPED 2026-08-23** — Session 4 of
+   `dev-log/pagination-end-to-end-plan.md`; full log in
+   `dev-log/pagination-consumer-react-ui.md`. Note: the
+   numbering shifted; this entry's number is the **original**
+   plan's (before Session 3 added the `core/react/pagination`
+   library as a separate step).
 7. **Module Federation singleton entry** for `@mui/x-data-grid` —
    deferred until `federation-shared-config` lands. (Tracked
    separately in `atoll-open-questions.md` Q3.)
@@ -377,7 +382,9 @@ Key design choices made this session:
 7. **`examples/pagination/react-ui`** — Vite + React + MUI, fetches
    via the generated OpenAPI client, renders `<PaginatedTable>`. Wire
    `examples:pagination:react-ui` into `settings.gradle` at this
-   point.
+   point. **SHIPPED 2026-08-23** — Session 4 of
+   `dev-log/pagination-end-to-end-plan.md`; full log in
+   `dev-log/pagination-consumer-react-ui.md`.
 8. **Module Federation singleton entry** for `@mui/x-data-grid` —
    deferred until `federation-shared-config` lands. (Tracked
    separately in `atoll-open-questions.md` Q3.)
@@ -601,7 +608,7 @@ This dev-log entry was created by the **session that built `:core:spring:jpa`** 
 4. **`SeaShellController`** — `@PostMapping("/api/seashells/page")` taking `PaginationRequest`, calling the repository, mapping the result via `JpaPaginationMapper.toResponse(...)`, returning `PaginationResponse<SeaShellRow>`. Add Springdoc `@Operation` / `@Tag` annotations so the generated OpenAPI spec is meaningful. Unchanged.
 5. ✅ **`SeaShellControllerIT`** — `MockMvc` test against the Testcontainers Postgres that POSTs a `PaginationRequest` with sort, asserts the sorted/paged JSON. **SHIPPED in Session 2 of `pagination-end-to-end-plan.md`** (renamed to `ShellPaginationControllerIT`; matches the Session 1 controller rename).
 6. **`core/react/pagination` library** — generic MUI X DataGrid wrapper plus a structural `PaginatedTypes<TRow>` adapter (to and from MUI's `paginationModel` / `sortModel` / `rowCount`). No dependency on a specific generated client. **SHIPPED 2026-08-23** — Session 3 of `dev-log/pagination-end-to-end-plan.md`; full log in `dev-log/pagination-core-react-pagination.md`.
-7. **`examples/pagination/react-ui`** — Vite + React + MUI, fetches via the generated OpenAPI client, renders `<PaginatedTable>`. Wire `examples:pagination:react-ui` into `settings.gradle` at this point. Unchanged.
+7. **`examples/pagination/react-ui`** — Vite + React + MUI, fetches via the generated OpenAPI client, renders `<PaginatedTable>`. Wire `examples:pagination:react-ui` into `settings.gradle` at this point. **SHIPPED 2026-08-23** — Session 4 of `dev-log/pagination-end-to-end-plan.md`; full log in `dev-log/pagination-consumer-react-ui.md`.
 8. **Module Federation singleton entry** for `@mui/x-data-grid` — deferred until `federation-shared-config` lands. (Tracked separately in `atoll-open-questions.md` Q3.) Unchanged.
 9. **Container image publishing** for the example's `spring-service` — not needed; the example is not deployed, only integration-tested. Unchanged.
 10. **Seed data migration** — `V3__seed.sql` once the controller exists, so the example works on a fresh `bootRun` with no additional setup. Unchanged.

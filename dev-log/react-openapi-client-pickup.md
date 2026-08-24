@@ -1877,3 +1877,31 @@ library is unchanged when Bug 8 closes; the consumer flips a
 single import to the generated `useGetPage` /
 `getPageOptions` / `getPageQueryKey` hooks. No code change in
 this library is required.
+
+### Session 4 — `examples/pagination/react-ui` consumer pointer (added 2026-08-23)
+
+The MUI X DataGrid consumer of `POST /api/seashell/page`
+landed in Session 4 of the pagination end-to-end plan.
+`examples/pagination/react-ui/src/PaginationTableDemo.tsx`
+is the new consumer component; it renders
+`<PaginatedTable<ShellRow>>` from the
+`core/react/pagination` library (Session 3) with a thin
+`fetchPage` callback that wraps the generated
+`SeashellService.postPage` SDK function. See
+`dev-log/pagination-end-to-end-plan.md` "Session 4 —
+progress" and `dev-log/pagination-consumer-react-ui.md`
+for the full session log.
+
+**Bug 8 status:** the consumer confirmed the Bug 8
+workaround pattern (hand-rolled async wrapper, no
+generated TanStack hooks). The plan's documented option
+(i) for `useQuery` was confirmed but resolved to "the
+library's internal `useEffect` is the fetching
+mechanism" because the library's `<PaginatedTable>` is
+self-contained (owns its own `paginationModel` /
+`sortModel` state; doesn't expose controlled-mode
+props). The consumer's `fetchPage` is a plain async
+function; the library handles pagination / sort /
+out-of-order / error / loading internally. No generated
+TanStack hook is consumed yet.
+
