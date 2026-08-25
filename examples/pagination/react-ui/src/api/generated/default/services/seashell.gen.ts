@@ -37,7 +37,7 @@ export class SeashellService {
     constructor(private readonly client: Client<paths>) {}
 
 
-    /** Page of sea shells joined to their parent beach, sorted and paged server-side */
+    /** Page of sea shells joined to their parent beach, sorted, paged, and filtered server-side */
     async postPage(init: PostPageInit): Promise<PaginationResponseShellRow> {
         const response = await this.client.POST(
             '/api/seashell/page',

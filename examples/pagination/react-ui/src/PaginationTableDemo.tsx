@@ -59,6 +59,20 @@ const COLUMNS: GridColDef<ShellRow>[] = [
     { field: 'color', headerName: 'Color', width: 120 },
     { field: 'size', headerName: 'Size', width: 100 },
     { field: 'discoveredOn', headerName: 'Discovered', width: 140 },
+    // Session A note: each column inherits MUI's default
+    // operator list (a `string` column gets the full string
+    // operator list — `contains`, `equals`, `startsWith`,
+    // `endsWith`, etc.). The framework's BFF only accepts the
+    // seven operators in the `Operator` enum; an operator the
+    // framework doesn't recognise is dropped with a
+    // `console.warn` by the adapter. Session B introduces a
+    // `filterOperators` helper that constrains the dropdown
+    // per column, so a `size` column won't expose
+    // `GREATER_THAN` and `discoveredOn` won't expose
+    // `CONTAINS`. Until then, picking a non-framework
+    // operator silently no-ops on the wire (and the BFF will
+    // return 400 for a wire operator the framework doesn't
+    // support).
 ];
 
 export function PaginationTableDemo() {
@@ -86,11 +100,12 @@ export function PaginationTableDemo() {
         <div className="pagination-table-demo">
             <h1>Pagination panel</h1>
             <p className="pagination-table-demo__caption">
-                Server-paginated, server-sorted MUI X DataGrid
-                rendered against the generated{' '}
+                Server-paginated, server-sorted, server-filtered
+                MUI X DataGrid rendered against the generated{' '}
                 <code>SeashellService.postPage</code> SDK. 100
                 seeded shells; click a column header to sort, click
-                the pagination controls to page.
+                the pagination controls to page, and use the
+                column-filter cells to filter server-side.
             </p>
             <PaginatedTable<ShellRow>
                 columns={COLUMNS}

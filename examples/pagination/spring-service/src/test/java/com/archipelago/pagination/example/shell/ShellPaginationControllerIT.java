@@ -31,10 +31,13 @@ import org.testcontainers.junit.jupiter.Testcontainers;
 
 import java.time.LocalDate;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 import java.util.stream.Collectors;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -45,15 +48,29 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
  * deterministic 100-shell dataset (1 beach × 100 shells), and asserts
  * the end-to-end wire shape of {@code POST /api/seashell/page}.
  *
- * <p>Three assertions:
+ * <p>Four assertions:
  * <ol>
  *   <li>Sorted + paged request returns the expected slice and
  *       {@code totalCount}.</li>
- *   <li>{@code FilterCriteria} on the request does not break the
- *       query (empty-wiring path is currently a no-op).</li>
+ *   <li>{@code FilterCriteria} on the {@code color} column with
+ *       {@code EQUALS} returns only Tan shells, and the response
+ *       {@code totalCount} reflects the filtered count (50),
+ *       not the unfiltered count (100). (Session A.)</li>
+ *   <li>{@code FilterCriteria} on the {@code species} column with
+ *       {@code CONTAINS} returns only the matching subset. (Session A.)</li>
+ *   <li>Unknown filter column returns HTTP 400 (via
+ *       {@code PaginationExceptionHandler}).</li>
  *   <li>Invalid {@code pageSize} returns HTTP 400 (via
  *       {@code PaginationExceptionHandler}).</li>
  * </ol>
+ *
+ * <p>Spring Data's {@code JpaSpecificationExecutor.findAll(Specification, Pageable)}
+ * composes the {@code Specification} into both the data query
+ * and the count query, so {@code totalCount} always reflects the
+ * filtered set. (The pre-Session-A "doesn't break the query" test
+ * that asserted {@code totalCount == 100} when a filter was
+ * supplied is gone — the filter is now real, and the count is
+ * filtered too.)
  *
  * <p>The test profile ({@code @ActiveProfiles("test")}) excludes
  * {@code MockDataSeeder} (the {@code @Profile("!test") @Component}
@@ -166,13 +183,11 @@ class ShellPaginationControllerIT {
     }
 
     @Test
-    void page_withFilterCriteria_doesNotBreakQuery() throws Exception {
-        // The repository's findPage JPQL does not currently consume
-        // filterCriteria (the dynamic filter wiring is a follow-up
-        // session; see pagination-end-to-end-plan.md "Out of scope").
-        // This test asserts only that supplying a filter does NOT 500
-        // the request — the empty-wiring path must still produce a
-        // valid 5-item page with totalCount == 100.
+    void page_withColorEquals_returnsOnlyMatchingRows() throws Exception {
+        // Session A: filter is actually applied, and totalCount
+        // reflects the filtered count. The seeded dataset
+        // alternates 'Tan' (i % 2 == 0) and 'Brown' (odd), so 50
+        // shells match color EQUALS 'Tan'.
         FilterCriteria filter = new FilterCriteria();
         filter.setColumn("color");
         filter.setValue("Tan");
@@ -184,13 +199,119 @@ class ShellPaginationControllerIT {
         request.setSortBy(List.of(new SortBy("species", true)));
         request.setFilterCriteria(new ArrayList<>(List.of(filter)));
 
-        mockMvc.perform(post("/api/seashell/page")
+        MvcResult result = mockMvc.perform(post("/api/seashell/page")
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(objectMapper.writeValueAsString(request)))
             .andExpect(status().isOk())
-            .andExpect(jsonPath("$.totalCount").value(SHELL_COUNT))
             .andExpect(jsonPath("$.start").value(0))
-            .andExpect(jsonPath("$.items.length()").value(5));
+            .andExpect(jsonPath("$.totalCount").value(50))
+            .andExpect(jsonPath("$.items.length()").value(5))
+            .andReturn();
+
+        // Every returned item must be Tan, and across the union
+        // of all pages the count must be 50 (the seeded
+        // alternating pattern). Walk every page of the response
+        // and accumulate distinct species; the framework's
+        // filtered set must contain exactly the 50 Tan species
+        // from the seed.
+        PaginationResponse<ShellRow> body = objectMapper.readValue(
+            result.getResponse().getContentAsString(),
+            objectMapper.getTypeFactory().constructParametricType(
+                PaginationResponse.class, ShellRow.class));
+        for (ShellRow row : body.getItems()) {
+            assertEquals("Tan", row.getColor(),
+                "filtered set must contain only Tan shells");
+        }
+        Set<String> speciesAcrossAllPages = new HashSet<>();
+        int pageStart = 0;
+        final int pageSize = 25;
+        while (true) {
+            request.setStart(pageStart);
+            request.setPageSize(pageSize);
+            MvcResult pageResult = mockMvc.perform(post("/api/seashell/page")
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .content(objectMapper.writeValueAsString(request)))
+                .andExpect(status().isOk())
+                .andReturn();
+            PaginationResponse<ShellRow> pageBody = objectMapper.readValue(
+                pageResult.getResponse().getContentAsString(),
+                objectMapper.getTypeFactory().constructParametricType(
+                    PaginationResponse.class, ShellRow.class));
+            for (ShellRow row : pageBody.getItems()) {
+                assertEquals("Tan", row.getColor(),
+                    "filtered set must contain only Tan shells");
+                speciesAcrossAllPages.add(row.getSpecies());
+            }
+            if (pageBody.getItems().size() < pageSize) break;
+            pageStart += pageSize;
+        }
+        assertEquals(50, speciesAcrossAllPages.size(),
+            "the filter 'color EQUALS Tan' must return exactly 50 distinct species");
+    }
+
+    @Test
+    void page_withSpeciesContains_returnsOnlyMatchingRows() throws Exception {
+        // Session A: substring filter via CONTAINS. The seed
+        // pattern is 'Species-NNN' (zero-padded to 3 digits), so
+        // 'CONTAINS Species-05' matches indices 50-59 (10
+        // shells). The framework's OperatorPredicates.contains
+        // escapes LIKE wildcards and lower-cases both sides;
+        // this test exercises the happy path.
+        FilterCriteria filter = new FilterCriteria();
+        filter.setColumn("species");
+        filter.setValue("Species-05");
+        filter.setOperator(Operator.CONTAINS);
+
+        PaginationRequest request = new PaginationRequest();
+        request.setStart(0);
+        request.setPageSize(5);
+        request.setSortBy(List.of(new SortBy("species", true)));
+        request.setFilterCriteria(new ArrayList<>(List.of(filter)));
+
+        MvcResult result = mockMvc.perform(post("/api/seashell/page")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsString(request)))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.start").value(0))
+            .andExpect(jsonPath("$.totalCount").value(10))
+            .andExpect(jsonPath("$.items.length()").value(5))
+            .andReturn();
+
+        PaginationResponse<ShellRow> body = objectMapper.readValue(
+            result.getResponse().getContentAsString(),
+            objectMapper.getTypeFactory().constructParametricType(
+                PaginationResponse.class, ShellRow.class));
+        for (ShellRow row : body.getItems()) {
+            assertTrue(row.getSpecies().contains("Species-05"),
+                "every item must contain the substring 'Species-05'");
+        }
+    }
+
+    @Test
+    void page_withInvalidFilterColumn_returns400() throws Exception {
+        // The framework's JpaPaginationMapper.toSpecification(...)
+        // pre-flights unknown columns and throws
+        // PaginationValidationException, which the
+        // PaginationExceptionHandler maps to 400. The Session 2
+        // "doesn't break the query" test was replaced by this
+        // and the two above; an unknown column used to be a
+        // silent 200 with unfiltered data, now it's a clear
+        // 400.
+        FilterCriteria filter = new FilterCriteria();
+        filter.setColumn("notAColumn");
+        filter.setValue("x");
+        filter.setOperator(Operator.EQUALS);
+
+        PaginationRequest request = new PaginationRequest();
+        request.setStart(0);
+        request.setPageSize(5);
+        request.setFilterCriteria(new ArrayList<>(List.of(filter)));
+
+        mockMvc.perform(post("/api/seashell/page")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsString(request)))
+            .andExpect(status().isBadRequest())
+            .andExpect(jsonPath("$.error").value("pagination_validation"));
     }
 
     @Test

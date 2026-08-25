@@ -2,6 +2,7 @@ package com.archipelago.core.jpa.repository;
 
 import com.archipelago.core.jpa.entity.ArchipelagoEntity;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.JpaSpecificationExecutor;
 import org.springframework.data.repository.NoRepositoryBean;
 
 import java.util.UUID;
@@ -19,6 +20,13 @@ import java.util.UUID;
  *   <li>Apply cross-cutting concerns (auditing configuration,
  *       soft-delete, multi-tenancy) in a future iteration without
  *       touching every repository in every consumer.</li>
+ *   <li>Get {@code findAll(Specification, Pageable)} and
+ *       {@code count(Specification)} for free via
+ *       {@link JpaSpecificationExecutor}. The pagination
+ *       example's filter wiring composes a
+ *       {@code Specification} from a {@code List<FilterCriteria>}
+ *       and a per-projection {@code ColumnResolver}; see
+ *       {@code JpaPaginationMapper.toSpecification(...)}.</li>
  * </ul>
  *
  * <p>The {@code @NoRepositoryBean} annotation tells Spring Data not
@@ -39,5 +47,5 @@ import java.util.UUID;
  */
 @NoRepositoryBean
 public interface ArchipelagoJpaRepository<T extends ArchipelagoEntity>
-        extends JpaRepository<T, UUID> {
+        extends JpaRepository<T, UUID>, JpaSpecificationExecutor<T> {
 }

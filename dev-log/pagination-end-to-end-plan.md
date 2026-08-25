@@ -473,12 +473,21 @@ by the user. The findings are copied from
 
 ## Out of scope (deferred to follow-up sessions)
 
-- **Dynamic `FilterCriteria` wiring in the BFF.** The
-  repository accepts the `filterCriteria` field today but
-  the SQL is `WHERE 1=1`. A future session wires
-  `JpaSpecificationExecutor<SeaShell>` + `Specification`
-  build. The Session 2 IT asserts the empty-wiring path
-  doesn't break the query.
+- **Dynamic `FilterCriteria` wiring in the BFF.** ✅
+  **SHIPPED in Session A** of the three-session plan
+  (`dev-log/pagination-filter-spec-session-a.md`). The
+  repository now extends `JpaSpecificationExecutor<SeaShell>`
+  and the controller calls
+  `JpaPaginationMapper.toSpecification(...)` to translate the
+  wire-level `FilterCriteria` list into a JPA `Specification`.
+  Per-projection column → path mapping lives in
+  `ShellRowColumnResolver`; operator semantics (case-insensitivity,
+  LIKE-wildcard escaping, type matching) live in the framework's
+  `OperatorPredicates` class. The IT now asserts the filter is
+  actually applied (filtered `totalCount`, filtered `items`).
+  Sessions B and C add the missing MUI operators
+  (`startsWith`, `endsWith`, `doesNotContain`, `isAnyOf`,
+  `>=`, `<=`) and the type-ahead `searchText` virtual column.
 - **Federation singleton entry for `@mui/x-data-grid`**
   (deferred-step 7 in
   `dev-log/pagination-table-skeleton.md`).

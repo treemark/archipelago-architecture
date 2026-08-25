@@ -24,7 +24,12 @@
 // `loading={isFetching}` state — no overlay slot needed.
 
 import { useEffect, useRef, useState } from 'react';
-import { DataGrid, GridColDef, GridValidRowModel } from '@mui/x-data-grid';
+import {
+    DataGrid,
+    GridColDef,
+    GridFilterModel,
+    GridValidRowModel,
+} from '@mui/x-data-grid';
 import {
     MuiPaginationModel,
     MuiSortModel,
@@ -62,13 +67,32 @@ export interface PaginatedTableProps<TRow extends GridValidRowModel> {
      */
     initialSortModel?: MuiSortModel;
     /**
-     * Optional filter criteria, applied to every `fetchPage` call.
-     * The Session 2 BFF accepts the shape but does not yet wire it
-     * to the JPQL (`WHERE 1=1`); MUI Community only supports a
-     * single filter. Both constraints are documented in
-     * `dev-log/pagination-end-to-end-plan.md` "Out of scope".
+     * Optional caller-supplied filter criteria, applied to every
+     * `fetchPage` call. Sessions B/C will introduce MUI-side
+     * filter helpers (the per-column allowlist) that surface as
+     * the grid's own `filterModel`; this prop is for
+     * server-driven filters the consumer wants pinned across
+     * every request.
+     *
+     * <p>Caller-supplied entries win on column collisions with the
+     * grid's `filterModel` (see the merge rules on
+     * {@link muiPaginationToRequest}). Multi-filter is out of
+     * scope per
+     * `dev-log/pagination-end-to-end-plan.md` line 478; MUI
+     * Community supports single-filter, so consumers only ever
+     * send one entry today.
      */
     filterCriteria?: PaginationRequest['filterCriteria'];
+    /**
+     * Initial filter model. Default `{ items: [] }` (no filter).
+     * Session A wires the grid into `filterMode="server"`; the
+     * grid's own filter cells drive this state, which is then
+     * translated by `muiFilterModelToFilterCriteria` into the
+     * framework's `FilterCriteria` shape. Session B will add a
+     * `filterOperators` helper that constrains which operators
+     * appear in the dropdown per column.
+     */
+    initialFilterModel?: GridFilterModel;
 }
 
 interface State<TRow> {
@@ -100,10 +124,13 @@ export function PaginatedTable<TRow extends GridValidRowModel>({
     initialPageSize = 10,
     initialSortModel = [],
     filterCriteria,
+    initialFilterModel = { items: [] },
 }: PaginatedTableProps<TRow>) {
     const [paginationModel, setPaginationModel] =
         useState<MuiPaginationModel>({ page: 0, pageSize: initialPageSize });
     const [sortModel, setSortModel] = useState<MuiSortModel>(initialSortModel);
+    const [filterModel, setFilterModel] =
+        useState<GridFilterModel>(initialFilterModel);
     const [state, setState] = useState<State<TRow>>(() => emptyState<TRow>());
 
     // Track the latest request so an out-of-order response from a
@@ -114,6 +141,7 @@ export function PaginatedTable<TRow extends GridValidRowModel>({
         const request = muiPaginationToRequest(
             paginationModel,
             sortModel,
+            filterModel,
             filterCriteria
         );
         const seq = ++requestSeq.current;
@@ -144,7 +172,7 @@ export function PaginatedTable<TRow extends GridValidRowModel>({
                             : new Error(String(err)),
                 });
             });
-    }, [paginationModel, sortModel, filterCriteria, fetchPage]);
+    }, [paginationModel, sortModel, filterModel, filterCriteria, fetchPage]);
 
     return (
         <div className="paginated-table">
@@ -156,10 +184,18 @@ export function PaginatedTable<TRow extends GridValidRowModel>({
                 getRowId={getRowId}
                 paginationMode="server"
                 sortingMode="server"
+                // Session A: filter is now also server-side. This
+                // is the fix for the "filter breaks when the user
+                // paginates" bug (filterModel in the
+                // client-side default would re-filter the new
+                // 10-row page slice instead of the full set).
+                filterMode="server"
                 paginationModel={paginationModel}
                 onPaginationModelChange={setPaginationModel}
                 sortModel={sortModel}
                 onSortModelChange={setSortModel}
+                filterModel={filterModel}
+                onFilterModelChange={setFilterModel}
             />
             {state.error && (
                 <div className="paginated-table__error" role="alert">

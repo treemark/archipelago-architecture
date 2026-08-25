@@ -1,7 +1,13 @@
 package com.archipelago.core.jpa.mapper;
 
+import com.archipelago.core.jpa.specification.ColumnResolver;
+import com.archipelago.core.pagination.exception.PaginationValidationException;
+import com.archipelago.core.pagination.model.FilterCriteria;
 import com.archipelago.core.pagination.model.PaginationResponse;
 import org.springframework.data.domain.Page;
+import org.springframework.data.jpa.domain.Specification;
+
+import java.util.List;
 
 /**
  * JPA-aware adapter for {@link PaginationResponse}.
@@ -56,5 +62,71 @@ public final class JpaPaginationMapper {
         response.setItems(page.getContent());
         response.setTotalCount(page.getTotalElements());
         return response;
+    }
+
+    /**
+     * Build a JPA {@link Specification} from a list of wire-level
+     * {@link FilterCriteria} and a per-projection
+     * {@link ColumnResolver}. The returned specification, when
+     * applied to a query, produces a {@code WHERE} clause that
+     * AND-composes every criteria in the list (multi-filter is
+     * out of scope per
+     * {@code dev-log/pagination-end-to-end-plan.md} line 478;
+     * MUI Community supports single-filter, so consumers only
+     * ever send one element today).
+     *
+     * <p>An empty or null {@code criteria} list returns
+     * {@code Specification.where(null)}, which Spring Data treats
+     * as "no spec" — the resulting query has no {@code WHERE}
+     * clause.
+     *
+     * <p>Unknown column names are detected up front (via
+     * {@link ColumnResolver#supports(String)}) and throw
+     * {@link PaginationValidationException} with a clear message,
+     * rather than the less-actionable
+     * "could not resolve property" error Hibernate would emit
+     * later.
+     *
+     * @param criteria  the wire-level filter list (may be null or empty)
+     * @param resolver  the per-projection resolver; must not be null
+     * @param unused    the entity class, retained on the signature
+     *                  for symmetry with future overloads that may
+     *                  need it; the {@code Specification} is
+     *                  untyped from the caller's perspective
+     * @return a {@code Specification<T>} that composes every criteria
+     * @throws PaginationValidationException if a criteria's column
+     *         is not supported by the resolver
+     */
+    public static <T> Specification<T> toSpecification(
+            List<FilterCriteria> criteria,
+            ColumnResolver<T> resolver,
+            Class<T> unused) {
+        if (resolver == null) {
+            throw new NullPointerException("resolver must not be null");
+        }
+        if (criteria == null || criteria.isEmpty()) {
+            return Specification.where(null);
+        }
+        for (FilterCriteria c : criteria) {
+            if (c == null) {
+                throw new PaginationValidationException("filterCriteria entries must not be null");
+            }
+            if (c.getColumn() == null || c.getColumn().isBlank()) {
+                throw new PaginationValidationException(
+                    "filterCriteria.column must not be blank");
+            }
+            if (!resolver.supports(c.getColumn())) {
+                throw new PaginationValidationException(
+                    "Unknown filter column: '" + c.getColumn()
+                    + "'. Supported columns for this projection: "
+                    + "<see the projection's ColumnResolver>");
+            }
+        }
+        Specification<T> result = Specification.where(null);
+        for (FilterCriteria c : criteria) {
+            result = result.and((root, query, cb) ->
+                resolver.toPredicate(root, cb, c));
+        }
+        return result;
     }
 }
