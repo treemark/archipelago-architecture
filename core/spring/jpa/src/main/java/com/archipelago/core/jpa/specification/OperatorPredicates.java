@@ -27,6 +27,16 @@ import jakarta.persistence.criteria.Predicate;
  * {@link #escapeLikeWildcards(String)} escapes them before
  * binding. Numeric and equality predicates don't need it.
  *
+ * <p><b>Session B: operator set grew to thirteen.</b> Added
+ * {@link #startsWith} / {@link #endsWith} / {@link #doesNotContain}
+ * (string LIKE variants, case-insensitive + wildcard-escaped),
+ * {@link #isAnyOf} (string IN over a comma-separated list,
+ * case-insensitive), and {@link #greaterThanOrEqualTo} /
+ * {@link #lessThanOrEqualTo} (comparable type-checked inclusive
+ * ordering). The class is the framework's single source of truth
+ * for all thirteen {@link com.archipelago.core.pagination.model.Operator}
+ * members.
+ *
  * <p>This class is intentionally non-instantiable. All methods
  * are static and pure (no Spring beans, no JPA {@code Root}
  * dependency); they take the {@link CriteriaBuilder} they need to
@@ -66,6 +76,80 @@ public final class OperatorPredicates {
     }
 
     /**
+     * Case-insensitive {@code LIKE 'value%'} on a {@code String}
+     * path. {@code %} and {@code _} in the user's value are
+     * escaped; the leading {@code %} wildcard is omitted (a
+     * prefix match, not a contains).
+     */
+    public static Predicate startsWith(
+            CriteriaBuilder cb, Expression<String> path, String value) {
+        if (value == null) {
+            throw new PaginationValidationException("STARTS_WITH value must not be null");
+        }
+        return cb.like(cb.lower(path), escapeLikeWildcards(value.toLowerCase()) + "%");
+    }
+
+    /**
+     * Case-insensitive {@code LIKE '%value'} on a {@code String}
+     * path. {@code %} and {@code _} in the user's value are
+     * escaped; the trailing {@code %} wildcard is omitted.
+     */
+    public static Predicate endsWith(
+            CriteriaBuilder cb, Expression<String> path, String value) {
+        if (value == null) {
+            throw new PaginationValidationException("ENDS_WITH value must not be null");
+        }
+        return cb.like(cb.lower(path), "%" + escapeLikeWildcards(value.toLowerCase()));
+    }
+
+    /**
+     * Case-insensitive {@code NOT LIKE '%value%'} on a {@code String}
+     * path. Implemented as the negation of {@link #contains} so
+     * the case-insensitivity + LIKE-escape rules stay in one place.
+     */
+    public static Predicate doesNotContain(
+            CriteriaBuilder cb, Expression<String> path, String value) {
+        if (value == null) {
+            throw new PaginationValidationException("DOES_NOT_CONTAIN value must not be null");
+        }
+        return cb.not(contains(cb, path, value));
+    }
+
+    /**
+     * Case-insensitive {@code IN (...)} on a {@code String} path.
+     * The input is a comma-separated list; whitespace around each
+     * entry is trimmed and empty entries are dropped. The
+     * resulting predicate is
+     * {@code LOWER(path) IN (lowerList)}, so a consumer can write
+     * the same string the user would type in any of: comma
+     * separators, mixed case.
+     *
+     * <p>Non-string columns (numeric, date, enum) need a parallel
+     * helper; adding {@code IS_ANY_OF} on enum columns is a
+     * deferred follow-up (see {@code dev-log/pagination-filter-spec-session-b.md},
+     * "Add {@code IS_ANY_OF} on enum columns").
+     */
+    public static Predicate isAnyOf(
+            CriteriaBuilder cb, Expression<String> path, String values) {
+        if (values == null) {
+            throw new PaginationValidationException("IS_ANY_OF value must not be null");
+        }
+        String[] parts = values.split(",");
+        java.util.List<String> lowerList = new java.util.ArrayList<>(parts.length);
+        for (String p : parts) {
+            String trimmed = p.trim();
+            if (!trimmed.isEmpty()) {
+                lowerList.add(trimmed.toLowerCase());
+            }
+        }
+        if (lowerList.isEmpty()) {
+            throw new PaginationValidationException(
+                "IS_ANY_OF value must contain at least one non-empty entry");
+        }
+        return cb.lower(path).in(lowerList);
+    }
+
+    /**
      * Strict greater-than on a {@code Comparable} path. The value
      * type must match the path's runtime type (e.g. {@code LocalDate}
      * for a date column, {@code Integer} for an int column). A
@@ -95,6 +179,38 @@ public final class OperatorPredicates {
         }
         assertComparableTypeMatches(path, value, "LESS_THAN");
         return cb.lessThan(path, value);
+    }
+
+    /**
+     * Inclusive greater-than-or-equal on a {@code Comparable}
+     * path. Type-checks the value against the path's Java type
+     * the same way {@link #greaterThan} does — a {@code String}
+     * value compared against a {@code LocalDate} path is a 400
+     * here too.
+     */
+    @SuppressWarnings({"rawtypes", "unchecked"})
+    public static Predicate greaterThanOrEqualTo(
+            CriteriaBuilder cb, Expression<? extends Comparable> path, Comparable value) {
+        if (value == null) {
+            throw new PaginationValidationException("GREATER_THAN_OR_EQUAL value must not be null");
+        }
+        assertComparableTypeMatches(path, value, "GREATER_THAN_OR_EQUAL");
+        return cb.greaterThanOrEqualTo(path, value);
+    }
+
+    /**
+     * Inclusive less-than-or-equal on a {@code Comparable}
+     * path. See {@link #greaterThanOrEqualTo} for the
+     * type-matching rule.
+     */
+    @SuppressWarnings({"rawtypes", "unchecked"})
+    public static Predicate lessThanOrEqualTo(
+            CriteriaBuilder cb, Expression<? extends Comparable> path, Comparable value) {
+        if (value == null) {
+            throw new PaginationValidationException("LESS_THAN_OR_EQUAL value must not be null");
+        }
+        assertComparableTypeMatches(path, value, "LESS_THAN_OR_EQUAL");
+        return cb.lessThanOrEqualTo(path, value);
     }
 
     /**

@@ -485,12 +485,31 @@ by the user. The findings are copied from
   LIKE-wildcard escaping, type matching) live in the framework's
   `OperatorPredicates` class. The IT now asserts the filter is
   actually applied (filtered `totalCount`, filtered `items`).
-  Sessions B and C add the missing MUI operators
-  (`startsWith`, `endsWith`, `doesNotContain`, `isAnyOf`,
-  `>=`, `<=`) and the type-ahead `searchText` virtual column.
+   - **Session B (SHIPPED)**: the missing MUI operators
+     (`STARTS_WITH`, `ENDS_WITH`, `DOES_NOT_CONTAIN`,
+     `IS_ANY_OF`, `GREATER_THAN_OR_EQUAL`,
+     `LESS_THAN_OR_EQUAL`) are now framework-supported.
+     The per-column `archipelagoFilterOperators` helper
+     constrains the grid's dropdown to the
+     framework-supported set. See
+     `dev-log/pagination-filter-spec-session-b.md` for
+     the operator-set slice. The only remaining piece
+     of the original "missing MUI operators" item is
+     the type-ahead `searchText` virtual column, which
+     is Session C.
 - **Federation singleton entry for `@mui/x-data-grid`**
   (deferred-step 7 in
   `dev-log/pagination-table-skeleton.md`).
+- **Type-ahead `searchText` virtual column** (Session C).
+  Adds a `searchText?: String` field on
+  `PaginationRequest`, a debounced `<input>` wrapper on
+  the React side (default 250 ms), and a
+  `ShellRowColumnResolver.searchText` case that returns
+  `cb.or(...)` over the framework's
+  `OperatorPredicates.like(...)` calls for
+  `species`/`color`/`beach` (the three `String` columns).
+  See `dev-log/pagination-filter-spec-session-b.md` for
+  the Recommended next steps.
 - **Switching the consumer from hand-rolled `useQuery`
   to the generated `useGetPage` / `getPageOptions` /
   `getPageQueryKey` hooks** — deferred until upstream

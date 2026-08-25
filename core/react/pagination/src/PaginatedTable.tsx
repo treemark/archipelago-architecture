@@ -88,9 +88,11 @@ export interface PaginatedTableProps<TRow extends GridValidRowModel> {
      * Session A wires the grid into `filterMode="server"`; the
      * grid's own filter cells drive this state, which is then
      * translated by `muiFilterModelToFilterCriteria` into the
-     * framework's `FilterCriteria` shape. Session B will add a
-     * `filterOperators` helper that constrains which operators
-     * appear in the dropdown per column.
+     * framework's `FilterCriteria` shape. Session B adds the
+     * `archipelagoFilterOperators` helper that consumers
+     * attach to each `GridColDef.filterOperators` to constrain
+     * the dropdown to the framework-supported set; the grid
+     * itself never sets a default `filterOperators` list.
      */
     initialFilterModel?: GridFilterModel;
 }
@@ -189,6 +191,12 @@ export function PaginatedTable<TRow extends GridValidRowModel>({
                 // paginates" bug (filterModel in the
                 // client-side default would re-filter the new
                 // 10-row page slice instead of the full set).
+                // Session B: per-column `filterOperators` is the
+                // consumer's responsibility (use
+                // `archipelagoFilterOperators` to constrain the
+                // dropdown to the framework-supported set); the
+                // grid itself never sets a default
+                // `filterOperators` list.
                 filterMode="server"
                 paginationModel={paginationModel}
                 onPaginationModelChange={setPaginationModel}

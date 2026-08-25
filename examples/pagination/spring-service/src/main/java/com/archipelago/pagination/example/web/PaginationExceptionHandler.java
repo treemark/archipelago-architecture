@@ -1,6 +1,7 @@
 package com.archipelago.pagination.example.web;
 
 import com.archipelago.core.pagination.exception.PaginationValidationException;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.ExceptionHandler;
@@ -29,11 +30,13 @@ import java.util.Map;
  * minimum surface area needed to make the controller IT's
  * "invalid pageSize returns 400" assertion pass.
  */
+@Slf4j
 @RestControllerAdvice
 public class PaginationExceptionHandler {
 
     @ExceptionHandler(PaginationValidationException.class)
     public ResponseEntity<Map<String, Object>> handlePaginationValidation(PaginationValidationException ex) {
+        log.error(ex.getMessage(),ex);
         return ResponseEntity.status(HttpStatus.BAD_REQUEST).body(Map.of(
             "error", "pagination_validation",
             "message", ex.getMessage(),

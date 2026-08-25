@@ -37,8 +37,13 @@
 // because the adapter is the boundary where the MUI types
 // become the framework's `PaginationRequest`.
 
+import {
+    GridFilterInputMultipleValue,
+    GridFilterInputValue,
+} from '@mui/x-data-grid';
 import type {
     GridFilterModel,
+    GridFilterOperator,
     GridPaginationModel,
     GridSortModel,
 } from '@mui/x-data-grid';
@@ -66,7 +71,19 @@ export type FilterOperator =
     | 'CONTAINS'
     | 'NOT_EQUALS'
     | 'IS_NULL'
-    | 'IS_NOT_NULL';
+    | 'IS_NOT_NULL'
+    // Session B additions — the framework's Operator enum grew
+    // to thirteen members. The MUI-side adapter is the
+    // single source of truth for the framework ↔ MUI mapping;
+    // see mapSingleMuiOperator and archipelagoFilterOperators
+    // below. The 'Operator' type in the generated types.gen.ts
+    // will catch up on the next generateReactApiClient run.
+    | 'STARTS_WITH'
+    | 'ENDS_WITH'
+    | 'DOES_NOT_CONTAIN'
+    | 'IS_ANY_OF'
+    | 'GREATER_THAN_OR_EQUAL'
+    | 'LESS_THAN_OR_EQUAL';
 
 export interface FilterCriteria {
     column?: string;
@@ -156,20 +173,37 @@ export function muiPaginationToRequest(
  * Maps MUI's `filterModel.items` to a framework `FilterCriteria[]`.
  * MUI's `GridFilterItem.operator` is a string like `'contains'`,
  * `'equals'`, `'>'`, `'isEmpty'`; this function maps the
- * <b>seven operators the framework's `Operator` enum currently
- * supports</b> and drops everything else with a {@link console.warn}.
+ * <b>thirteen operators the framework's `Operator` enum currently
+ * supports</b> (Session B grew the set from seven) and drops
+ * everything else with a {@link console.warn}.
  *
- * <p>Sessions B and C add the missing MUI operators
- * (`'startsWith'`, `'endsWith'`, `'doesNotContain'`, `'>='`,
- * `'<='`, `'isAnyOf'`) — at that point the matching framework
- * enum members are added and this function grows accordingly.
- * Until then, a column that exposes a `startsWith` operator
- * will silently fail at the BFF: the framework does not
- * recognise `STARTS_WITH` in its enum.
+ * <p>Use the per-column `archipelagoFilterOperators` helper to
+ * constrain the dropdown to the framework-supported set, so users
+ * can't pick an operator that won't be sent. Without that
+ * constraint, a column that exposes `startsWith` in MUI's
+ * built-in default operators will have the filter entry dropped
+ * with a `console.warn` here, and the rows will be unfiltered
+ * for that column.
  *
  * <p>The value is passed through unchanged. The framework's
  * `OperatorPredicates` is responsible for case-insensitivity
  * and LIKE-wildcard escaping on the server side.
+ *
+ * <p><b>Empty values are dropped, not sent.</b> When a
+ * value-taking operator (e.g. {@code 'equals'}) is selected
+ * but the user hasn't typed anything yet — MUI emits the
+ * filter item as soon as the user picks the operator from
+ * the dropdown, with {@code value: ''} or {@code value:
+ * undefined} — the entry is dropped entirely, as if the
+ * user hadn't applied a filter yet. This avoids a transient
+ * 400 from {@code POST /api/seashell/page} on every column
+ * filter the user opens (the BFF's
+ * {@code applyString} / {@code applyDate} / {@code applyEnum}
+ * reject {@code null} values for value-taking operators).
+ * Value-less operators ({@code IS_NULL} / {@code IS_NOT_NULL},
+ * which intentionally have no input) are unaffected: the
+ * value is irrelevant for them and the entry is always
+ * sent.
  */
 export function muiFilterModelToFilterCriteria(
     filterModel?: GridFilterModel
@@ -187,9 +221,29 @@ export function muiFilterModelToFilterCriteria(
             );
             continue;
         }
+        // Value-less operators intentionally have no input;
+        // send the entry through with value=undefined.
+        if (mapped === 'IS_NULL' || mapped === 'IS_NOT_NULL') {
+            out.push({
+                column: item.field,
+                value: undefined,
+                operator: mapped,
+            });
+            continue;
+        }
+        // Value-taking operators: drop the entry when the
+        // user hasn't typed anything yet. MUI emits the
+        // filter item as soon as the operator is picked,
+        // typically with value === '' or value === undefined;
+        // forwarding either would produce a 400 from the
+        // BFF and a transient error in the grid.
+        const raw = item.value;
+        if (raw == null || (typeof raw === 'string' && raw.length === 0)) {
+            continue;
+        }
         out.push({
             column: item.field,
-            value: item.value == null ? undefined : String(item.value),
+            value: String(raw),
             operator: mapped,
         });
     }
@@ -211,11 +265,21 @@ function mapSingleMuiOperator(
         case '!=':          return 'NOT_EQUALS';
         case '>':           return 'GREATER_THAN';
         case '<':           return 'LESS_THAN';
+        case '>=':          return 'GREATER_THAN_OR_EQUAL';
+        case '<=':          return 'LESS_THAN_OR_EQUAL';
         case 'isEmpty':     return 'IS_NULL';
         case 'isNotEmpty':  return 'IS_NOT_NULL';
-        // Sessions B/C additions — currently dropped with a warn:
-        // 'startsWith', 'endsWith', 'doesNotContain', '>=', '<=',
-        // 'isAnyOf', 'doesNotEqual'.
+        case 'startsWith':    return 'STARTS_WITH';
+        case 'endsWith':      return 'ENDS_WITH';
+        case 'doesNotContain': return 'DOES_NOT_CONTAIN';
+        case 'isAnyOf':       return 'IS_ANY_OF';
+        // All currently-supported MUI operator strings are mapped.
+        // Unrecognised strings are dropped with a console.warn
+        // (see muiFilterModelToFilterCriteria). The previous
+        // "Sessions B/C additions" comment is retired; if a new
+        // MUI operator is added in a future MUI minor release
+        // (e.g. 'between'), add the new case here AND in the
+        // framework's Operator enum together.
         default:            return undefined;
     }
 }
@@ -282,6 +346,215 @@ export function paginationResponseToMuiRowCount(
     response: PaginationResponse<unknown>
 ): number {
     return response.totalCount ?? 0;
+}
+
+
+/**
+ * Coarse column-type tag the consumer passes to
+ * {@link archipelagoFilterOperators} so the helper can pick
+ * sensible MUI operator labels. The framework does NOT use
+ * this for predicate semantics (the BFF validates the
+ * operator against the column's JPA type at query time);
+ * it only affects the human-readable `label` on each
+ * `GridFilterOperator` entry. `'date'` and `'number'`
+ * currently produce identical label sets; the split is
+ * kept for forward-compatibility (a future session may
+ * add a date-only operator or a number-only operator).
+ */
+export type ColumnType = 'string' | 'number' | 'date' | 'enum';
+
+/**
+ * Map each framework `FilterOperator` to the MUI input component
+ * that knows how to read a user-entered value. This is the second
+ * half of the framework ↔ MUI mapping: `FILTER_OPERATOR_TO_MUI`
+ * picks the operator string, this map picks the input component
+ * the grid renders for the value.
+ *
+ * <p><b>Why this matters (bugfix, post-Session B).</b> In
+ * MUI X DataGrid v7.29, `GridFilterForm` checks
+ * `currentOperator?.InputComponent` before rendering the value
+ * field (see
+ * {@code node_modules/@mui/x-data-grid/node/components/panel/filterPanel/GridFilterForm.js}
+ * around lines 216, 244, 259, 376). If the operator entry omits
+ * `InputComponent`, the grid renders the value field as `null`
+ * — the user has nowhere to type — and an `eraseFilterValue` /
+ * `eraseItemValue` side-effect on operator changes wipes whatever
+ * the user has already typed. The net result is a
+ * `filterItem.value` of `undefined` in the `onFilterModelChange`
+ * payload, which the library's adapter forwards as-is, which the
+ * BFF's `applyString` / `applyDate` / `applyEnum` rejects with
+ * `PaginationValidationException("X value must not be null")` —
+ * the visible symptom: a 400 from `POST /api/seashell/page` on
+ * any column filter, and a 0-row "filtered" result in the grid.
+ *
+ * <p>For operators that take no value at all (`IS_NULL`,
+ * `IS_NOT_NULL`), the entry must set `requiresFilterValue:
+ * false` so the grid skips the value field entirely (per the
+ * `GridFilterOperator` type docstring in
+ * {@code @mui/x-data-grid/models/gridFilterOperator.d.ts}). The
+ * `archipelagoFilterOperators` helper below sets
+ * `requiresFilterValue: InputComponent !== undefined` to keep
+ * the two halves of the contract in lockstep — the MUI v7
+ * default is `true`, so we only override it for the two
+ * value-less operators.
+ *
+ * <p>`IS_ANY_OF` is the one multi-value input — the framework's
+ * `OperatorPredicates.isAnyOf` takes a comma-separated
+ * `String`, so the adapter's `String(item.value)` cast turns
+ * MUI's array value into `"a,b,c"` before sending. A future
+ * session that wants a different on-the-wire shape can add a
+ * dedicated `isAnyOfAdapter` here.
+ */
+const MUI_OPERATOR_INPUT: Record<FilterOperator, React.JSXElementConstructor<any> | undefined> = {
+    EQUALS: GridFilterInputValue,
+    NOT_EQUALS: GridFilterInputValue,
+    CONTAINS: GridFilterInputValue,
+    STARTS_WITH: GridFilterInputValue,
+    ENDS_WITH: GridFilterInputValue,
+    DOES_NOT_CONTAIN: GridFilterInputValue,
+    IS_ANY_OF: GridFilterInputMultipleValue,
+    IS_NULL: undefined,
+    IS_NOT_NULL: undefined,
+    GREATER_THAN: GridFilterInputValue,
+    LESS_THAN: GridFilterInputValue,
+    GREATER_THAN_OR_EQUAL: GridFilterInputValue,
+    LESS_THAN_OR_EQUAL: GridFilterInputValue,
+};
+
+/**
+ * Map each framework `FilterOperator` to its MUI counterpart
+ * (the reverse of `mapSingleMuiOperator`). One source of
+ * truth: both this map and `mapSingleMuiOperator` are
+ * updated together when a new operator is added to the
+ * framework's `Operator` enum. If you add a row here, the
+ * compile-time exhaustiveness check on the framework-→-MUI
+ * direction forces you to handle the new operator.
+ */
+const FILTER_OPERATOR_TO_MUI: Record<FilterOperator, string> = {
+    EQUALS: 'equals',
+    NOT_EQUALS: '!=',
+    CONTAINS: 'contains',
+    STARTS_WITH: 'startsWith',
+    ENDS_WITH: 'endsWith',
+    DOES_NOT_CONTAIN: 'doesNotContain',
+    IS_ANY_OF: 'isAnyOf',
+    IS_NULL: 'isEmpty',
+    IS_NOT_NULL: 'isNotEmpty',
+    GREATER_THAN: '>',
+    LESS_THAN: '<',
+    GREATER_THAN_OR_EQUAL: '>=',
+    LESS_THAN_OR_EQUAL: '<=',
+};
+
+/**
+ * Default human-readable labels per operator. The
+ * framework's "filter" UX never ships a UI copywriter's
+ * pass; the labels here are functional English. A
+ * consumer that wants localised labels can post-process
+ * the returned `GridFilterOperator[]` and override
+ * `.label` per entry — the helper's only contract is
+ * the `value` (which MUST match what
+ * `mapSingleMuiOperator` accepts).
+ */
+const MUI_OPERATOR_LABELS: Record<ColumnType, Record<string, string>> = {
+    string: {
+        contains: 'contains',
+        equals: 'equals',
+        '!=': 'does not equal',
+        startsWith: 'starts with',
+        endsWith: 'ends with',
+        doesNotContain: 'does not contain',
+        isAnyOf: 'is any of',
+        isEmpty: 'is empty',
+        isNotEmpty: 'is not empty',
+    },
+    number: {
+        equals: '=',
+        '!=': '≠',
+        '>': '>',
+        '<': '<',
+        '>=': '≥',
+        '<=': '≤',
+        isEmpty: 'is empty',
+        isNotEmpty: 'is not empty',
+    },
+    date: {
+        equals: '=',
+        '!=': '≠',
+        '>': 'after',
+        '<': 'before',
+        '>=': 'on or after',
+        '<=': 'on or before',
+        isEmpty: 'is empty',
+        isNotEmpty: 'is not empty',
+    },
+    enum: {
+        equals: 'is',
+        '!=': 'is not',
+        isAnyOf: 'is any of',
+        isEmpty: 'is empty',
+        isNotEmpty: 'is not empty',
+    },
+};
+
+/**
+ * Build the per-column `filterOperators` array for an MUI
+ * `GridColDef`. The consumer passes the framework
+ * `FilterOperator`s it wants exposed (one per row in the
+ * MUI dropdown) plus a `columnType` tag so the helper can
+ * pick the right MUI operator-string mapping and a
+ * human-readable label. The returned array is suitable
+ * for direct use as `columnDef.filterOperators`.
+ *
+ * <p>Why a helper instead of a hand-rolled array: keeping
+ * the framework ↔ MUI mapping in one place (here AND in
+ * `mapSingleMuiOperator`) means a new `Operator` enum
+ * member is a single-file change. The exhaustiveness
+ * check on `FILTER_OPERATOR_TO_MUI` (a `Record<FilterOperator,
+ * string>`) will fail the TypeScript build if a new
+ * member is added to the `FilterOperator` union without
+ * a matching row here.
+ *
+ * <p>Server-side filter note: every returned entry's
+ * `getApplyFilterFn` is `() => null`. This is the
+ * documented MUI way to disable client-side filtering
+ * for a column — the grid still renders the dropdown
+ * and the input, but the row filter runs through the
+ * BFF. The library's own `muiFilterModelToFilterCriteria`
+ * reads the selected operator and converts it to the
+ * framework `FilterOperator`; the framework then runs
+ * the JPA predicate server-side.
+ */
+export function archipelagoFilterOperators(
+    columnType: ColumnType,
+    frameworkOperators: FilterOperator[]
+): GridFilterOperator[] {
+    const labels = MUI_OPERATOR_LABELS[columnType];
+    return frameworkOperators.map((op) => {
+        const muiValue = FILTER_OPERATOR_TO_MUI[op];
+        // The fallback label is the framework's enum name —
+        // readable enough, and the TypeScript build would
+        // have already caught a missing row in
+        // FILTER_OPERATOR_TO_MUI.
+        const label = labels[muiValue] ?? op;
+        // The InputComponent / requiresFilterValue pair is
+        // the fix for the Session B "filter value is
+        // missing" bug. See MUI_OPERATOR_INPUT's docstring
+        // for the full MUI v7 GridFilterForm rationale. We
+        // omit `InputComponent` (not set it to `undefined`)
+        // when the operator is value-less, so the resulting
+        // entry matches the type exactly and the grid's
+        // truthiness check on `currentOperator.InputComponent`
+        // takes the "no input" path cleanly.
+        const InputComponent = MUI_OPERATOR_INPUT[op];
+        return {
+            value: muiValue,
+            label,
+            getApplyFilterFn: () => null,
+            ...(InputComponent ? { InputComponent } : {}),
+            requiresFilterValue: InputComponent !== undefined,
+        };
+    });
 }
 
 

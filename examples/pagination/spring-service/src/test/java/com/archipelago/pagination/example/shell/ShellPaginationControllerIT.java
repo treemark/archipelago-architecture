@@ -48,7 +48,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
  * deterministic 100-shell dataset (1 beach × 100 shells), and asserts
  * the end-to-end wire shape of {@code POST /api/seashell/page}.
  *
- * <p>Four assertions:
+ * <p>Five assertions:
  * <ol>
  *   <li>Sorted + paged request returns the expected slice and
  *       {@code totalCount}.</li>
@@ -58,6 +58,12 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
  *       not the unfiltered count (100). (Session A.)</li>
  *   <li>{@code FilterCriteria} on the {@code species} column with
  *       {@code CONTAINS} returns only the matching subset. (Session A.)</li>
+ *   <li>{@code FilterCriteria} on the {@code species} column with
+ *       {@code STARTS_WITH} returns only the 10 zero-padded
+ *       names that begin with {@code Species-05}. (Session B —
+ *       exercises the new {@code OperatorPredicates.startsWith}
+ *       end-to-end through the framework's Specification
+ *       composition.)</li>
  *   <li>Unknown filter column returns HTTP 400 (via
  *       {@code PaginationExceptionHandler}).</li>
  *   <li>Invalid {@code pageSize} returns HTTP 400 (via
@@ -284,6 +290,48 @@ class ShellPaginationControllerIT {
         for (ShellRow row : body.getItems()) {
             assertTrue(row.getSpecies().contains("Species-05"),
                 "every item must contain the substring 'Species-05'");
+        }
+    }
+
+    @Test
+    void page_withStartsWithFilter_returnsExpectedCount() throws Exception {
+        // Session B: STARTS_WITH is the prefix-LIKE variant. The
+        // seed pattern is 'Species-NNN' (zero-padded to 3 digits),
+        // so 'STARTS_WITH Species-05' matches indices 50-59
+        // (10 shells) and nothing else. This exercises the new
+        // OperatorPredicates.startsWith end-to-end through the
+        // framework's JpaSpecificationExecutor wiring. The
+        // pre-Session-A BFF would have either crashed (unknown
+        // operator) or returned 100 (filter ignored); Session A
+        // dropped unknown operators with a 400; Session B maps
+        // the operator to a real LIKE predicate.
+        FilterCriteria filter = new FilterCriteria();
+        filter.setColumn("species");
+        filter.setValue("Species-05");
+        filter.setOperator(Operator.STARTS_WITH);
+
+        PaginationRequest request = new PaginationRequest();
+        request.setStart(0);
+        request.setPageSize(5);
+        request.setSortBy(List.of(new SortBy("species", true)));
+        request.setFilterCriteria(new ArrayList<>(List.of(filter)));
+
+        MvcResult result = mockMvc.perform(post("/api/seashell/page")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsString(request)))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.start").value(0))
+            .andExpect(jsonPath("$.totalCount").value(10))
+            .andExpect(jsonPath("$.items.length()").value(5))
+            .andReturn();
+
+        PaginationResponse<ShellRow> body = objectMapper.readValue(
+            result.getResponse().getContentAsString(),
+            objectMapper.getTypeFactory().constructParametricType(
+                PaginationResponse.class, ShellRow.class));
+        for (ShellRow row : body.getItems()) {
+            assertTrue(row.getSpecies().startsWith("Species-05"),
+                "every item must start with 'Species-05'");
         }
     }
 

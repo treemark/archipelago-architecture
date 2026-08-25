@@ -164,14 +164,26 @@ and it gets the spec applied to the count for free.
   page 2, and confirm the row count is filtered (50 / 10
   per page = 5 pages) rather than the old client-side
   behaviour of "10 rows on page 1, 0 rows on page 2."
-- **One known wrinkle that is NOT a Session A bug**: when
-  the user picks an operator that the framework doesn't
-  support yet (e.g. `startsWith` on the `species` column),
-  the adapter logs a `console.warn` and drops the entry
-  from the wire request. The grid still shows the rows
-  unfiltered for that column. Session B fixes this by
-  not exposing those operators in the dropdown in the
-  first place.
+- **Session A "non-bug" wrinkle (NOW FIXED in Session B)**:
+  when the user picks an operator that the framework
+  didn't support yet (e.g. `startsWith` on the `species`
+  column), the adapter used to log a `console.warn` and
+  drop the entry from the wire request. The grid still
+  showed the rows unfiltered for that column. Session B
+  fixed this two-sided: (1) the framework's `Operator`
+  enum grew to thirteen members and matching
+  `OperatorPredicates` methods, so the adapter's
+  `mapSingleMuiOperator` no longer drops any
+  currently-supported MUI operator; (2) the per-column
+  `archipelagoFilterOperators` helper constrains the
+  grid's dropdown to the framework-supported set, so a
+  user can no longer pick a non-framework operator in
+  the first place. The "warn and drop" path is now
+  reserved for genuinely unknown strings (a future
+  MUI release that ships an operator the framework
+  hasn't caught up with). See
+  `dev-log/pagination-filter-spec-session-b.md` for
+  the operator-set slice.
 
 ## Change log
 

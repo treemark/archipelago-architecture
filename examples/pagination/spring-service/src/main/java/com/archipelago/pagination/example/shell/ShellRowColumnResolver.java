@@ -44,12 +44,28 @@ import java.util.Set;
  * {@code Specification} composition reuses joins by
  * association name.
  *
- * <p>Session A's surface: five real columns. The "searchText"
- * virtual column is a Session C deliverable; until then, an
- * unknown column fails loudly with a
+ * <p>Session A shipped five real columns and the seven
+ * string operators. Session B grows the operator set:
+ * the three string-LIKE variants
+ * ({@code STARTS_WITH}, {@code ENDS_WITH},
+ * {@code DOES_NOT_CONTAIN}), the {@code IS_ANY_OF}
+ * case-insensitive IN, and the two inclusive ordering
+ * operators ({@code GREATER_THAN_OR_EQUAL},
+ * {@code LESS_THAN_OR_EQUAL}). Each new operator is
+ * dispatched to the matching
+ * {@link OperatorPredicates} helper; this class never
+ * reimplements operator semantics. The "searchText"
+ * virtual column is a Session C deliverable; until
+ * then, an unknown column fails loudly with a
  * {@code PaginationValidationException} per
  * {@link com.archipelago.core.jpa.mapper.JpaPaginationMapper}'s
- * pre-flight {@code supports} check.
+ * pre-flight {@code supports} check. {@code IS_ANY_OF}
+ * on the {@code size} enum column is explicitly rejected
+ * for Session B; a parallel
+ * {@code applyEnumSet} helper is the documented
+ * follow-up (see
+ * {@code dev-log/pagination-filter-spec-session-b.md},
+ * "Add {@code IS_ANY_OF} on enum columns").
  */
 public class ShellRowColumnResolver implements ColumnResolver<SeaShell> {
 
@@ -89,18 +105,25 @@ public class ShellRowColumnResolver implements ColumnResolver<SeaShell> {
     /**
      * Apply a string-typed operator to a String path. Dispatches
      * the framework's string-capable operators; throws
-     * {@link PaginationValidationException} for the date/enum
-     * operators that don't apply to String.
+     * {@link PaginationValidationException} for the ordering
+     * operators that don't apply to String (Session A baseline)
+     * and for the substring-style operators on non-string
+     * columns (handled by the per-type helpers).
      */
     private Predicate applyString(
             CriteriaBuilder cb, Expression<String> path, Operator op, String value) {
         return switch (op) {
-            case EQUALS     -> OperatorPredicates.equals(cb, path, value);
-            case NOT_EQUALS -> OperatorPredicates.notEquals(cb, path, value);
-            case CONTAINS   -> OperatorPredicates.contains(cb, path, value);
-            case IS_NULL    -> OperatorPredicates.isNull(cb, path);
-            case IS_NOT_NULL -> OperatorPredicates.isNotNull(cb, path);
-            case GREATER_THAN, LESS_THAN -> throw new PaginationValidationException(
+            case EQUALS          -> OperatorPredicates.equals(cb, path, value);
+            case NOT_EQUALS      -> OperatorPredicates.notEquals(cb, path, value);
+            case CONTAINS        -> OperatorPredicates.contains(cb, path, value);
+            case STARTS_WITH     -> OperatorPredicates.startsWith(cb, path, value);
+            case ENDS_WITH       -> OperatorPredicates.endsWith(cb, path, value);
+            case DOES_NOT_CONTAIN -> OperatorPredicates.doesNotContain(cb, path, value);
+            case IS_ANY_OF       -> OperatorPredicates.isAnyOf(cb, path, value);
+            case IS_NULL         -> OperatorPredicates.isNull(cb, path);
+            case IS_NOT_NULL     -> OperatorPredicates.isNotNull(cb, path);
+            case GREATER_THAN, LESS_THAN,
+                 GREATER_THAN_OR_EQUAL, LESS_THAN_OR_EQUAL -> throw new PaginationValidationException(
                 op + " is not supported on String columns");
         };
     }
@@ -134,8 +157,13 @@ public class ShellRowColumnResolver implements ColumnResolver<SeaShell> {
                 cb, (Expression) path, (Comparable) parsed);
             case LESS_THAN    -> OperatorPredicates.lessThan(
                 cb, (Expression) path, (Comparable) parsed);
-            case CONTAINS     -> throw new PaginationValidationException(
-                "CONTAINS is not supported on date columns");
+            case GREATER_THAN_OR_EQUAL -> OperatorPredicates.greaterThanOrEqualTo(
+                cb, (Expression) path, (Comparable) parsed);
+            case LESS_THAN_OR_EQUAL    -> OperatorPredicates.lessThanOrEqualTo(
+                cb, (Expression) path, (Comparable) parsed);
+            case CONTAINS, STARTS_WITH, ENDS_WITH,
+                 DOES_NOT_CONTAIN, IS_ANY_OF -> throw new PaginationValidationException(
+                op + " is not supported on date columns");
             // IS_NULL and IS_NOT_NULL are handled by the early
             // returns above; the default is unreachable but
             // required for switch-expression exhaustiveness.
@@ -176,7 +204,9 @@ public class ShellRowColumnResolver implements ColumnResolver<SeaShell> {
         return switch (op) {
             case EQUALS     -> cb.equal(path, parsed);
             case NOT_EQUALS -> cb.notEqual(path, parsed);
-            case CONTAINS, GREATER_THAN, LESS_THAN -> throw new PaginationValidationException(
+            case CONTAINS, STARTS_WITH, ENDS_WITH,
+                 DOES_NOT_CONTAIN, IS_ANY_OF, GREATER_THAN, LESS_THAN,
+                 GREATER_THAN_OR_EQUAL, LESS_THAN_OR_EQUAL -> throw new PaginationValidationException(
                 op + " is not supported on Size columns");
             // IS_NULL and IS_NOT_NULL are handled by the early
             // returns above; the default is unreachable but

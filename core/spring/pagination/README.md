@@ -93,9 +93,17 @@ driven by a `useQuery` (or equivalent) data fetcher:
   string like `'contains'`, `'>'`, `'='`, `'isEmpty'`,
   `'isNotEmpty'`. The server's `Operator` enum
   (`GREATER_THAN`, `LESS_THAN`, `EQUALS`, `CONTAINS`,
-  `NOT_EQUALS`, `IS_NULL`, `IS_NOT_NULL`) is a name-mapped
-  superset of MUI's built-in string operators; the
-  translation table is the adapter's responsibility.
+  `NOT_EQUALS`, `IS_NULL`, `IS_NOT_NULL`,
+  `STARTS_WITH`, `ENDS_WITH`, `DOES_NOT_CONTAIN`,
+  `IS_ANY_OF`, `GREATER_THAN_OR_EQUAL`,
+  `LESS_THAN_OR_EQUAL`) is a name-mapped superset of
+  MUI's built-in string and number operators; the
+  translation table is the adapter's responsibility (see
+  `core/react/pagination/src/adapter.ts`). The
+  React-side `archipelagoFilterOperators` helper
+  constrains the per-column dropdown to the
+  framework-supported set, so a user can't pick an
+  operator the BFF doesn't accept.
   `FilterCriteria.value` is `String` — the adapter must
   format non-string values (e.g. ISO-8601 `YYYY-MM-DD`
   for `LocalDate` columns) before sending. Multi-filter

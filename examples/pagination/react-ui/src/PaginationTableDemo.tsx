@@ -42,6 +42,8 @@
 import { useCallback } from 'react';
 import {
     PaginatedTable,
+    archipelagoFilterOperators,
+    type FilterOperator,
     type PaginationRequest,
     type PaginationResponse,
 } from 'archipelago-architecture-core-react-pagination';
@@ -52,27 +54,78 @@ import type { ShellRow } from './api/generated/default/types.gen';
 
 const seashellService = new SeashellService(client);
 
+// Per-column allowlists. Each entry is the framework
+// `FilterOperator` set the consumer wants exposed in the MUI
+// dropdown. `archipelagoFilterOperators` translates the
+// framework operator set into the MUI `GridFilterOperator[]`
+// the grid's `columnDef.filterOperators` expects (one source
+// of truth for the framework ↔ MUI mapping; see
+// `core/react/pagination/src/adapter.ts`). Every entry's
+// `getApplyFilterFn` returns `null` — the library's adapter
+// reads the selected operator and the framework's BFF applies
+// the JPA predicate server-side. Without this, the user could
+// pick e.g. `startsWith` on `species` and silently see the
+// rows unfiltered (the operator would be dropped with a
+// `console.warn` in `muiFilterModelToFilterCriteria`).
+const STRING_OPERATORS: FilterOperator[] = [
+    'EQUALS',
+    'NOT_EQUALS',
+    'CONTAINS',
+    'STARTS_WITH',
+    'ENDS_WITH',
+    'DOES_NOT_CONTAIN',
+    'IS_NULL',
+    'IS_NOT_NULL',
+];
+const ENUM_OPERATORS: FilterOperator[] = [
+    'EQUALS',
+    'NOT_EQUALS',
+    'IS_NULL',
+    'IS_NOT_NULL',
+];
+const DATE_OPERATORS: FilterOperator[] = [
+    'EQUALS',
+    'NOT_EQUALS',
+    'GREATER_THAN',
+    'GREATER_THAN_OR_EQUAL',
+    'LESS_THAN',
+    'LESS_THAN_OR_EQUAL',
+    'IS_NULL',
+    'IS_NOT_NULL',
+];
+
 const COLUMNS: GridColDef<ShellRow>[] = [
     // { field: 'id', headerName: 'ID', width: 280 },
-    { field: 'beach', headerName: 'Beach', width: 200 },
-    { field: 'species', headerName: 'Species', width: 160 },
-    { field: 'color', headerName: 'Color', width: 120 },
-    { field: 'size', headerName: 'Size', width: 100 },
-    { field: 'discoveredOn', headerName: 'Discovered', width: 140 },
-    // Session A note: each column inherits MUI's default
-    // operator list (a `string` column gets the full string
-    // operator list — `contains`, `equals`, `startsWith`,
-    // `endsWith`, etc.). The framework's BFF only accepts the
-    // seven operators in the `Operator` enum; an operator the
-    // framework doesn't recognise is dropped with a
-    // `console.warn` by the adapter. Session B introduces a
-    // `filterOperators` helper that constrains the dropdown
-    // per column, so a `size` column won't expose
-    // `GREATER_THAN` and `discoveredOn` won't expose
-    // `CONTAINS`. Until then, picking a non-framework
-    // operator silently no-ops on the wire (and the BFF will
-    // return 400 for a wire operator the framework doesn't
-    // support).
+    {
+        field: 'beach',
+        headerName: 'Beach',
+        width: 200,
+        filterOperators: archipelagoFilterOperators('string', STRING_OPERATORS),
+    },
+    {
+        field: 'species',
+        headerName: 'Species',
+        width: 160,
+        filterOperators: archipelagoFilterOperators('string', STRING_OPERATORS),
+    },
+    {
+        field: 'color',
+        headerName: 'Color',
+        width: 120,
+        filterOperators: archipelagoFilterOperators('string', STRING_OPERATORS),
+    },
+    {
+        field: 'size',
+        headerName: 'Size',
+        width: 100,
+        filterOperators: archipelagoFilterOperators('enum', ENUM_OPERATORS),
+    },
+    {
+        field: 'discoveredOn',
+        headerName: 'Discovered',
+        width: 140,
+        filterOperators: archipelagoFilterOperators('date', DATE_OPERATORS),
+    },
 ];
 
 export function PaginationTableDemo() {

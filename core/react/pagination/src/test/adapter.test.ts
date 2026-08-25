@@ -15,7 +15,9 @@
 //   7. Empty input smoke (no sort, no filter, page 0).
 
 import { describe, it, expect, vi } from 'vitest';
+import { GridFilterInputMultipleValue } from '@mui/x-data-grid';
 import {
+    archipelagoFilterOperators,
     muiFilterModelToFilterCriteria,
     muiPaginationToRequest,
     muiSortModelToSortBy,
@@ -165,19 +167,83 @@ describe('muiFilterModelToFilterCriteria', () => {
         ]);
     });
 
-    it('warns and drops unsupported operators (Sessions B/C add them)', () => {
+    it('warns and drops genuinely unknown operators', () => {
+        // Session B retired the "startsWith" / "endsWith" / ">="
+        // examples here — those are framework-supported now and
+        // map cleanly. A made-up string is used so this test
+        // continues to validate the warn-and-drop path for
+        // unknown operators (e.g. a future MUI release that
+        // ships a new operator the framework hasn't caught up
+        // with yet).
         const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
         const out = muiFilterModelToFilterCriteria({
             items: [
-                { id: '1', field: 'a', operator: 'startsWith', value: 'x' },
+                { id: '1', field: 'a', operator: 'notARealOp', value: 'x' },
                 { id: '2', field: 'b', operator: 'equals', value: 'y' },
             ],
         });
         expect(out).toEqual([{ column: 'b', value: 'y', operator: 'EQUALS' }]);
         expect(warn).toHaveBeenCalledTimes(1);
         expect(warn).toHaveBeenCalledWith(
-            expect.stringContaining("'startsWith'")
+            expect.stringContaining("'notARealOp'")
         );
+        warn.mockRestore();
+    });
+
+    it("maps 'startsWith' to STARTS_WITH, 'endsWith' to ENDS_WITH, 'doesNotContain' to DOES_NOT_CONTAIN", () => {
+        const out = muiFilterModelToFilterCriteria({
+            items: [
+                { id: '1', field: 'a', operator: 'startsWith', value: 'Spec' },
+                { id: '2', field: 'b', operator: 'endsWith', value: 'Tan' },
+                { id: '3', field: 'c', operator: 'doesNotContain', value: 'red' },
+            ],
+        });
+        expect(out).toEqual([
+            { column: 'a', value: 'Spec', operator: 'STARTS_WITH' },
+            { column: 'b', value: 'Tan', operator: 'ENDS_WITH' },
+            { column: 'c', value: 'red', operator: 'DOES_NOT_CONTAIN' },
+        ]);
+    });
+
+    it("maps '>=' to GREATER_THAN_OR_EQUAL, '<=' to LESS_THAN_OR_EQUAL, 'isAnyOf' to IS_ANY_OF", () => {
+        const out = muiFilterModelToFilterCriteria({
+            items: [
+                { id: '1', field: 'a', operator: '>=', value: '10' },
+                { id: '2', field: 'b', operator: '<=', value: '20' },
+                { id: '3', field: 'c', operator: 'isAnyOf', value: 'red,blue' },
+            ],
+        });
+        expect(out).toEqual([
+            { column: 'a', value: '10', operator: 'GREATER_THAN_OR_EQUAL' },
+            { column: 'b', value: '20', operator: 'LESS_THAN_OR_EQUAL' },
+            { column: 'c', value: 'red,blue', operator: 'IS_ANY_OF' },
+        ]);
+    });
+
+    it('does not warn for any of the framework-supported operators', () => {
+        // Session B: every operator the framework supports is
+        // mapped; the warn path fires only for genuinely
+        // unknown strings. This test pins that contract.
+        const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+        muiFilterModelToFilterCriteria({
+            items: [
+                { id: '1', field: 'a', operator: 'contains', value: 'x' },
+                { id: '2', field: 'a', operator: 'equals', value: 'x' },
+                { id: '3', field: 'a', operator: '=', value: 'x' },
+                { id: '4', field: 'a', operator: '!=', value: 'x' },
+                { id: '5', field: 'a', operator: '>', value: '10' },
+                { id: '6', field: 'a', operator: '<', value: '10' },
+                { id: '7', field: 'a', operator: '>=', value: '10' },
+                { id: '8', field: 'a', operator: '<=', value: '10' },
+                { id: '9', field: 'a', operator: 'isEmpty' },
+                { id: '10', field: 'a', operator: 'isNotEmpty' },
+                { id: '11', field: 'a', operator: 'startsWith', value: 'x' },
+                { id: '12', field: 'a', operator: 'endsWith', value: 'x' },
+                { id: '13', field: 'a', operator: 'doesNotContain', value: 'x' },
+                { id: '14', field: 'a', operator: 'isAnyOf', value: 'a,b' },
+            ],
+        });
+        expect(warn).not.toHaveBeenCalled();
         warn.mockRestore();
     });
 
@@ -186,6 +252,36 @@ describe('muiFilterModelToFilterCriteria', () => {
             items: [{ id: '1', field: 'a', operator: 'equals', value: 42 }],
         });
         expect(out).toEqual([{ column: 'a', value: '42', operator: 'EQUALS' }]);
+    });
+
+    it('drops entries with an empty or null value (avoids a 400 when the user opens a filter without typing)', () => {
+        // User opens the column-filter dialog and picks an
+        // operator from the dropdown but hasn't typed
+        // anything yet: MUI emits the filter item with
+        // value === '' (or value === undefined / null).
+        // Forwarding that to the BFF would produce a 400
+        // from `applyString` / `applyDate` / `applyEnum`
+        // ("X value must not be null"), which shows up as a
+        // transient error in the grid. The fix is to drop
+        // the entry entirely — the user hasn't applied a
+        // filter, so the request body should not include
+        // it. Value-less operators (IS_NULL / IS_NOT_NULL)
+        // are unaffected and always pass through.
+        const out = muiFilterModelToFilterCriteria({
+            items: [
+                { id: '1', field: 'a', operator: 'equals', value: '' },
+                { id: '2', field: 'b', operator: 'equals' },
+                { id: '3', field: 'c', operator: 'equals', value: null },
+                { id: '4', field: 'd', operator: 'isEmpty' },
+                { id: '5', field: 'e', operator: 'equals', value: 'tan' },
+            ],
+        });
+        expect(out).toEqual([
+            // isEmpty -> IS_NULL is unaffected by the empty-value rule.
+            { column: 'd', value: undefined, operator: 'IS_NULL' },
+            // The 'equals' with a real value is unaffected.
+            { column: 'e', value: 'tan', operator: 'EQUALS' },
+        ]);
     });
 });
 
@@ -225,4 +321,112 @@ describe('paginationResponseToMuiRowCount', () => {
     it('returns 0 when totalCount is missing', () => {
         expect(paginationResponseToMuiRowCount({ items: [] })).toBe(0);
     });
+
+describe('archipelagoFilterOperators', () => {
+    it('maps a string-allowlist to MUI operator entries with getApplyFilterFn returning null', () => {
+        // The string column: the helper returns MUI operator
+        // entries whose `value` is the MUI string the grid
+        // emits, whose `label` is a human-readable string, and
+        // whose `getApplyFilterFn` returns null (server-side
+        // filtering). The framework → MUI mapping is the
+        // reverse of mapSingleMuiOperator, in one place.
+        const ops = archipelagoFilterOperators('string', [
+            'EQUALS',
+            'STARTS_WITH',
+            'IS_NULL',
+        ]);
+        expect(ops).toHaveLength(3);
+        expect(ops[0]).toMatchObject({ value: 'equals', label: 'equals' });
+        expect(ops[1]).toMatchObject({ value: 'startsWith', label: 'starts with' });
+        expect(ops[2]).toMatchObject({ value: 'isEmpty', label: 'is empty' });
+        // Every entry disables client-side filtering — the
+        // library's adapter reads the operator and the
+        // framework's BFF applies the JPA predicate.
+        for (const op of ops) {
+            expect(op.getApplyFilterFn?.({ value: 'x' } as never)).toBeNull();
+        }
+    });
+
+    it('maps an enum-allowlist to a small set of equality-style MUI operators', () => {
+        // The Size column in the example: no ordering, no
+        // substring — only the four equality-style operators.
+        const ops = archipelagoFilterOperators('enum', [
+            'EQUALS',
+            'NOT_EQUALS',
+            'IS_NULL',
+            'IS_NOT_NULL',
+        ]);
+        expect(ops.map((o) => o.value)).toEqual([
+            'equals',
+            '!=',
+            'isEmpty',
+            'isNotEmpty',
+        ]);
+    });
+
+    it('maps a date-allowlist to the six ordering/equality MUI operators', () => {
+        // The discoveredOn column in the example: no substring,
+        // no isAnyOf — the six ordering/equality operators.
+        const ops = archipelagoFilterOperators('date', [
+            'EQUALS',
+            'NOT_EQUALS',
+            'GREATER_THAN',
+            'GREATER_THAN_OR_EQUAL',
+            'LESS_THAN',
+            'LESS_THAN_OR_EQUAL',
+            'IS_NULL',
+            'IS_NOT_NULL',
+        ]);
+        expect(ops).toHaveLength(8);
+        // Date labels are human-readable (e.g. "after" for
+        // ">"), not the raw operator symbol.
+        const greaterThan = ops.find((o) => o.value === '>');
+        expect(greaterThan?.label).toBe('after');
+        const lessThanOrEqual = ops.find((o) => o.value === '<=');
+        expect(lessThanOrEqual?.label).toBe('on or before');
+    });
+
+    it('returns an empty array for an empty framework allowlist', () => {
+        expect(archipelagoFilterOperators('string', [])).toEqual([]);
+    });
+
+    it('wires InputComponent and requiresFilterValue so MUI renders the value field (Session B bugfix)', () => {
+        // Regression for the "filter value is missing" bug:
+        // without `InputComponent`, MUI v7's GridFilterForm
+        // renders the value field as null and erases the typed
+        // value on operator changes (see MUI_OPERATOR_INPUT's
+        // docstring in adapter.ts). Every value-taking operator
+        // must set `InputComponent`; every value-less operator
+        // must set `requiresFilterValue: false`.
+        const valueTaking = archipelagoFilterOperators('string', [
+            'EQUALS', 'NOT_EQUALS', 'CONTAINS',
+            'STARTS_WITH', 'ENDS_WITH', 'DOES_NOT_CONTAIN',
+        ]);
+        for (const op of valueTaking) {
+            expect(typeof op.InputComponent).toBe('function');
+            expect(op.requiresFilterValue).toBe(true);
+        }
+        const valueLess = archipelagoFilterOperators('string', [
+            'IS_NULL', 'IS_NOT_NULL',
+        ]);
+        for (const op of valueLess) {
+            expect(op.InputComponent).toBeUndefined();
+            expect(op.requiresFilterValue).toBe(false);
+        }
+    });
+
+    it("uses GridFilterInputMultipleValue for 'IS_ANY_OF' (multi-value input)", () => {
+        // GridFilterInputMultipleValue emits an array; the
+        // adapter's `String(value)` cast turns it into the
+        // comma-separated string the BFF's
+        // OperatorPredicates.isAnyOf splits on. This is the
+        // only operator whose input differs by component, so
+        // it gets a dedicated assertion.
+        const ops = archipelagoFilterOperators('string', ['IS_ANY_OF']);
+        expect(ops).toHaveLength(1);
+        expect(ops[0]?.InputComponent).toBe(GridFilterInputMultipleValue);
+        expect(ops[0]?.requiresFilterValue).toBe(true);
+    });
+});
+
 });
