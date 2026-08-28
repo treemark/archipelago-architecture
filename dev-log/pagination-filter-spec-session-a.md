@@ -184,6 +184,13 @@ and it gets the spec applied to the count for free.
   hasn't caught up with). See
   `dev-log/pagination-filter-spec-session-b.md` for
   the operator-set slice.
+- **Session C follow-up (SHIPPED)**: the type-ahead
+  `searchText` virtual column. See
+  `dev-log/pagination-filter-spec-session-c.md` for
+  the third slice of the three-session plan (top-level
+  wire field, debounced React input, BFF OR-fan-out
+  via the new `ColumnResolver.toSearchTextPredicate(...)`
+  method).
 
 ## Change log
 

@@ -14,7 +14,7 @@ service in the archipelago should follow:
 | `LongVersionedEntity` | Variant of `ArchipelagoEntity` with a `Long` `@Version` for callers that prefer Hibernate's standard |
 | `UuidVersionJavaType` | Hibernate `VersionJavaType<UUID>` SPI — the missing piece that lets `ArchipelagoEntity` use a UUID version column without a `ClassCastException` at startup |
 | `ArchipelagoJpaRepository` | Marker interface (`@NoRepositoryBean`) for framework-managed Spring Data JPA repositories |
-| `JpaPaginationMapper` | `Page<T> → PaginationResponse<T>` adapter (replaces the one-liner in `core/spring/pagination/README.md`) |
+| `JpaPaginationMapper` | `Page<T> → PaginationResponse<T>` adapter (replaces the one-liner in `core/spring/pagination/README.md`); also composes a JPA `Specification<T>` from a list of wire-level `FilterCriteria` and an optional `searchText` (Session C's type-ahead search) via a per-projection `ColumnResolver<T>` |
 | `JpaConfiguration` | `@Configuration` enabling JPA auditing, transaction management, and repository scanning |
 | `TestcontainersSupport` | Composed annotation bundling `@SpringBootTest` + `@Testcontainers` + `@AutoConfigureTestDatabase(NONE)` |
 | `AbstractTestcontainersIT` | Base class alternative for tests that need shared fixture setup |

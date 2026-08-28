@@ -500,16 +500,29 @@ by the user. The findings are copied from
 - **Federation singleton entry for `@mui/x-data-grid`**
   (deferred-step 7 in
   `dev-log/pagination-table-skeleton.md`).
-- **Type-ahead `searchText` virtual column** (Session C).
-  Adds a `searchText?: String` field on
-  `PaginationRequest`, a debounced `<input>` wrapper on
-  the React side (default 250 ms), and a
-  `ShellRowColumnResolver.searchText` case that returns
-  `cb.or(...)` over the framework's
-  `OperatorPredicates.like(...)` calls for
-  `species`/`color`/`beach` (the three `String` columns).
-  See `dev-log/pagination-filter-spec-session-b.md` for
-  the Recommended next steps.
+- **Type-ahead `searchText` virtual column** ✅
+  **SHIPPED in Session C** of the three-session plan
+  (`dev-log/pagination-filter-spec-session-c.md`). The
+  wire now carries a top-level `searchText?: String` field
+  on `PaginationRequest` (sibling of `filterCriteria`, not
+  inside it). The BFF's
+  `JpaPaginationMapper.toSpecification(criteria,
+  searchText, resolver, entityClass)` overload composes
+  the per-criterion `Specification` with a new
+  `ColumnResolver.toSearchTextPredicate(...)` method
+  that OR-fans the trimmed value across the projection's
+  string columns (in the pagination example:
+  `species` / `color` / joined `beach.name`); null/blank
+  `searchText` is "no searchText clause." The React
+  library's `<PaginatedTable>` accepts optional
+  `searchText` + `onSearchTextChange` + `searchTextDebounceMs`
+  props (default 250 ms) and renders a debounced
+  `<input type="search">` above the grid when both
+  controlled props are supplied. The consumer SDK was
+  regenerated; the new `searchText?: string` is in
+  `types.gen.ts`. 7 new test cases (4 adapter + 1
+  component + 3 IT) all pass; the original 30+ tests
+  remain green.
 - **Switching the consumer from hand-rolled `useQuery`
   to the generated `useGetPage` / `getPageOptions` /
   `getPageQueryKey` hooks** — deferred until upstream

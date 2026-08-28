@@ -54,14 +54,35 @@ import java.util.Set;
  * {@code LESS_THAN_OR_EQUAL}). Each new operator is
  * dispatched to the matching
  * {@link OperatorPredicates} helper; this class never
- * reimplements operator semantics. The "searchText"
- * virtual column is a Session C deliverable; until
- * then, an unknown column fails loudly with a
- * {@code PaginationValidationException} per
- * {@link com.archipelago.core.jpa.mapper.JpaPaginationMapper}'s
- * pre-flight {@code supports} check. {@code IS_ANY_OF}
- * on the {@code size} enum column is explicitly rejected
- * for Session B; a parallel
+ * reimplements operator semantics.
+ *
+ * <p><b>Session C: the type-ahead {@code searchText}
+ * virtual column.</b> {@code searchText} is not a
+ * {@link FilterCriteria} entry — it has no single JPA
+ * path and no per-column operator. The framework's
+ * {@code JpaPaginationMapper.toSpecification(criteria,
+ * searchText, resolver, entityClass)} overload routes
+ * the request-level {@code searchText} to
+ * {@link #toSearchTextPredicate(Root, CriteriaBuilder, String)},
+ * which builds the OR-fan-out across the three
+ * {@link String} columns of the {@code ShellRow}
+ * projection: {@code species}, {@code color}, and the
+ * joined {@code beach.name} (the {@code beach} column
+ * on the flat projection is the flattened
+ * {@code Beach.name} string). The
+ * {@code ColumnResolver.supports("searchText")} check
+ * returns {@code true} so the framework's unknown-column
+ * guard still catches typos like {@code "saerchText"},
+ * but the {@code toPredicate("searchText", ...)} path
+ * is never reached — the framework's overload routes
+ * the request to {@code toSearchTextPredicate(...)}
+ * before the criteria loop runs. The default-branch
+ * message in {@link #toPredicate(Root, CriteriaBuilder, FilterCriteria)}
+ * makes that contract explicit if a misuse ever
+ * sneaks through.
+ *
+ * <p>{@code IS_ANY_OF} on the {@code size} enum column
+ * is still explicitly rejected; a parallel
  * {@code applyEnumSet} helper is the documented
  * follow-up (see
  * {@code dev-log/pagination-filter-spec-session-b.md},
@@ -69,9 +90,17 @@ import java.util.Set;
  */
 public class ShellRowColumnResolver implements ColumnResolver<SeaShell> {
 
-    /** Projection column names this resolver knows how to filter on. */
+    /**
+     * Projection column names this resolver knows how to filter on.
+     * {@code searchText} is included (Session C) so the
+     * framework's {@code JpaPaginationMapper} unknown-column
+     * guard catches typos like {@code "saerchText"} via the
+     * {@link #supports(String)} pre-flight, even though
+     * {@code toSearchTextPredicate(...)} is the only path the
+     * framework actually invokes for {@code "searchText"}.
+     */
     private static final Set<String> SUPPORTED = Set.of(
-        "beach", "species", "color", "size", "discoveredOn"
+        "beach", "species", "color", "size", "discoveredOn", "searchText"
     );
 
     @Override
@@ -91,9 +120,37 @@ public class ShellRowColumnResolver implements ColumnResolver<SeaShell> {
             case "color"       -> applyString(cb, root.get("color"), operator, value);
             case "size"        -> applyEnum(cb, root.get("size"), operator, value);
             case "discoveredOn" -> applyDate(cb, root.<LocalDate>get("discoveredOn"), operator, value);
+            // Session C: searchText is a request-level field,
+            // not a FilterCriteria entry. The framework's
+            // JpaPaginationMapper overload never calls
+            // toPredicate("searchText", ...); it routes
+            // searchText to toSearchTextPredicate(...) instead.
+            // If this branch is ever reached, the misuse is in
+            // the caller — fail with a clear message.
+            case "searchText"  -> throw new PaginationValidationException(
+                "'searchText' is a request-level field on PaginationRequest, not a FilterCriteria. "
+                + "Send it as { \"searchText\": \"...\" } on the top-level request body.");
             default -> throw new PaginationValidationException(
                 "Unknown filter column: '" + column + "'");
         };
+    }
+
+    @Override
+    public Predicate toSearchTextPredicate(
+            Root<SeaShell> root, CriteriaBuilder cb, String searchText) {
+        // Session C: OR-composed LIKE across the three String
+        // columns of the ShellRow projection. Each per-column
+        // predicate delegates to OperatorPredicates.contains so
+        // the case-insensitivity and LIKE-wildcard escape
+        // conventions (Session A) stay in one place. The
+        // framework guarantees a non-null, non-blank
+        // searchText here (see JpaPaginationMapper's
+        // overload), so the contains() null-check never fires.
+        return cb.or(
+            OperatorPredicates.contains(cb, root.get("species"), searchText),
+            OperatorPredicates.contains(cb, root.get("color"), searchText),
+            OperatorPredicates.contains(cb, joinedBeachName(root), searchText)
+        );
     }
 
     /** Traverse the SeaShell → Beach association to the joined name string. */

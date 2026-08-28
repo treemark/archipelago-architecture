@@ -87,6 +87,14 @@ public final class JpaPaginationMapper {
      * "could not resolve property" error Hibernate would emit
      * later.
      *
+     * <p><b>Session C: thin delegate.</b> This single-argument
+     * overload is preserved for back-compat with the
+     * Session A/B call sites; it delegates to the four-argument
+     * overload with {@code searchText = null}. New callers should
+     * use the four-argument overload directly so the type-ahead
+     * search clause is composed in the same place as the
+     * per-criterion predicates.
+     *
      * @param criteria  the wire-level filter list (may be null or empty)
      * @param resolver  the per-projection resolver; must not be null
      * @param unused    the entity class, retained on the signature
@@ -101,11 +109,67 @@ public final class JpaPaginationMapper {
             List<FilterCriteria> criteria,
             ColumnResolver<T> resolver,
             Class<T> unused) {
+        return toSpecification(criteria, null, resolver, unused);
+    }
+
+    /**
+     * Build a JPA {@link Specification} from a list of wire-level
+     * {@link FilterCriteria}, an optional type-ahead
+     * {@code searchText}, and a per-projection
+     * {@link ColumnResolver}.
+     *
+     * <p><b>Composition rule (Session C).</b> The returned
+     * {@code Specification} is the AND-composition of two
+     * parts:
+     * <ol>
+     *   <li>Every {@code criteria} in the list, AND-composed
+     *       together (multi-filter is out of scope per the plan;
+     *       MUI Community supports single-filter, so consumers
+     *       only ever send one element today). Same as the
+     *       three-argument overload.</li>
+     *   <li>The {@code searchText} clause: a single
+     *       {@code Specification} whose {@code toPredicate(...)}
+     *       returns {@code cb.or(...)} over the projection's
+     *       string columns (e.g. {@code species} / {@code color} /
+     *       {@code beach} in the pagination example), each
+     *       wrapped in a case-insensitive {@code LIKE '%value%'}.
+     *       See
+     *       {@code examples/pagination/spring-service/.../ShellRowColumnResolver#applySearchText(...)}
+     *       for the concrete fan-out.</li>
+     * </ol>
+     * A null or blank {@code searchText} is treated as
+     * "no searchText clause" — the resulting query is identical
+     * to the three-argument overload's output.
+     *
+     * <p>Both the per-criterion and the {@code searchText}
+     * {@code Specification}s compose into the data query and the
+     * count query (Spring Data's
+     * {@code JpaSpecificationExecutor} does this automatically),
+     * so {@code totalCount} always reflects both filters.
+     *
+     * @param criteria    the wire-level filter list (may be null or empty)
+     * @param searchText  the type-ahead search string; null or
+     *                    blank means "no searchText clause"
+     * @param resolver    the per-projection resolver; must not be null
+     * @param unused      the entity class, retained on the signature
+     *                    for symmetry with future overloads that may
+     *                    need it; the {@code Specification} is
+     *                    untyped from the caller's perspective
+     * @return a {@code Specification<T>} that composes every
+     *         criteria AND the {@code searchText} clause
+     * @throws PaginationValidationException if a criteria's column
+     *         is not supported by the resolver
+     */
+    public static <T> Specification<T> toSpecification(
+            List<FilterCriteria> criteria,
+            String searchText,
+            ColumnResolver<T> resolver,
+            Class<T> unused) {
         if (resolver == null) {
             throw new NullPointerException("resolver must not be null");
         }
         if (criteria == null || criteria.isEmpty()) {
-            return Specification.where(null);
+            criteria = java.util.Collections.emptyList();
         }
         for (FilterCriteria c : criteria) {
             if (c == null) {
@@ -126,6 +190,11 @@ public final class JpaPaginationMapper {
         for (FilterCriteria c : criteria) {
             result = result.and((root, query, cb) ->
                 resolver.toPredicate(root, cb, c));
+        }
+        if (searchText != null && !searchText.isBlank()) {
+            final String trimmed = searchText.trim();
+            result = result.and((root, query, cb) ->
+                resolver.toSearchTextPredicate(root, cb, trimmed));
         }
         return result;
     }

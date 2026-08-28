@@ -22,13 +22,24 @@ import jakarta.persistence.criteria.Root;
  * joins (e.g. a flat "beach" column on the projection maps to
  * {@code root.join("beach").get("name")}).
  *
- * <p><b>Virtual columns are first-class.</b> A column name that
- * doesn't correspond to a single JPA path (e.g. a type-ahead
- * "searchText" that fans out across multiple paths) is just
- * another {@code switch} case in the resolver. The resolver
- * returns a {@link Predicate} (possibly an OR over several
- * paths), and the framework composes it with the data and
- * count queries. No raw SQL is involved.
+ * <p><b>Session C: framework-owned virtual columns.</b> The
+ * framework's pagination contract supports "virtual" columns that
+ * are not single JPA paths — the canonical example is the
+ * type-ahead {@code searchText} field, which fans out across the
+ * projection's string columns via an OR-composed JPA
+ * {@code Specification}. The framework's
+ * {@code JpaPaginationMapper.toSpecification(criteria, searchText,
+ * resolver, entityClass)} overload composes the per-criterion
+ * {@code Specification} with the {@code searchText} OR-`Specification`
+ * via {@code Specification.and(...)}. Resolvers never implement
+ * {@code searchText} directly; the framework's
+ * {@code ColumnResolver.supports("searchText")} should return
+ * {@code true} for early unknown-column detection in case future
+ * virtual columns are added, but the resolver's
+ * {@link #toPredicate(Root, CriteriaBuilder, FilterCriteria)} method
+ * must throw a clear error if called with {@code column == "searchText"}
+ * — the request should use the top-level {@code searchText} field,
+ * not a {@code FilterCriteria}.
  *
  * <p>Resolvers are typically instantiated once per request by
  * the controller, but they're cheap to construct (no Spring
@@ -50,6 +61,21 @@ public interface ColumnResolver<T> {
      * is the single source of truth for "what does
      * {@code CONTAINS} mean on a {@code String}."
      *
+     * <p><b>Session C: {@code searchText} is framework-owned.</b>
+     * This method must not be called with
+     * {@code criteria.getColumn() == "searchText"}; the
+     * framework's
+     * {@code JpaPaginationMapper.toSpecification(criteria,
+     * searchText, resolver, entityClass)} overload routes
+     * {@code searchText} to
+     * {@link #toSearchTextPredicate(Root, CriteriaBuilder, String)}
+     * before the criteria loop runs. If a future caller does
+     * invoke this method with {@code column == "searchText"} (a
+     * misuse), implementations should throw
+     * {@code PaginationValidationException} with a clear
+     * "use the searchText request field" message. The default
+     * implementation in this interface does exactly that.
+     *
      * @throws com.archipelago.core.pagination.exception.PaginationValidationException
      *         if the {@link FilterCriteria#getColumn()} is not
      *         recognised by this resolver, or if the value
@@ -65,6 +91,58 @@ public interface ColumnResolver<T> {
      * {@code PaginationValidationException} rather than a
      * less-actionable JPA "could not resolve property" error
      * from Hibernate.
+     *
+     * <p><b>Session C: include {@code "searchText"} in the
+     * supported set</b> so the framework's unknown-column guard
+     * still catches typos like {@code "saerchText"}. The
+     * framework's
+     * {@code JpaPaginationMapper.toSpecification(...)} overload
+     * does <b>not</b> call {@code toPredicate("searchText",
+     * ...)} — it routes {@code searchText} to
+     * {@link #toSearchTextPredicate(Root, CriteriaBuilder, String)}
+     * instead. The {@code supports} check is purely a typo
+     * guard; a {@code FilterCriteria} with
+     * {@code column == "searchText"} still fails with a clear
+     * "use the searchText request field" error from
+     * {@link #toPredicate(Root, CriteriaBuilder, FilterCriteria)}'s
+     * default implementation.
      */
     boolean supports(String columnName);
+
+    /**
+     * Build the OR-composed {@link Predicate} for the
+     * framework's type-ahead {@code searchText} field
+     * (Session C). The framework calls this once per
+     * request, with the trimmed {@code searchText} value,
+     * and AND-composes the result with the
+     * {@code filterCriteria}-derived {@code Specification}.
+     *
+     * <p>Implementations should fan out across the
+     * projection's string columns — typically
+     * {@code species} / {@code color} / {@code beach} in
+     * the pagination example — and delegate each per-column
+     * predicate to {@link OperatorPredicates#contains(CriteriaBuilder,
+     * Expression, String)} so the case-insensitivity and
+     * LIKE-wildcard escape conventions stay in one place.
+     * The framework treats a null or blank {@code searchText}
+     * as "no searchText clause" and never calls this method
+     * with such a value.
+     *
+     * <p><b>Why a separate method instead of a
+     * {@code FilterCriteria} entry?</b> {@code searchText}
+     * has no single JPA path, no per-column operator, and
+     * no natural place in the {@code FilterCriteria} wire
+     * shape. A virtual-column method on the resolver is the
+     * cleanest extension: the resolver owns which columns
+     * participate in the search; the framework owns the
+     * AND-composition with the per-criterion predicates.
+     *
+     * <p>Implementations are not required to handle
+     * every column type — a projection with no string
+     * columns (e.g. a numeric-only report) can return
+     * a "no-op" predicate (e.g. {@code cb.conjunction()})
+     * or throw if {@code searchText} is genuinely
+     * unsupported on that projection.
+     */
+    Predicate toSearchTextPredicate(Root<T> root, CriteriaBuilder cb, String searchText);
 }

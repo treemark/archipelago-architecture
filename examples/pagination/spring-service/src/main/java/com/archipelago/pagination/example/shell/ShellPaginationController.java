@@ -62,7 +62,7 @@ public class ShellPaginationController {
     public PaginationResponse<ShellRow> postPage(@RequestBody PaginationRequest request) {
         Pageable pageable = PaginationMapper.toPageable(request);
         Specification<SeaShell> spec = JpaPaginationMapper.toSpecification(
-            request.getFilterCriteria(), resolver, SeaShell.class);
+            request.getFilterCriteria(), request.getSearchText(), resolver, SeaShell.class);
         // findAll(spec, pageable) returns Page<SeaShell>; the
         // count is correct because JpaSpecificationExecutor
         // composes the spec into the count query automatically.

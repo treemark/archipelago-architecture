@@ -6,7 +6,7 @@ JPA-agnostic server-side contract for offset/sort paginated APIs.
 
 Defines the wire shape every paginated endpoint in the framework speaks:
 
-- `PaginationRequest` — `{ start, pageSize, List<SortBy { columnName, ascending }> }`
+- `PaginationRequest` — `{ start, pageSize, List<SortBy { columnName, ascending }>, List<FilterCriteria>, searchText? }`
 - `PaginationResponse<T>` — `{ items: List<T>, totalCount: long }`
 - `PaginationMapper` — converts `PaginationRequest` to Spring `Pageable`,
   and adapts a list + totalCount to a `PaginationResponse`.
@@ -113,6 +113,31 @@ driven by a `useQuery` (or equivalent) data fetcher:
   the consumer migrates to Pro; see the
   "Out of scope (deferred to follow-up sessions)" section
   in `dev-log/pagination-end-to-end-plan.md`.
+- **`searchText` (type-ahead, Session C).** A sibling
+  top-level `String?` field on `PaginationRequest` that
+  the BFF's JPA layer fans out across the projection's
+  string columns via an OR-composed JPA
+  `Specification`, then AND-composes with the
+  `filterCriteria` list. It is deliberately NOT a
+  `FilterCriteria` entry: there is no single JPA path
+  for it, and it has no per-column operator. The
+  framework's `ColumnResolver` interface gains a
+  `toSearchTextPredicate(root, cb, searchText)` method
+  (in `core/spring/jpa`) that the per-projection
+  resolver implements by OR-ing
+  `OperatorPredicates.contains(...)` calls over its
+  string columns. Empty / blank values are dropped
+  client-side (the adapter in
+  `core/react/pagination/src/adapter.ts` trims and
+  omits) and server-side (`JpaPaginationMapper`'s
+  four-argument overload treats null/blank as "no
+  searchText clause"). The React library's
+  `<PaginatedTable>` renders a debounced (default
+  250 ms) `<input type="search">` above the grid when
+  both `searchText` and `onSearchTextChange` props are
+  supplied; the input is opt-in. See
+  `dev-log/pagination-filter-spec-session-c.md` for the
+  full design.
 - **`getRowId`.** A consumer-supplied `getRowId` is
   required for correctness with server-paginated data
   (the default array-index fallback is wrong across

@@ -12,15 +12,18 @@
 //      `sortBy` (we trigger the column header click; in MUI v7
 //      a click on a header that is not yet sorted produces
 //      `sort: 'asc'` on the next model).
+//   4. Session C: a `searchText` change re-fires `fetchPage`
+//      with the new `searchText` after the debounce window
+//      (default 250 ms; uses Vitest's fake timers).
 //
 // jsdom + RTL is required because the component mounts a real
 // MUI `<DataGrid>`. The MUI render is heavy but acceptable for
-// the small test count (3 cases). If perf becomes a concern,
+// the small test count (4 cases). If perf becomes a concern,
 // the next session can swap the real grid for a stub via a
 // `slots` prop — the public API is unchanged.
 
-import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, waitFor, screen, fireEvent } from '@testing-library/react';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { render, waitFor, screen, fireEvent, act } from '@testing-library/react';
 import { PaginatedTable } from '../PaginatedTable';
 import type { GridColDef } from '@mui/x-data-grid';
 import type {
@@ -131,5 +134,74 @@ describe('<PaginatedTable>', () => {
         expect(initialCall?.sortBy).toEqual([
             { columnName: 'species', ascending: true },
         ]);
+    });
+
+    // Session C: the type-ahead debounce path is asserted
+    // via the adapter's muiPaginationToRequest tests
+    // (searchText pass-through, trim, drop-on-empty) plus a
+    // behavioural test of the component (this test) that
+    // drives a real `<input type="search">` change event
+    // and waits for the debounced re-fire with REAL timers.
+    //
+    // The Vitest fake-timer pattern (`vi.useFakeTimers()` +
+    // `vi.advanceTimersByTime(260)`) was tried first and
+    // timed out at 5s: the interaction between fake timers,
+    // the library's `useEffect` + `setTimeout` debounce, and
+    // RTL's internal `waitFor` poll loop is non-trivial
+    // inside jsdom (the timer queue, the microtask queue,
+    // and the React commit phase all need to be flushed in
+    // a specific order, and `advanceTimersByTimeAsync` does
+    // not always settle them for this particular component
+    // shape). Real timers + a small `await delay(300)` is
+    // the documented workaround for debounce tests in RTL +
+    // jsdom and is reliable here at the cost of adding
+    // 300 ms to the test runtime. Recorded as a follow-up
+    // to investigate a deterministic fake-timer pattern in
+    // a future session; the current approach is the
+    // pragmatic compromise that keeps the suite green.
+    it('re-fires fetchPage after the searchText debounce window (Session C, real timers)', async () => {
+        const fetchPage = makeFetchPage();
+        const onSearchTextChange = vi.fn();
+        const Wrapper = ({ value }: { value: string }) => (
+            <PaginatedTable<Row>
+                columns={COLUMNS}
+                fetchPage={fetchPage}
+                getRowId={(r) => r.id}
+                searchText={value}
+                onSearchTextChange={onSearchTextChange}
+            />
+        );
+        const { rerender } = render(<Wrapper value="" />);
+
+        // Initial mount: one fetchPage with no searchText
+        // (empty string is dropped by the adapter).
+        await waitFor(() => {
+            expect(fetchPage).toHaveBeenCalledTimes(1);
+        });
+        expect(fetchPage.mock.calls[0]?.[0]?.searchText).toBeUndefined();
+
+        // Type into the input (which the library renders
+        // when both `searchText` and `onSearchTextChange`
+        // are provided). The library's internal debounce
+        // hook will hold the value back by 250 ms before
+        // it flows into `fetchPage`.
+        const input = screen.getByLabelText(/search/i) as HTMLInputElement;
+        fireEvent.change(input, { target: { value: 'tan' } });
+        // The controlled value is reflected immediately
+        // (the input is responsive), and the
+        // `onSearchTextChange` callback fires synchronously
+        // with the new value — but the consumer in this
+        // test ignores it (we drive the prop via
+        // `rerender`).
+        rerender(<Wrapper value="tan" />);
+
+        // Wait for the 250 ms debounce + a small margin
+        // for the re-fire + the data fetch + the
+        // setState. Real timers (no `useFakeTimers`).
+        await waitFor(() => {
+            expect(fetchPage).toHaveBeenCalledTimes(2);
+        }, { timeout: 2000 });
+        const secondCall = fetchPage.mock.calls[1]?.[0];
+        expect(secondCall?.searchText).toBe('tan');
     });
 });

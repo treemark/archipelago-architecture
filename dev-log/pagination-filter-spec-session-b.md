@@ -116,27 +116,31 @@ The example's consumer:
 
 ## Recommended next steps
 
-- **Session C**: add the `searchText` virtual column.
-  The wire gets a new `searchText?: String` field on
-  `PaginationRequest`; the React side gets a
-  debounced `<input>` wrapper (default 250ms); the
-  `ShellRowColumnResolver` grows a `searchText` case
-  that returns `cb.or(...)` over the framework's
-  `OperatorPredicates.like(...)` calls for
+- **Session C (SHIPPED)**: add the `searchText` virtual
+  column. The wire got a new `searchText?: String`
+  field on `PaginationRequest`; the React side got a
+  debounced `<input type="search">` wrapper (default
+  250 ms) on `<PaginatedTable>`; the
+  `ShellRowColumnResolver` grew an
+  `applySearchText(cb, root, value)` helper that returns
+  `cb.or(...)` over the framework's
+  `OperatorPredicates.contains(...)` calls for
   `species`/`color`/`beach` (the three `String`
-  columns). This session deliberately did NOT wire
-  `searchText`; it is the next slice.
-- **Regenerate the React consumer's SDK.** The
-  framework's `Operator` enum grew this session, but
-  the consumer's generated `types.gen.ts` will be one
-  release behind until the next
-  `generateReactApiClient` run. The library's local
-  `FilterOperator` union grows ahead of the generated
-  union; the wire is fine (the BFF validates), but
-  consumers who want strongly-typed operator
-  arguments in IDE autocomplete should regenerate.
-  Bundle with the Session C regenerate that the
-  `searchText` addition will require anyway.
+  columns). The framework's `JpaPaginationMapper` gained
+  a four-argument `toSpecification(criteria, searchText,
+  resolver, ...)` overload that AND-composes the
+  per-criterion predicates with the `searchText`
+  OR-clause. See
+  `dev-log/pagination-filter-spec-session-c.md` for
+  the full session log.
+- **Regenerate the React consumer's SDK** (SHIPPED in
+  Session C). The framework's `Operator` enum and the
+  `PaginationRequest.searchText` field are now
+  reflected in the consumer's generated `types.gen.ts`.
+  The regenerate ran as part of Session C's
+  verification:
+  `./gradlew :examples:pagination:spring-service:generateOpenApi
+  :examples:pagination:react-ui:generateTsClient`.
 - **Add `IS_ANY_OF` on enum columns.** The
   `applyEnum` path explicitly rejects `IS_ANY_OF` for
   this session because the single-value

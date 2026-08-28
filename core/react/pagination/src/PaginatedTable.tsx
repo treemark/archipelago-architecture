@@ -84,6 +84,42 @@ export interface PaginatedTableProps<TRow extends GridValidRowModel> {
      */
     filterCriteria?: PaginationRequest['filterCriteria'];
     /**
+     * Optional controlled value for the type-ahead search input
+     * rendered above the grid (Session C). The library renders
+     * the input (and the debounced `fetchPage` re-fire) only
+     * when **both** `searchText` and `onSearchTextChange` are
+     * provided; pass `undefined` to either to opt out entirely.
+     *
+     * <p>The value flows into the framework's
+     * `PaginationRequest.searchText` (sibling of
+     * `filterCriteria`) after a debounce window (default
+     * 250 ms; configurable via `searchTextDebounceMs`). The
+     * server fans the trimmed value out across the
+     * projection's string columns via an OR-composed JPA
+     * `Specification` and AND-composes the result with the
+     * `filterCriteria` list. Empty / blank values are dropped
+     * client-side (not sent on the wire) and server-side
+     * (no search clause).
+     */
+    searchText?: string;
+    /**
+     * Required when `searchText` is provided. The consumer's
+     * state setter for the search input; the library calls it
+     * on every keystroke. The debounce is applied to the
+     * value that flows into the request — the controlled
+     * value itself is updated immediately so the input stays
+     * responsive.
+     */
+    onSearchTextChange?: (value: string) => void;
+    /**
+     * Debounce window for `searchText` before it flows into
+     * the `fetchPage` request. Default 250 ms. Pass `0` to
+     * disable the debounce (the value is then sent on every
+     * keystroke). Only consulted when `searchText` and
+     * `onSearchTextChange` are both provided.
+     */
+    searchTextDebounceMs?: number;
+    /**
      * Initial filter model. Default `{ items: [] }` (no filter).
      * Session A wires the grid into `filterMode="server"`; the
      * grid's own filter cells drive this state, which is then
@@ -126,6 +162,9 @@ export function PaginatedTable<TRow extends GridValidRowModel>({
     initialPageSize = 10,
     initialSortModel = [],
     filterCriteria,
+    searchText,
+    onSearchTextChange,
+    searchTextDebounceMs = 250,
     initialFilterModel = { items: [] },
 }: PaginatedTableProps<TRow>) {
     const [paginationModel, setPaginationModel] =
@@ -134,6 +173,33 @@ export function PaginatedTable<TRow extends GridValidRowModel>({
     const [filterModel, setFilterModel] =
         useState<GridFilterModel>(initialFilterModel);
     const [state, setState] = useState<State<TRow>>(() => emptyState<TRow>());
+
+    // Session C: debounced searchText. The controlled value
+    // (searchText prop) updates immediately on every keystroke so
+    // the input stays responsive; the value that flows into
+    // `fetchPage` is held back by `searchTextDebounceMs` (default
+    // 250 ms; pass 0 to disable). A `0` debounce is a no-op (the
+    // effect re-fires on every keystroke), and a `null` or
+    // `undefined` input means "no searchText field on the request"
+    // (the adapter's `muiPaginationToRequest` already drops empty
+    // values). The two effects share the same timer reference so
+    // rapid keystrokes coalesce to a single re-fire.
+    const [debouncedSearchText, setDebouncedSearchText] =
+        useState<string | undefined>(searchText);
+    useEffect(() => {
+        if (searchText == null) {
+            setDebouncedSearchText(undefined);
+            return;
+        }
+        if (searchTextDebounceMs <= 0) {
+            setDebouncedSearchText(searchText);
+            return;
+        }
+        const timer = setTimeout(() => {
+            setDebouncedSearchText(searchText);
+        }, searchTextDebounceMs);
+        return () => clearTimeout(timer);
+    }, [searchText, searchTextDebounceMs]);
 
     // Track the latest request so an out-of-order response from a
     // previous (slower) request does not clobber a newer one.
@@ -144,7 +210,8 @@ export function PaginatedTable<TRow extends GridValidRowModel>({
             paginationModel,
             sortModel,
             filterModel,
-            filterCriteria
+            filterCriteria,
+            debouncedSearchText
         );
         const seq = ++requestSeq.current;
         setState((prev) => ({ ...prev, isLoading: true, error: null }));
@@ -174,10 +241,32 @@ export function PaginatedTable<TRow extends GridValidRowModel>({
                             : new Error(String(err)),
                 });
             });
-    }, [paginationModel, sortModel, filterModel, filterCriteria, fetchPage]);
+    }, [paginationModel, sortModel, filterModel, filterCriteria, debouncedSearchText, fetchPage]);
+
+    // Session C: opt-in search input above the grid. The
+    // input is only rendered when both `searchText` and
+    // `onSearchTextChange` are provided; otherwise the
+    // consumer is opting out of the type-ahead search and
+    // the existing MUI grid (filter cells + sort + paging)
+    // is the full surface. The input is a thin
+    // `<input type="search">` with an aria-label so RTL
+    // queries can target it; the consumer's
+    // `onSearchTextChange` is the only state owner.
+    const showSearchInput = searchText !== undefined && onSearchTextChange !== undefined;
 
     return (
         <div className="paginated-table">
+            {showSearchInput && (
+                <div className="paginated-table__search">
+                    <input
+                        type="search"
+                        aria-label="Search"
+                        placeholder="Search…"
+                        value={searchText}
+                        onChange={(e) => onSearchTextChange(e.target.value)}
+                    />
+                </div>
+            )}
             <DataGrid<TRow>
                 columns={columns}
                 rows={state.data}
@@ -197,6 +286,13 @@ export function PaginatedTable<TRow extends GridValidRowModel>({
                 // dropdown to the framework-supported set); the
                 // grid itself never sets a default
                 // `filterOperators` list.
+                // Session C: the type-ahead `searchText` input
+                // is library-owned and rendered above the grid
+                // (see the `showSearchInput` block); the grid's
+                // own `filterModel` is for the per-column
+                // dropdown filters, not the search input. Both
+                // flow into `muiPaginationToRequest` and are
+                // AND-composed server-side.
                 filterMode="server"
                 paginationModel={paginationModel}
                 onPaginationModelChange={setPaginationModel}

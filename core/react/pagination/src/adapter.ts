@@ -95,10 +95,26 @@ export interface FilterCriteria {
  * Mirrors the generated `PaginationRequest` type. `start` is the
  * server-side offset primitive; the UI hands MUI a
  * `{ page, pageSize }` pair and the adapter computes the offset.
+ *
+ * <p><b>Session C: type-ahead {@code searchText}.</b> A
+ * sibling top-level field next to {@code filterCriteria}. The
+ * server's BFF fans a non-empty {@code searchText} out across
+ * the projection's string columns via an OR-composed JPA
+ * {@code Specification} (see
+ * {@code core/spring/jpa}'s
+ * {@code JpaPaginationMapper.toSpecification(criteria, searchText, resolver, ...)}).
+ * It is AND-composed with the {@code filterCriteria} list.
+ * Empty / blank values are dropped by the adapter (not sent on
+ * the wire) and by the BFF (no search clause). The library's
+ * {@code <PaginatedTable>} renders a debounced text input
+ * above the grid when both the {@code searchText} and
+ * {@code onSearchTextChange} props are supplied; the value is
+ * trimmed before being placed on the request.
  */
 export interface PaginationRequest {
     sortBy?: SortBy[];
     filterCriteria?: FilterCriteria[];
+    searchText?: string;
     start?: number;
     pageSize?: number;
 }
@@ -148,7 +164,8 @@ export function muiPaginationToRequest(
     model: GridPaginationModel,
     sortModel: GridSortModel = [],
     filterModel?: GridFilterModel,
-    filterCriteria?: FilterCriteria[]
+    filterCriteria?: FilterCriteria[],
+    searchText?: string
 ): PaginationRequest {
     const start = model.page * model.pageSize;
     const sortBy = muiSortModelToSortBy(sortModel);
@@ -165,6 +182,18 @@ export function muiPaginationToRequest(
     );
     if (merged && merged.length > 0) {
         request.filterCriteria = merged;
+    }
+    // Session C: type-ahead searchText. Trim and drop on
+    // empty/whitespace so the BFF never sees a meaningless
+    // value (the BFF also drops it via the framework's
+    // JpaPaginationMapper overload, but trimming client-side
+    // keeps the wire clean and matches what
+    // muiFilterModelToFilterCriteria does for empty values).
+    if (searchText != null) {
+        const trimmed = searchText.trim();
+        if (trimmed.length > 0) {
+            request.searchText = trimmed;
+        }
     }
     return request;
 }

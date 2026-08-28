@@ -71,8 +71,8 @@ first known caller.
 
 | Export | Kind | Notes |
 |--------|------|-------|
-| `PaginatedTable<TRow>` | Component | The MUI X DataGrid wrapper. `TRow extends GridValidRowModel` (the MUI constraint). |
-| `muiPaginationToRequest` | Function | Pure adapter. Maps `(model, sortModel, filterModel?, filterCriteria?)` → `PaginationRequest`. |
+| `PaginatedTable<TRow>` | Component | The MUI X DataGrid wrapper. `TRow extends GridValidRowModel` (the MUI constraint). Accepts optional `searchText` + `onSearchTextChange` props (Session C) that render a debounced type-ahead search input above the grid. |
+| `muiPaginationToRequest` | Function | Pure adapter. Maps `(model, sortModel, filterModel?, filterCriteria?, searchText?)` → `PaginationRequest`. Empty / blank `searchText` is dropped. |
 | `muiSortModelToSortBy` | Function | Pure adapter. Drops `sort: null`/`undefined` items, maps `'asc' \| 'desc'` → `ascending: boolean`. |
 | `paginationResponseToMuiRowCount` | Function | Pure adapter. `response.totalCount ?? 0`. |
 | `archipelagoFilterOperators` | Function | Pure helper. Maps a per-column allowlist of framework `FilterOperator`s to the MUI `GridFilterOperator[]` shape that `GridColDef.filterOperators` expects. See "The `archipelagoFilterOperators` helper" below. |
@@ -195,6 +195,20 @@ The adapter implements the rules in
   missing.
 - **Rows:** `response.items ?? []` (the wire shape marks
   `items` optional even though the BFF always sends it).
+- **`searchText` (Session C, type-ahead):** the
+  optional `searchText?: string` 5th argument to
+  `muiPaginationToRequest` is trimmed and placed on the
+  request as `request.searchText` when non-empty; the BFF
+  OR-fans it across the projection's string columns and
+  AND-composes with the `filterCriteria` list. The
+  `<PaginatedTable>` component debounces the value by
+  250 ms (configurable via the `searchTextDebounceMs`
+  prop; pass `0` to disable) before calling
+  `muiPaginationToRequest`, so a fast typist coalesces
+  keystrokes into a single `fetchPage`. The debounce
+  applies to the value that flows into the request only;
+  the controlled input updates immediately so the input
+  stays responsive.
 
 ## Peer / runtime version policy
 

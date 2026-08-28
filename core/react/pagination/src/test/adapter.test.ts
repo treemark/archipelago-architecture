@@ -111,6 +111,64 @@ describe('muiPaginationToRequest', () => {
         const request = muiPaginationToRequest({ page: 0, pageSize: 10 });
         expect(request).toEqual({ start: 0, pageSize: 10 });
     });
+
+    // Session C: type-ahead searchText pass-through. The
+    // adapter trims and drops empty values; the BFF does the
+    // same on the server side, so the wire is symmetric.
+    it('passes a non-empty searchText through to the request', () => {
+        const request = muiPaginationToRequest(
+            { page: 0, pageSize: 10 },
+            [],
+            undefined, // no filterModel
+            undefined, // no filterCriteria
+            'tan'
+        );
+        expect(request.searchText).toBe('tan');
+    });
+
+    it('trims surrounding whitespace from searchText', () => {
+        const request = muiPaginationToRequest(
+            { page: 0, pageSize: 10 },
+            [],
+            undefined,
+            undefined,
+            '  tan  '
+        );
+        expect(request.searchText).toBe('tan');
+    });
+
+    it('omits searchText when undefined, empty, or whitespace', () => {
+        const cases = [undefined, '', '   ', '\t\n'];
+        for (const value of cases) {
+            const request = muiPaginationToRequest(
+                { page: 0, pageSize: 10 },
+                [],
+                undefined,
+                undefined,
+                value
+            );
+            expect(request.searchText).toBeUndefined();
+        }
+    });
+
+    it('includes searchText alongside filterCriteria (AND-composition pin)', () => {
+        // Session C: the request can carry both; the BFF
+        // AND-composes the per-criterion predicates with the
+        // searchText OR-clause. This case pins the wire
+        // shape (both fields present, no merge interaction).
+        const filters = [
+            { column: 'color', value: 'Tan', operator: 'EQUALS' as const },
+        ];
+        const request = muiPaginationToRequest(
+            { page: 0, pageSize: 10 },
+            [],
+            undefined,
+            filters,
+            'species-05'
+        );
+        expect(request.filterCriteria).toEqual(filters);
+        expect(request.searchText).toBe('species-05');
+    });
 });
 
 describe('muiFilterModelToFilterCriteria', () => {

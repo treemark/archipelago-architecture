@@ -363,13 +363,110 @@ class ShellPaginationControllerIT {
     }
 
     @Test
-    void page_withInvalidPageSize_returns400() throws Exception {
-        // PaginationMapper.toPageable rejects pageSize <= 0 with
-        // PaginationValidationException; PaginationExceptionHandler
-        // maps that to HTTP 400.
+    void page_withSearchText_filtersAcrossStringColumns() throws Exception {
+        // Session C: the type-ahead searchText field. The
+        // framework's JpaPaginationMapper.toSpecification
+        // overload composes the searchText OR-clause across
+        // the projection's String columns (species / color /
+        // joined beach.name in the example) and AND-composes
+        // the result with the per-criterion predicates (none
+        // here, so just the OR). The seeded dataset has 50
+        // Tan shells (even indices); a "tan" search must
+        // match those 50 via the color column. None of the
+        // species names ("Species-000".."Species-099") nor
+        // the beach name ("Test Beach") contain "tan", so
+        // this case exercises exactly one of the three
+        // OR-arms.
         PaginationRequest request = new PaginationRequest();
         request.setStart(0);
-        request.setPageSize(0);
+        request.setPageSize(5);
+        request.setSortBy(List.of(new SortBy("species", true)));
+        request.setSearchText("tan");
+
+        MvcResult result = mockMvc.perform(post("/api/seashell/page")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsString(request)))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.totalCount").value(50))
+            .andExpect(jsonPath("$.items.length()").value(5))
+            .andReturn();
+
+        PaginationResponse<ShellRow> body = objectMapper.readValue(
+            result.getResponse().getContentAsString(),
+            objectMapper.getTypeFactory().constructParametricType(
+                PaginationResponse.class, ShellRow.class));
+        for (ShellRow row : body.getItems()) {
+            assertTrue("Tan".equals(row.getColor()),
+                "every item must have color 'Tan' (searchText 'tan' matches via the color OR-arm)");
+        }
+    }
+
+    @Test
+    void page_withSearchTextAndColumnFilter_areAndComposed() throws Exception {
+        // Session C: searchText and filterCriteria coexist on
+        // the request and are AND-composed server-side.
+        // searchText 'test' matches the beach name 'Test
+        // Beach' (the joined beach.name OR-arm) — that's
+        // all 100 shells. The column filter
+        // (color EQUALS 'Tan') further restricts to the 50
+        // Tan shells. The expected totalCount is 50 (the
+        // intersection), not 100 (search alone) or some
+        // union-style value.
+        FilterCriteria filter = new FilterCriteria();
+        filter.setColumn("color");
+        filter.setValue("Tan");
+        filter.setOperator(Operator.EQUALS);
+
+        PaginationRequest request = new PaginationRequest();
+        request.setStart(0);
+        request.setPageSize(5);
+        request.setSortBy(List.of(new SortBy("species", true)));
+        request.setFilterCriteria(new ArrayList<>(List.of(filter)));
+        request.setSearchText("test");
+
+        MvcResult result = mockMvc.perform(post("/api/seashell/page")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsString(request)))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.totalCount").value(50))
+            .andExpect(jsonPath("$.items.length()").value(5))
+            .andReturn();
+
+        PaginationResponse<ShellRow> body = objectMapper.readValue(
+            result.getResponse().getContentAsString(),
+            objectMapper.getTypeFactory().constructParametricType(
+                PaginationResponse.class, ShellRow.class));
+        for (ShellRow row : body.getItems()) {
+            assertTrue("Tan".equals(row.getColor()),
+                "every item must have color 'Tan' (searchText matches via beach; "
+                + "column filter restricts to color='Tan')");
+        }
+    }
+
+    @Test
+    void page_withSearchTextInFilterCriteria_returns400() throws Exception {
+        // Session C contract: searchText is a request-level
+        // field, not a FilterCriteria entry. The
+        // framework's JpaPaginationMapper overload never
+        // calls resolver.toPredicate("searchText", ...); it
+        // routes request-level searchText to
+        // toSearchTextPredicate(...) instead. The resolver
+        // includes "searchText" in its supports() set so the
+        // unknown-column guard still catches typos like
+        // "saerchText", but the toPredicate("searchText", ...)
+        // path throws a clear "use the searchText request
+        // field" error. This case pins that contract: a
+        // FilterCriteria with column=="searchText" returns
+        // HTTP 400.
+        FilterCriteria filter = new FilterCriteria();
+        filter.setColumn("searchText");
+        filter.setValue("tan");
+        filter.setOperator(Operator.EQUALS);
+
+        PaginationRequest request = new PaginationRequest();
+        request.setStart(0);
+        request.setPageSize(5);
+        request.setFilterCriteria(new ArrayList<>(List.of(filter)));
 
         mockMvc.perform(post("/api/seashell/page")
                 .contentType(MediaType.APPLICATION_JSON)

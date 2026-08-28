@@ -39,7 +39,7 @@
 // optimistic-update keys; per the user's note "we'll
 // need it soon enough when we implement forms."
 
-import { useCallback } from 'react';
+import { useCallback, useState } from 'react';
 import {
     PaginatedTable,
     archipelagoFilterOperators,
@@ -130,6 +130,17 @@ const COLUMNS: GridColDef<ShellRow>[] = [
 
 export function PaginationTableDemo() {
     /**
+     * Session C: type-ahead search state. The library renders
+     * the search input above the grid when both `searchText`
+     * and `onSearchTextChange` are provided. The value is
+     * trimmed by the adapter before going on the wire; the
+     * server's JPA layer OR-fans the trimmed value out across
+     * `species` / `color` / `beach` (the three String
+     * columns of `ShellRow`).
+     */
+    const [searchText, setSearchText] = useState('');
+
+    /**
      * Thin async wrapper around the generated
      * `SeashellService.postPage` SDK call. The library calls
      * this with a `PaginationRequest` (mapped from the
@@ -157,14 +168,18 @@ export function PaginationTableDemo() {
                 MUI X DataGrid rendered against the generated{' '}
                 <code>SeashellService.postPage</code> SDK. 100
                 seeded shells; click a column header to sort, click
-                the pagination controls to page, and use the
-                column-filter cells to filter server-side.
+                the pagination controls to page, use the
+                column-filter cells to filter server-side, or type
+                in the search box above the grid to OR-fan the
+                value across the species / color / beach columns.
             </p>
             <PaginatedTable<ShellRow>
                 columns={COLUMNS}
                 fetchPage={fetchPage}
                 getRowId={(row) => row.id ?? ''}
                 initialPageSize={10}
+                searchText={searchText}
+                onSearchTextChange={setSearchText}
             />
         </div>
     );
