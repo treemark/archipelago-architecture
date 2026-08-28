@@ -10,8 +10,8 @@ service in the archipelago should follow:
 
 | Class | Role |
 |-------|------|
-| `ArchipelagoEntity` | `@MappedSuperclass` with UUID PK, UUID `@Version` (via `UuidVersionJavaType`), and `createdAt` / `updatedAt` auditing timestamps |
-| `LongVersionedEntity` | Variant of `ArchipelagoEntity` with a `Long` `@Version` for callers that prefer Hibernate's standard |
+| `ArchipelagoEntity` | `@MappedSuperclass` with UUID PK, UUID `@Version` (via `UuidVersionJavaType`), and `createdAt` / `updatedAt` auditing timestamps. Implements `Versioned`. |
+| `Versioned` | Marker interface (`UUID getVersion()`, `void setVersion(UUID)`) that `ArchipelagoEntity` implements. Lets `core/spring/form`'s `FormVersionApplier` copy a form-supplied version onto the entity without reflective access. |
 | `UuidVersionJavaType` | Hibernate `VersionJavaType<UUID>` SPI — the missing piece that lets `ArchipelagoEntity` use a UUID version column without a `ClassCastException` at startup |
 | `ArchipelagoJpaRepository` | Marker interface (`@NoRepositoryBean`) for framework-managed Spring Data JPA repositories |
 | `JpaPaginationMapper` | `Page<T> → PaginationResponse<T>` adapter (replaces the one-liner in `core/spring/pagination/README.md`); also composes a JPA `Specification<T>` from a list of wire-level `FilterCriteria` and an optional `searchText` (Session C's type-ahead search) via a per-projection `ColumnResolver<T>` |
@@ -84,10 +84,18 @@ public class Beach extends ArchipelagoEntity {
 }
 ```
 
-> Prefer the standard Hibernate `Long` `@Version`? Extend
-> `LongVersionedEntity` instead. The two base classes are otherwise
-> identical; the only difference is the version column's Java type
-> (and therefore its JDBC type at the database).
+> **Framework invariant:** UUID is the only supported
+> `@Version` type. There is no `Long @Version` variant. The
+> historical `LongVersionedEntity` (the `Long`-version
+> counterpart of `ArchipelagoEntity`) was removed once
+> `UuidVersionJavaType` shipped and every entity in the
+> repository used `ArchipelagoEntity`. See
+> `dev-log/forms-end-to-end-plan.md` "Concurrent cleanup:
+> `LongVersionedEntity` removal" for the rationale. If a
+> future caller needs a different version-column type, the
+> framework's contract is `Versioned` + a fresh SPI
+> implementation; the answer is not to reintroduce
+> `LongVersionedEntity`.
 
 ### 3. Extend the repository marker
 
@@ -171,18 +179,20 @@ glue" positioning. See
 `dev-log/pagination-table-skeleton.md` "Session 3" for the
 rationale.
 
-Migration path for callers that previously extended
-`LongVersionedEntity` (e.g. the `Beach` and `SeaShell` entities in
-the pagination example): switch the parent class to
-`ArchipelagoEntity` and change the version column's DB type from
-`bigint` to `uuid` via a new Flyway migration. The
-`ExampleApplicationIT` test that asserts the version increments on
-update needs to switch from a `Long` equality check to a `UUID`
-equality check.
+Migration path: the historical migration from `LongVersionedEntity`
+(the `Long @Version` variant) to `ArchipelagoEntity` is
+complete. The `Beach` and `SeaShell` entities in the pagination
+example already extend `ArchipelagoEntity` (UUID version); the
+`ExampleApplicationIT` asserts the version is a non-null UUID
+that changes on update, not a monotonic `Long` counter. The
+`bigint → uuid` Flyway migration is in `V2__version_to_uuid.sql`
+in the example's migration set. No further migration work is
+expected.
 
 See `dev-log/pagination-table-skeleton.md` "Spec deviations —
 @Version column type" for the upstream Hibernate issue and the
-rationale for the `Long`-fallback design.
+historical rationale for the `Long`-fallback design (which is
+the design `UuidVersionJavaType` replaced).
 
 ## Auto-configuration
 

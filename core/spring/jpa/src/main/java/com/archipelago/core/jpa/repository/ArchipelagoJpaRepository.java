@@ -39,11 +39,12 @@ import java.util.UUID;
  * public interface BeachRepository extends ArchipelagoJpaRepository<Beach> { }
  * }</pre>
  *
- * <p>Note: only extends {@link ArchipelagoEntity} subclasses. For
- * entities that extend {@link com.archipelago.core.jpa.entity.LongVersionedEntity}
- * (the {@code Long}-version variant), the repository still works
- * because the primary-key type ({@link UUID}) is identical — only
- * the version-column Java type differs.
+ * <p>Note: only extends {@link ArchipelagoEntity} subclasses.
+ * Every {@link ArchipelagoEntity} is implicitly
+ * {@link com.archipelago.core.jpa.entity.Versioned}; the framework
+ * no longer supports a {@code Long @Version} variant (see
+ * {@code dev-log/forms-end-to-end-plan.md} "Concurrent cleanup:
+ * {@code LongVersionedEntity} removal" for the rationale).
  */
 @NoRepositoryBean
 public interface ArchipelagoJpaRepository<T extends ArchipelagoEntity>

@@ -2,6 +2,14 @@ plugins {
     id 'archipelago.spring-lib'
 }
 
+description = 'core-spring-form — generic form contract: CRUD endpoints, server-driven validation, form metadata, optimistic locking'
+
 dependencies {
-    // Shared Spring logic dependencies
+    // FormVersionApplier references the framework's Versioned marker
+    // interface (lives in core/spring/jpa) to copy a form-supplied
+    // version onto the entity before save. `api` scope (not
+    // `implementation`) so the Versioned type is on every consumer's
+    // compile classpath — the same reason spring-boot-starter-data-jpa
+    // is `api` in core/spring/jpa.
+    api project(':core:spring:jpa')
 }

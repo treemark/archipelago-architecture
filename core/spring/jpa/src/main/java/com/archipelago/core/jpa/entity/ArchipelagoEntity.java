@@ -37,11 +37,15 @@ import java.util.UUID;
  *       {@code VersionJavaType<UUID>} contract that Hibernate 6 does
  *       not ship out of the box. The version is seeded with
  *       {@link UUID#randomUUID()} on insert and replaced with a fresh
- *       random UUID on every update. {@link LongVersionedEntity}
- *       remains available for code that prefers the standard
- *       {@code Long} version column. See
- *       {@code dev-log/pagination-table-skeleton.md} "Spec deviations"
- *       for the upstream Hibernate issue this class works around.</li>
+ *       random UUID on every update. The version column is
+ *       read on every flush and compared against the row's
+ *       version to detect concurrent writes; a 0-row UPDATE
+ *       result becomes an
+ *       {@link org.springframework.orm.ObjectOptimisticLockingFailureException}
+ *       at the transaction boundary. The framework's
+ *       form work ({@code core/spring/form}) relies on this
+ *       to deliver 409 + {@code form_conflict} responses on
+ *       stale submissions.</li>
  *   <li><b>Auditing timestamps.</b> {@code createdAt} and
  *       {@code updatedAt} are populated by Spring Data JPA's auditing
  *       entity listener; the consuming service must enable JPA
@@ -69,7 +73,7 @@ import java.util.UUID;
 @Setter
 @EqualsAndHashCode(of = "id")
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
-public abstract class ArchipelagoEntity {
+public abstract class ArchipelagoEntity implements Versioned {
 
     @Id
     @GeneratedValue
@@ -89,4 +93,30 @@ public abstract class ArchipelagoEntity {
     @LastModifiedDate
     @Column(name = "updated_at", nullable = false)
     private Instant updatedAt;
+
+    /**
+     * {@inheritDoc}
+     *
+     * <p>Override of the Lombok-generated accessor with
+     * {@code @Override} so the {@link Versioned} contract is
+     * enforced at compile time. The generated body is identical
+     * to Lombok's default.
+     */
+    @Override
+    public UUID getVersion() {
+        return version;
+    }
+
+    /**
+     * {@inheritDoc}
+     *
+     * <p>Override of the Lombok-generated setter with
+     * {@code @Override} so the {@link Versioned} contract is
+     * enforced at compile time. The generated body is identical
+     * to Lombok's default.
+     */
+    @Override
+    public void setVersion(UUID version) {
+        this.version = version;
+    }
 }
