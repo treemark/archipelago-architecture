@@ -5,12 +5,15 @@ plugins {
 description = 'core-spring-form — generic form contract: CRUD endpoints, server-driven validation, form metadata, optimistic locking'
 
 dependencies {
-    // The shared Spring island base — owns the `Versioned` marker
-    // interface and the `VersionApplier` static utility (JPA-agnostic).
-    // `FormVersionApplier` is a one-line forwarder on top of
-    // `VersionApplier`; the form lib adds the `FormVersioned` marker
-    // and nothing else. `api` scope (not `implementation`) so the
-    // `Versioned` type is on every consumer's compile classpath.
+    // The shared Spring island base — owns the `Versioned`
+    // marker interface (JPA-agnostic). Form DTOs
+    // `implements Versioned` directly; the service tier
+    // does the optimistic-locking round-trip via the
+    // entity's `setVersion(UUID)` (typed at the call
+    // site — no framework helper, no `Object`-typed
+    // facade). `api` scope (not `implementation`) so the
+    // `Versioned` type is on every consumer's compile
+    // classpath.
     //
     // Critically, this is `core:spring`, NOT `core:spring:jpa` —
     // the form lib is JPA-agnostic. A consumer that uses forms

@@ -4,6 +4,394 @@
 
 The architecture takes its name from the **archipelago pattern** - a collection of islands (deployable containers) that are operationally independent yet part of a coherent whole.
 
+## Framework values
+
+Software is shaped by the shared values of its designers. To guide
+the work, the team needs to agree on the terminology and evaluate
+the trade-offs between opposed approaches. There is no absolute
+right answer; the framework does not assert that any of these
+opinions is universally correct. Each opinion names a default
+position the framework takes, plus the trade-off that would
+justify deviating from it. A change that violates an opinion
+should either be rejected or accompanied by a written
+justification of the trade-off it accepts (see AGENTS.md
+§"Architectural values"). The values are the source of truth
+for the framework's *opinions*; the in-depth sections in
+`Key Principles` below are the source of truth for the
+*mechanisms* that put the opinions into practice.
+
+### Modularity over monolithic (the archipelago pattern)
+
+**Framework opinion.** The framework favors small, modular,
+layered monoliths with minimal external dependencies — the
+**islands**. Avoiding the *distributed monolith* is of paramount
+importance. This is achieved by avoiding synchronous calls
+between islands wherever possible, and by relying on
+asynchronous data replication powered by change data capture.
+
+- **Modularity position.** Monolithic architecture is the
+  natural outcome of a lack of modularity in software design.
+  If a group of business functions cannot be developed,
+  branched, tested, deployed, and operated independently from
+  the larger body of work, then it is not a modular design.
+  Modules should keep their internal complexity hidden behind
+  well-defined abstraction layers. Independent, decoupled
+  solutions are favored over dependencies on existing
+  components. All components (UI, service, backend, cloud
+  services) of a module should be contained in an individual
+  source code repository and be deployable to the cloud in an
+  automated way. This is arguably our most important value.
+- **Monolithic position.** A monolithic architecture reduces
+  operational complexity by consolidating all functionality
+  into a single deployable unit. There is no network latency
+  between components, no distributed transaction coordination,
+  and no versioning mismatches between services. Debugging is
+  simpler because the entire call stack is visible in one
+  process. For smaller teams or early-stage products, the
+  overhead of maintaining multiple repositories, CI/CD
+  pipelines, and service meshes often outweighs the
+  theoretical benefits of modularity. A well-structured
+  monolith with clear internal boundaries can be modularized
+  later when the need arises.
+
+### Functional organization over taxonomic organization
+
+**Framework opinion.** Code is organized by type at high levels
+(framework tier names like `react-lib`, `spring-lib`, `pulumi`)
+and by feature/function at low levels (per-business-domain
+folders like `billing/`, `auth/`). The combination is more
+navigable than either extreme; pure taxonomic organization
+scatters feature-related code across many directories, and
+pure feature organization hides the framework's tier structure
+from new readers. See
+[Functional Organization: Type at High Levels, Feature at Low Levels](#functional-organization-type-at-high-levels-feature-at-low-levels)
+below for the in-depth treatment and the implementation rules.
+
+- **Functional organization position.** Code should be organized
+  by its function rather than its type. Package structures
+  should group together code based on what business function
+  it provides, not what kind it is. This keeps the classes
+  that deliver a feature near each other, aiding in
+  readability. If you find all your controllers going in one
+  folder, and all your services in another, then you have
+  violated this principle.
+- **Taxonomic organization position.** Organizing code by type
+  (controllers, services, repositories, models) provides
+  consistency and predictability across the codebase. New
+  developers immediately know where to find any component —
+  all controllers are in one place, all services in another.
+  This approach promotes reuse of patterns and makes it easier
+  to enforce architectural layers. Cross-cutting concerns like
+  logging, validation, or caching can be applied uniformly to
+  all components of a given type. When a feature spans
+  multiple layers, developers are forced to understand the
+  full architectural stack rather than remaining siloed in a
+  feature folder.
+
+### TDD: integration tests within an island over pure unit tests with mocks
+
+**Framework opinion.** Tests inside an island should exercise
+the business function "full stack" from the API boundary to
+the database. Mocks are reserved for *external* dependencies
+(third-party APIs, message brokers, the framework's own
+side-effects); mocks of classes *inside the same island* are
+a regression risk because they validate the call sites but
+not the actual behaviour of the mocked code. When a function
+needs a database, the test should use a containerised database
+representative of production — see the framework's
+`TestcontainersSupport` (the `:core:spring:jpa` JPA lib ships
+a `TestcontainersSupport` composed annotation; a non-JPA
+island wires its own equivalent).
+
+- **Integration-tests-within-an-island position.** To leverage
+  the benefits of TDD, we should write tests that exercise a
+  business function end-to-end. If we mock all interactions
+  within a code base, we lose the ability to test unexpected
+  regressions between components. External dependencies
+  should be mocked out in unit tests, but tests that mock
+  components within the same island are only as good as our
+  assumptions of the mocked calls, and by definition cannot
+  reveal an unexpected regression.
+- **Pure-unit-tests-with-mocks position.** Pure unit tests with
+  mocks provide fast, deterministic, and isolated test
+  execution. When each unit is tested in complete isolation,
+  failures pinpoint the exact component at fault rather than
+  requiring investigation across an entire call stack. Mocked
+  dependencies allow testing of edge cases and error
+  conditions that are difficult to reproduce with real
+  integrations. Tests run in milliseconds rather than seconds,
+  enabling rapid feedback during development. Database state
+  management, test data setup, and cleanup become non-issues.
+  Teams can parallelize test execution without worrying about
+  shared state or resource contention. The discipline of
+  mocking also forces developers to design loosely coupled
+  interfaces.
+
+### Strong typing over weak typing
+
+**Framework opinion.** The upfront cost of developing
+strongly typed code is worth the long-term improvement in the
+system's viability. Even a statically typed language can host
+weakly-typed APIs (e.g. methods that take `Object` or
+`Map<String, Object>` to defer a type decision to runtime) —
+the framework rejects this pattern. Every public method
+should declare its input and output types so the compiler
+catches type errors at compile time, and so static analysis
+can verify the call graph without a running JVM.
+
+A weakly-typed API is a code smell because:
+
+- It pushes type decisions from compile time to runtime, where
+  the only safety net is a unit test.
+- It hides the operation's real signature from readers
+  (the IDE cannot show "this method takes a `SeaShell`" if the
+  method is declared as `Object`).
+- It forces every call site to know the runtime contract by
+  heart, which makes refactoring a high-risk operation.
+- It is the gateway to "weakly-typed facades over
+  strongly-typed operations" — see the historical
+  `core.spring.VersionApplier` / `core.form.FormVersionApplier`
+  helper classes that wrapped `entity.setVersion(uuid)` in a
+  static method whose second parameter was `Object` so a
+  runtime `instanceof` check could fire. Those classes were
+  removed in the `forms-end-to-end-plan.md` "Framework
+  follow-up" cleanup because they violated this value. The
+  call site `entity.setVersion(form.getVersion())` is
+  strongly typed and the compiler verifies both sides.
+
+- **Strong-typing position.** Code that clearly defines its
+  input and output data is self-documenting. Even using a
+  statically typed language, it is possible to write APIs
+  that are weakly typed in nature. Code whose operations are
+  only visible at runtime is challenging to debug, extend, and
+  maintain. Strong typing also enables the compiler to catch
+  type errors at compile time, and greatly aids in static code
+  analysis, a vital tool for maintaining large codebases.
+- **Weak-typing position.** Weak or dynamic typing enables
+  rapid prototyping and flexibility in evolving systems. APIs
+  that accept generic structures (maps, dictionaries, JSON
+  objects) can adapt to new requirements without breaking
+  changes or version bumps. Duck typing allows polymorphism
+  without the overhead of defining interface hierarchies. In
+  data-heavy applications, forcing rigid type definitions on
+  every payload creates boilerplate and slows development.
+  Runtime validation can catch type errors while preserving
+  flexibility. Many successful systems (Python, JavaScript
+  ecosystems) demonstrate that weak typing does not preclude
+  building reliable, maintainable software when paired with
+  good testing practices.
+
+### Single responsibility over class overloading
+
+**Framework opinion.** The benefits of single responsibility
+win out over the convenience of avoiding a separate file.
+Every class should have only one reason to change. A class
+that wraps a single strongly-typed call (e.g. an applier
+helper) is overloading the class concept with what is really
+an inline operation; the wrapping has no semantic value, the
+line count is the same as the inlined call, and the type
+information gets pushed out of the compiler's reach.
+
+- **Single-responsibility position.** There should not be more
+  than one reason for a file to change. In other words, every
+  class should only have one responsibility. This is closely
+  related to interface segregation and functional
+  organization. Overloading a class with more than one
+  function leads to unnecessary dependencies, wasted database
+  access, inflexible designs, and bloated all-in-one "utility"
+  classes. Classes and files that fulfil multiple
+  responsibilities cause more merge conflicts between
+  developers and increase the risk of introducing bugs.
+- **Overloading position.** Pragmatic overloading of
+  responsibilities reduces the proliferation of classes and
+  simplifies navigation through the codebase. A class that
+  handles closely related operations provides cohesion and
+  reduces the cognitive load of understanding many small,
+  single-purpose classes. Over-application of single
+  responsibility leads to "class explosion" where trivial
+  operations each get their own abstraction, requiring
+  developers to trace through more files to understand a
+  simple workflow. Transaction boundaries, caching, and error
+  handling are often cleaner when managed by a single
+  coordinating class rather than spread across many
+  narrowly-scoped components.
+
+### Consumer-driven APIs over resource-driven APIs (BFF)
+
+**Framework opinion.** Many client-specific interfaces are
+better than one general-purpose interface. It is worth
+creating more targeted endpoints, rather than trying to reuse
+an existing generalised one. The Backend-for-Frontend
+pattern is the operational expression of this value: each
+front-end component gets a dedicated BFF that aggregates
+downstream services, transforms the data into a
+client-optimal format, and handles client-specific concerns
+like pagination, caching headers, and response shaping. See
+[Backend for Frontend (BFF) / Interface Segregation](#backend-for-frontend-bff--interface-segregation)
+below for the in-depth treatment, the per-tag SDK generation
+flow, and the RPC-style-over-REST position.
+
+- **Resource-driven position.** Front-end elements are not
+  coupled to the backend. Microservices should expose
+  reusable, fine-grained endpoints for the front end to
+  combine to assemble the data needed for a user interface
+  component.
+- **Consumer-driven position.** The consumer-driven API, often
+  referred to as the Backend-for-Frontend (BFF) pattern,
+  advocates that each front-end / consuming component should
+  have its own dedicated backend service. Mobile apps, web
+  SPAs, and third-party integrations have fundamentally
+  different data needs, latency tolerances, and authentication
+  models. A BFF aggregates multiple downstream services,
+  transforms data into client-optimal formats, and handles
+  client-specific concerns like pagination, caching headers,
+  and response shaping. This prevents the backend API from
+  becoming bloated trying to satisfy many different consumers.
+  It also provides a strongly typed signature for automated
+  testing and keeps the number of calls needed to render a
+  component low.
+
+### Local development over cloud development
+
+**Framework opinion.** A module should be runnable in a local
+environment directly from source code. A product that can
+be developed, tested, and debugged locally is far more
+efficient to build than one that requires cloud-based
+integration environments — local iteration is faster, the
+debugger is closer to the code, and the engineer does not
+have to share a finite set of cloud resources with the rest
+of the team. When a feature genuinely cannot be developed on
+local hardware (e.g. it needs real cloud-managed message
+queues or production-scale data volumes), the framework
+allows per-developer ephemeral cloud resources deployed via
+the island's own IaC; the bar is "the engineer can run the
+test loop on their laptop", and only when that bar cannot be
+met do we provision cloud resources.
+
+- **Local-development position.** A module should be able to
+  launch in local environments easily and directly from a
+  source code repository. A product that can be deployed,
+  developed, tested, and debugged in a local environment is
+  far more efficient to build than one that requires costly
+  cloud-based integration environments. It also ensures we
+  are building modules that are efficient enough to run on a
+  developer's limited CPU and memory resources.
+- **Cloud-development position.** Cloud-based development
+  environments ensure parity with production and eliminate
+  "works on my machine" issues. Modern cloud services
+  (managed databases, message queues, serverless functions,
+  ML inference) cannot be fully replicated locally.
+  Developing against cloud environments exposes integration
+  issues early and prevents surprises during deployment.
+  Ephemeral cloud dev environments can be spun up with
+  production-like data volumes and service configurations
+  that would overwhelm local machines. Remote development
+  tools (Codespaces, Cloud9, remote containers) provide
+  consistent, powerful environments without requiring
+  developers to maintain complex local setups or expensive
+  hardware.
+
+### Vertical features over horizontal features (when in doubt)
+
+**Framework opinion.** Vertical features (a single business
+function delivered end-to-end across the layers) and
+horizontal features (cross-cutting concerns like
+authorisation, logging, monitoring, transactional control,
+pagination, validation) are *not* in contention — they serve
+different purposes and must be kept separate. The opinion
+the framework takes is on the *organisation* of horizontals:
+a horizontal feature should be kept as generic as possible
+and applicable to a wide range of verticals. Horizontals are
+strong candidates for inclusion as core libraries in the
+framework (the form contract, the pagination contract, and
+the openapi static generation are all horizontals that live
+in `core/`).
+
+- **Vertical features.** Features that cut a slice across the
+  layers of an application to deliver a business function
+  (e.g. "submit an order", "approve an expense",
+  "view a seashell").
+- **Horizontal features.** Features that cut across vertical
+  features, such as authorisation, logging, monitoring,
+  transactional control, pagination, and validation.
+
+### Decoupled code over coupled code (with a documented exception)
+
+This is the YAGNI counterweight to the *Modularity* and
+*Consumer-driven APIs (BFF)* values above: those say decoupling
+is good; this one says decoupling is only good when the
+alternative implementation actually exists (or is credible
+enough that planning for it now is cheaper than paying for it
+later).
+
+**Default rule: decouple when an alternate implementation
+exists or is on the roadmap.** The framework prefers to depend
+on the abstraction rather than the concrete in two ways:
+
+- *Injected interfaces.* A constructor- or setter-injected
+  field typed as an interface, not a concrete class. A test
+  or alternate runtime substitutes the implementation without
+  touching the call site.
+- *Annotation-driven policy with an interceptor or AOP
+  advice.* The call site names the *what* (the role required,
+  the event to publish, the cache key) and the interceptor
+  applies the *how*.
+
+A canonical example of the second form is role-based access
+control. An `@RequiresRole("admin")` annotation, evaluated by a
+Spring Security filter chain or a custom AOP advice, lets the
+business code declare *what role is required* without naming
+the mechanism (the LDAP backend, the in-memory map, the
+OAuth-claims adapter, the test fake). When the auth backend is
+swapped — or a test substitutes a `StaticRoleResolver` for the
+production `LdapRoleResolver` — the business code is unchanged.
+AOP is the right tool here because the cross-cutting concern
+genuinely cuts across many call sites, the alternative
+implementation is real, and the annotation is short and local
+enough that the magic at the interceptor boundary is
+acceptable.
+
+**Documented exception: couple when there is exactly one
+implementation and the decoupling mechanism obscures the call
+site.** A canonical example is transaction management via
+`@Transactional` versus an explicit `TransactionTemplate`. The
+Spring team ships both. The framework prefers
+`TransactionTemplate` here because:
+
+- there is exactly one transaction manager in the system, so
+  the decoupling is speculative;
+- AOP cannot intercept self-invocations within a bean, so
+  `@Transactional` silently no-ops in some patterns and the
+  failure mode is data loss;
+- pointcut evaluation has a measurable cost on the hot path;
+- class-level or superclass-level `@Transactional` annotations
+  move the transaction boundary away from the code that owns
+  the boundary, which makes the call site harder to read.
+
+The same logic applies to any horizontal where there is one
+implementation, the cross-cutting concern is best read in line
+with the call, and a future alternate implementation is not on
+the roadmap. Logging and metrics emission are usually in this
+category — the framework's `core:spring:monitor` and
+`core:spring:logger` libs prefer explicit calls over annotation
+magic for this reason.
+
+- **Decoupled-code position.** Favors injected interfaces
+  (constructor- or setter-injected fields typed as an
+  interface, not a concrete class) and annotation-driven policy
+  enforced by an interceptor or AOP advice, so the call site
+  names the contract rather than the implementation. The
+  decoupling earns its keep when an alternative implementation
+  exists or is on the roadmap.
+- **Coupled-code position.** Favors depending on the concrete
+  implementation directly when no alternate implementation is
+  expected. Enforcing decoupling for every injected service
+  bloats the code base with interface definitions and
+  indirection layers that exist only to satisfy a hypothetical
+  future need.
+
+
+
 ## Module Types
 
 | Type | Description                                                                                                                                    |

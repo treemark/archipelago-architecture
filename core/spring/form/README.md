@@ -22,8 +22,6 @@ example.
 | `FormFieldDefinition` | Per-field metadata. Carries the `type` discriminator (TEXT / NUMBER / DATE / BOOLEAN / ENUM / TYPE_AHEAD), the per-type constraints, the optional label / placeholder, and the `customType` extension point for consumer-defined field types. |
 | `FormFieldType` | Enum of the six input kinds the framework supports. The wire shape's `type` discriminator and the React library's MUI-primitive selector. |
 | `TypeAheadResponse<T>` | Wire envelope for the type-ahead endpoint. Generic on the option type; intentionally non-paginated (the type-ahead is open-ended). |
-| `FormVersioned` | Marker interface for form DTOs that participate in optimistic locking. A sub-interface of `core.spring.Versioned` (the JPA-agnostic contract in `core:spring`). |
-| `FormVersionApplier` | Static utility. A one-line forwarder on `core.spring.VersionApplier`; the service tier calls `applyVersion(form, entity)` before `save` to make Hibernate's `WHERE id = ? AND version = ?` clause fire. |
 | `FormValidationException` | Thrown by the service tier for domain-rule violations. Carries a `List<FieldError>`. |
 | `FieldError` | One per-field error: `{ field, code, message }`. The framework's contract for routing an error to the right input. |
 | `FormErrorResponse` | The wire envelope for 400 responses: `{ error: "form_validation", message, timestamp, fieldErrors: [...] }`. |
@@ -103,67 +101,125 @@ The React side uses `code` to pick a translated message for
 ## Optimistic locking
 
 **The mechanism is `@Version UUID version` on the entity, set
-by `ArchipelagoEntity`. The framework's contract is the
-single line `FormVersionApplier.applyVersion(form, entity)` in
-the service tier's `update` method.**
+by `ArchipelagoEntity`. The framework's contract is two
+strongly-typed lines in the service tier's `update`
+method: an explicit version-equality check (which fires
+the 409 path on mismatch) and a direct
+`entity.setVersion(form.getVersion())` copy.** There
+is no framework helper that wraps the copy; the form
+DTO `implements Versioned` directly, the entity is a
+`Versioned` via `ArchipelagoEntity`, and the call site
+sees both sides of the contract.
 
 The full mechanism:
 
-1. The form DTO carries `version: UUID?` (nullable on create;
-   non-null on every edit). The React side treats `id` and
-   `version` as read-only — the user never edits them, the
-   library never lets them be edited.
+1. The form DTO carries `version: UUID?` (nullable on
+   create; non-null on every edit). The form DTO
+   `implements core.spring.Versioned` (the JPA-agnostic
+   contract in `core:spring`). The React side treats
+   `id` and `version` as read-only — the user never
+   edits them, the library never lets them be edited.
 2. The BFF's service tier's `update`:
    ```java
    @Transactional
    public ShellForm update(UUID id, ShellForm form) {
        SeaShell entity = seaShellRepository.findById(id)
-           .orElseThrow(() -> new EntityNotFoundException("SeaShell", id));
+           .orElseThrow(() -> new ResponseStatusException(
+               HttpStatus.NOT_FOUND, "SeaShell " + id + " not found"));
+       if (form.id() != null && !form.id().equals(id)) {
+           throw new FormValidationException(List.of(
+               new FieldError("id", "INVALID",
+                   "Form id " + form.id() + " does not match path id " + id)));
+       }
+       // Optimistic-locking check (see below).
+       if (!form.getVersion().equals(entity.getVersion())) {
+           throw new ObjectOptimisticLockingFailureException(SeaShell.class, id);
+       }
        mapFormOntoEntity(form, entity);
-       FormVersionApplier.applyVersion(form, entity);   // <-- this line
-       SeaShell saved = seaShellRepository.save(entity);
+       // Copy the form's asserted version onto the
+       // entity so a future Hibernate release that
+       // honours a just-set UUID @Version can take
+       // advantage of it without an applier helper.
+       entity.setVersion(form.getVersion());
+       SeaShell saved = seaShellRepository.saveAndFlush(entity);
        return toForm(saved);
    }
    ```
-3. `FormVersionApplier.applyVersion` calls
-   `core.spring.VersionApplier.applyVersion(form.version,
-   entity)`, which copies `form.version` onto
-   `entity.version` (the entity's `setVersion(UUID)` is
-   the `@Version` setter; `ArchipelagoEntity implements
-   Versioned` provides it via the JPA-agnostic contract
-   in `core:spring`).
-4. `repository.save(entity)` flushes. Hibernate generates
-   `UPDATE sea_shell SET ..., version = <new>
-   WHERE id = ? AND version = <form.version>`.
-5. If the row's current `@Version` no longer matches
+3. The explicit `!form.getVersion().equals(entity.getVersion())`
+   check is what actually fires the optimistic lock
+   today. If the row's version no longer matches
    `form.version` (a concurrent writer bumped it), the
-   `WHERE` matches 0 rows, Hibernate raises
-   `StaleObjectStateException`, Spring's
+   service throws
+   `ObjectOptimisticLockingFailureException`. The
+   `FormExceptionHandler` maps that to a `409 +
+   FormConflictErrorResponse`.
+4. The `entity.setVersion(form.getVersion())` copy is
+   the documented symmetry. It is a no-op against
+   Hibernate 6's UUID `@Version` behaviour today
+   (Hibernate's WHERE-clause construction uses the
+   load-time snapshot, not a just-set value), but the
+   call keeps the service tier symmetric, signals
+   intent, and is the line a future Hibernate release
+   would need to start honouring.
+5. `repository.saveAndFlush(entity)` flushes. Hibernate
+   generates
+   `UPDATE sea_shell SET ..., version = <new>
+   WHERE id = ? AND version = <old>` (where `<old>` is
+   the load-time snapshot, hence the need for the
+   explicit check in step 3).
 
-### Why the copy is necessary
+### Why the explicit check is necessary
 
-If the service tier skips `applyVersion`, the entity's
-`version` field carries whatever `findById` just loaded
-(the row's current version, post-concurrent-writes). The
-`WHERE version = ?` clause then uses that current value,
-matches 1 row, and the stale write goes through silently —
-the lock is defeated. The `applyVersion` call is the line
-that flips the WHERE-clause source from "DB's current
-view" to "form's asserted view" — which is the only way
-the lock can fire on a stale submission.
+If the service tier skips the
+`form.getVersion().equals(entity.getVersion())` check,
+a stale submission reaches `saveAndFlush`. Hibernate's
+WHERE clause uses the load-time snapshot, the snapshot
+is the row's current version (post concurrent writes),
+and the stale write goes through — the lock is
+defeated. The explicit check is the line that rejects
+the stale submission before it can ever reach the
+flush.
 
-### The `FormVersionApplier` defensive check
+### Why `entity.setVersion` is also called
 
-`FormVersionApplier` throws `IllegalStateException` if the
-entity is not also `Versioned`. This catches the
-class-of-entity mistake (e.g. an entity that extends a
-non-framework base class). The form-DTO-is-not-versioned
-case is silent (no way to detect it without reflection);
-the framework's only defense is documentation and code
-review. The example's integration test
-(`ShellFormControllerIT#update_withStaleVersion_returns409`)
-exercises the path: if the copy is missing, the IT fails
-with a 200 instead of a 409.
+Two reasons:
+
+1. **Documented symmetry.** The form carries a
+   `version` value; the entity carries a `version`
+   value. Copying one onto the other is the obvious
+   thing a reader expects to see. Skipping the call
+   surprises readers and looks like a bug.
+2. **Future-proofing.** A Hibernate release that
+   honours a just-set UUID `@Version` would let the
+   `WHERE version = ?` clause use the just-set value.
+   The explicit equality check still does the work
+   today, but the copy is the line a future release
+   would activate. The contract is the same either
+   way: the service tier copies the form's version
+   onto the entity; the lock fires on the equality
+   check.
+
+### Why no `FormVersionApplier` / `VersionApplier` helper
+
+Earlier sessions added a `FormVersionApplier.applyVersion(form, entity)` helper that wrapped
+`entity.setVersion(form.getVersion())` with a runtime
+`instanceof Versioned` check, and a
+`core.spring.VersionApplier` it delegated to. Both
+helpers are removed. The compiler already knows the
+entity is `Versioned` (it `extends ArchipelagoEntity
+implements Versioned`); the form DTO is a `Versioned`
+by compile-time declaration. The `setVersion` call is
+already strongly typed; wrapping it in a helper whose
+second parameter is `Object` so a runtime `instanceof`
+can fire is a weakly-typed facade over a strong-typed
+operation. It violates the framework's strong-typing
+value (see
+`documentation/architecture/fundamentals.md` §"Framework
+values" → "Strong typing over weak typing"). See
+`dev-log/forms-end-to-end-plan.md` "Framework
+follow-up: remove `VersionApplier` /
+`FormVersioned` / `FormVersionApplier`" for the
+rationale and the full before/after.
 
 ### The 409 envelope
 
@@ -289,11 +345,12 @@ envelope and the dispatcher hook.
 ## Dependency rules
 
 - `core/spring/form` depends on `core/spring` (for the
-  JPA-agnostic `Versioned` marker and `VersionApplier`
-  utility). It does **not** depend on `core/spring/jpa` —
-  forms can be used against non-JPA entities. The
-  `FormExceptionHandler`'s references to JPA exception
-  types (`ObjectOptimisticLockingFailureException`,
+  JPA-agnostic `Versioned` marker interface that form
+  DTOs `implements` directly). It does **not** depend
+  on `core/spring/jpa` — forms can be used against
+  non-JPA entities. The `FormExceptionHandler`'s
+  references to JPA exception types
+  (`ObjectOptimisticLockingFailureException`,
   `StaleObjectStateException`) are `compileOnly` deps
   (the handler compiles against them but does not pull
   Hibernate onto every consumer's runtime classpath).
@@ -312,9 +369,10 @@ envelope and the dispatcher hook.
   request/response binding) is the consumer's job.
 - **Not a JPA-aware entity mapping.** The form DTO is the
   wire shape; the consumer's service tier maps the DTO
-  onto its entity. `FormVersionApplier` is the single
-  point where the framework injects itself into that
-  mapping.
+  onto its entity. The `entity.setVersion(form.getVersion())`
+  copy in the service tier's `update` is the only
+  place the framework's optimistic-locking contract
+  appears in the entity mapping.
 - **Not a React-side library.** `core/react/form` is a
   separate module that consumes the wire shape. The split
   keeps the framework JPA-aware, the React side

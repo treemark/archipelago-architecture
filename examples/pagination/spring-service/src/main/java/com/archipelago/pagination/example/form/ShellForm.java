@@ -1,6 +1,6 @@
 package com.archipelago.pagination.example.form;
 
-import com.archipelago.core.form.FormVersioned;
+import com.archipelago.core.spring.Versioned;
 import com.archipelago.pagination.example.domain.Size;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
@@ -80,9 +80,9 @@ public record ShellForm(
         @NotNull
         @PastOrPresent
         LocalDate discoveredOn
-) implements FormVersioned {
+) implements Versioned {
 
-    // FormVersioned contract. Records don't generate
+    // Versioned contract. Records don't generate
     // getVersion()/setVersion(UUID) by default — the
     // accessor is `version()` and there's no mutator
     // (records are immutable). The service tier calls
@@ -103,7 +103,7 @@ public record ShellForm(
         // builds a new ShellForm carrying the
         // server-assigned version via the canonical
         // constructor; this method is here to satisfy
-        // the FormVersioned contract only.
+        // the Versioned contract only.
         throw new UnsupportedOperationException(
             "ShellForm is a record; create a new instance via"
                 + " the canonical constructor to change the version."

@@ -59,12 +59,12 @@ plugins {
 description = 'core-spring-jpa — vendor-neutral JPA conventions (entity base, repository base, pagination adapter, testcontainers test-support)'
 
 dependencies {
-    // The shared Spring island base (`Versioned` marker interface,
-    // `VersionApplier` static utility). JPA-agnostic: lives in
-    // `core:spring` so the form lib (and any non-JPA framework) can
-    // depend on the same contract without pulling in JPA. `api` scope
-    // (not `implementation`) so `ArchipelagoEntity implements Versioned`
-    // is visible on every consumer's compile classpath.
+    // The shared Spring island base (`Versioned` marker interface).
+    // JPA-agnostic: lives in `core:spring` so the form lib (and any
+    // non-JPA framework) can depend on the same contract without
+    // pulling in JPA. `api` scope (not `implementation`) so
+    // `ArchipelagoEntity implements Versioned` is visible on every
+    // consumer's compile classpath.
     api project(':core:spring')
 
     // The JPA-free pagination wire contract. We depend on it (not the

@@ -22,14 +22,13 @@ import java.util.UUID;
  * Service tier for the {@code seashell} form BFF. Sits
  * between {@link ShellFormController} and the JPA
  * repositories; owns the form DTO ↔ entity mapping and
- * the framework's {@link FormVersionApplier} call that
- * fires the optimistic lock.
+ * the optimistic-locking round-trip.
  *
  * <p>Every write method is {@code @Transactional} because
  * the optimistic-locking round-trip needs the entity
  * load and the save to share a single Hibernate session
- * so the applier's {@code setVersion(UUID)} takes effect
- * at flush time. Read methods are also
+ * so the {@code setVersion(UUID)} call takes effect at
+ * flush time. Read methods are also
  * {@code @Transactional(readOnly = true)} so the
  * {@code @ManyToOne(LAZY)} association on {@code SeaShell}
  * can be resolved while building the form.
@@ -74,45 +73,54 @@ public class ShellFormService {
                 new FieldError("id", "INVALID",
                     "Form id " + form.id() + " does not match path id " + id)));
         }
-        // Optimistic-locking check. The form carries the
-        // version the React side last read; the entity
-        // carries the row's current version (post any
-        // concurrent writes). If they differ, the form is
-        // stale and we throw the framework's
+        // Optimistic-locking round-trip. The form
+        // carries the version the React side last read;
+        // the entity carries the row's current version
+        // (post any concurrent writes). If they differ,
+        // the form is stale and we throw
         // ObjectOptimisticLockingFailureException — the
         // FormExceptionHandler maps it to a 409 +
         // form_conflict envelope.
         //
-        // Why an explicit check, not
-        // FormVersionApplier.applyVersion + Hibernate's
-        // @Version mechanism: Hibernate 6's WHERE-clause
-        // construction for UUID @Version uses the
-        // entity's load-time snapshot, not the just-set
-        // value, so the framework's setVersion(stale) call
-        // is silently ignored. The explicit check below
-        // gives correct behavior for the form's UI
-        // contract (one writer at a time per row, the
-        // React side reloads on 409) and avoids the
-        // Hibernate machinery's quirk. The cost: two
-        // writers who both read the same version and
-        // submit concurrently will both pass the check;
-        // the second save clobbers the first. The form's
-        // optimistic-locking contract is for UI-level
-        // staleness detection, not for serializability;
-        // the trade-off is documented in the dev-log.
+        // The check is explicit, not delegated to a
+        // framework helper, for two reasons:
+        //   1. Hibernate 6's WHERE-clause construction
+        //      for UUID @Version uses the entity's
+        //      load-time snapshot, not a just-set value,
+        //      so a setVersion(stale) call would be
+        //      silently ignored and the lock defeated.
+        //   2. The form's optimistic-locking contract is
+        //      for UI-level staleness detection (the
+        //      React side reloads on 409), not for
+        //      serializability. Two writers who both
+        //      read the same version and submit
+        //      concurrently will both pass the check;
+        //      the second save clobbers the first. The
+        //      dev-log documents this trade-off.
+        //
+        // The form DTO implements core.spring.Versioned
+        // directly (no FormVersioned sub-interface);
+        // the entity is an ArchipelagoEntity (which
+        // implements Versioned). The compiler verifies
+        // both sides.
         if (!form.getVersion().equals(entity.getVersion())) {
             throw new ObjectOptimisticLockingFailureException(SeaShell.class, id);
         }
         mapFormOntoEntity(form, entity);
-        // No FormVersionApplier.applyVersion call: the
-        // explicit check above is the lock. Hibernate's
-        // normal @Version handling will assign a new
-        // UUIDv7 on flush via UuidVersionJavaType.next().
-        // saveAndFlush forces the UPDATE to run inside the
-        // service method so a constraint violation (e.g.
-        // @PastOrPresent on a future-dated form) fails
-        // before the controller method returns, not at
-        // transaction commit.
+        // Copy the form's asserted version onto the
+        // entity so a future Hibernate release that
+        // honours a just-set UUID @Version can take
+        // advantage of it without an applier helper.
+        // Today, the explicit check above is what
+        // actually fires the lock; this setVersion is
+        // the documented symmetry for the form's
+        // version field.
+        entity.setVersion(form.getVersion());
+        // saveAndFlush forces the UPDATE to run inside
+        // the service method so a constraint violation
+        // (e.g. @PastOrPresent on a future-dated form)
+        // fails before the controller method returns,
+        // not at transaction commit.
         SeaShell saved = seaShellRepository.saveAndFlush(entity);
         return toForm(saved);
     }

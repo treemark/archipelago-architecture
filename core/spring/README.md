@@ -14,26 +14,45 @@ form-aware lives in `core:spring:form`.
 | Class / interface | Role |
 |-------------------|------|
 | `SpringLib` | Marker class. Reserved for shared Spring components, base configurations, and common utilities that don't fit any of the JPA / Web / Form siblings. |
-| `Versioned` | Marker interface (`UUID getVersion()`, `void setVersion(UUID)`) for entities that carry the framework's optimistic-locking `@Version` column. JPA-agnostic: `core:spring:jpa`'s `ArchipelagoEntity` implements it; `core:spring:form`'s `FormVersionApplier` requires it on the entity side of the form-update path. |
-| `VersionApplier` | Static utility. The single line (`applyVersion(newVersion, entity)`) any service tier calls before `save` to make the optimistic lock fire. Throws `IllegalStateException` if the entity is not `Versioned`. The form lib's `FormVersionApplier` is a one-line forwarder on top of this. |
+| `Versioned` | Marker interface (`UUID getVersion()`, `void setVersion(UUID)`) for entities that carry the framework's optimistic-locking `@Version` column. JPA-agnostic: `core:spring:jpa`'s `ArchipelagoEntity` implements it; form DTOs `implements Versioned` directly (no form-specific sub-interface). |
 
-## Why these classes live here (not in a dedicated `core/spring/versioned` module)
+## Why `Versioned` lives here
 
 The framework has no other code that needs the
-`Versioned` / `VersionApplier` pair today. Promoting them
-to a new Gradle module would add build-graph complexity
-(modules include, settings, a separate `build.gradle`, a
-separate `version` bump cycle, a separate README) for a
-single interface and a single static utility. A future
-session that grows the contract (e.g. a JPA-agnostic
-audit-timestamp marker, or a non-UUID version column) can
-re-evaluate; the package is small enough that the move is
+`Versioned` contract today. Promoting it to a new
+Gradle module would add build-graph complexity
+(modules include, settings, a separate `build.gradle`,
+a separate `version` bump cycle, a separate README)
+for a single interface. A future session that grows
+the contract (e.g. a JPA-agnostic audit-timestamp
+marker, or a non-UUID version column) can re-evaluate;
+the package is small enough that the move is
 mechanical.
 
 The package — `com.archipelago.core.spring` — is the
 archipelago's "shared Spring island base" namespace. New
 JPA-agnostic, Web-agnostic, Form-agnostic classes that are
 useful to more than one spring subproject belong here.
+
+### What is intentionally NOT here
+
+- **No applier helper.** Earlier sessions added a
+  `VersionApplier` static utility that wrapped
+  `setVersion(UUID)` in a runtime `instanceof Versioned`
+  check, with the second parameter typed `Object` so
+  the check could fire. That class is gone — see
+  `dev-log/forms-end-to-end-plan.md` "Framework
+  follow-up: remove `VersionApplier` /
+  `FormVersioned` / `FormVersionApplier`" for the
+  rationale. The compiler already knows the entity is
+  `Versioned` (it `extends ArchipelagoEntity implements
+  Versioned`); the call site can write
+  `entity.setVersion(uuid)` directly. Helpers that
+  hide a strongly-typed call behind a weakly-typed
+  facade violate the framework's strong-typing value
+  (see `documentation/architecture/fundamentals.md`
+  §"Framework values" → "Strong typing over weak
+  typing").
 
 ## Dependency rules
 
@@ -61,10 +80,18 @@ useful to more than one spring subproject belong here.
 - `core:spring:jpa/README.md` — the JPA integration
   (`ArchipelagoEntity implements Versioned`,
   `UuidVersionJavaType`).
-- `core:spring:form/README.md` — the form integration
-  (`FormVersioned` is a sub-interface of `Versioned`;
-  `FormVersionApplier` is a one-line forwarder on top of
-  `VersionApplier`).
+- `core:spring:form/README.md` — the form integration.
+  Form DTOs `implements Versioned` directly; the
+  service tier does the version copy on the entity
+  (`entity.setVersion(form.getVersion())`) plus an
+  explicit version-equality check that throws
+  `ObjectOptimisticLockingFailureException` on
+  mismatch. See the form README's "Optimistic
+  locking" section for the full mechanism.
 - `dev-log/forms-end-to-end-plan.md` "Framework
   follow-up: `Versioned` extracted to `core:spring`" —
   the rationale for the move.
+- `dev-log/forms-end-to-end-plan.md` "Framework
+  follow-up: remove `VersionApplier` /
+  `FormVersioned` / `FormVersionApplier`" — the
+  rationale for the removal of the helper classes.

@@ -102,7 +102,7 @@ the `/api/seashell` namespace without path collisions.
 | Type-ahead | `GET /api/seashell/form/type-ahead?query=...&pageSize=...` | — | `TypeAheadResponse<BeachOption>` |
 
 The form DTO is `com.archipelago.pagination.example.form.ShellForm`
-(a record that `implements FormVersioned`); the form
+(a record that `implements Versioned`); the form
 metadata is `ShellFormMetadata.DEFINITION`; the service
 tier is `ShellFormService`. The framework's
 `FormExceptionHandler` (auto-discovered from
@@ -112,12 +112,20 @@ maps the five exception types to the `form_validation`
 per-consumer handler is needed.
 
 The optimistic-locking round-trip is the critical path.
-`ShellFormService.update` calls
-`FormVersionApplier.applyVersion(form, entity)` between
-`findById` and `save`; without that call, a stale
-submission silently overwrites a concurrent write. The
-IT in Session 3 (`ShellFormControllerIT`) covers the
-path with a deterministic 200-then-409 sequence.
+`ShellFormService.update` does an explicit
+`form.getVersion().equals(entity.getVersion())` check
+between `findById` and `save`; on mismatch it throws
+`ObjectOptimisticLockingFailureException` (the
+`FormExceptionHandler` maps that to a 409 +
+`form_conflict` envelope). The service tier then
+calls `entity.setVersion(form.getVersion())` to copy
+the form's asserted version onto the entity — that
+copy is the documented symmetry; the explicit check
+is what actually fires the lock. Without the check,
+a stale submission silently overwrites a concurrent
+write. The IT in Session 3 (`ShellFormControllerIT`)
+covers the path with a deterministic 200-then-409
+sequence.
 
 The form's type-ahead endpoint is the
 `SeaShellFormService.getSeashellFormBeachTypeAhead`

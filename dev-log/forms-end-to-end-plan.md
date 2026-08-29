@@ -725,6 +725,162 @@ Postgres):
   in `core/react/form`.
 
 
+## Framework follow-up: remove `VersionApplier`, `FormVersioned`, `FormVersionApplier`
+
+This is a Session 1 follow-up. Session 1 introduced
+`Versioned` + `VersionApplier` in `core:spring` and
+`FormVersioned` + `FormVersionApplier` in `core:spring:form`.
+On review, all three helper classes are unnecessary
+cruft. They violate the framework's strong-typing
+value (see `documentation/architecture/fundamentals.md`
+§"Strong typing over weak typing") and they wrap a
+single strongly-typed call (`entity.setVersion(uuid)`)
+in helpers whose second parameter is `Object` so a
+runtime `instanceof` check can fire. The form's
+optimistic-locking path is now:
+
+```java
+// In the service tier's update method:
+SeaShell entity = seaShellRepository.findById(id).orElseThrow(...);
+if (!form.getVersion().equals(entity.getVersion())) {
+    throw new ObjectOptimisticLockingFailureException(SeaShell.class, id);
+}
+mapFormOntoEntity(form, entity);
+entity.setVersion(form.getVersion());
+SeaShell saved = seaShellRepository.saveAndFlush(entity);
+```
+
+The form DTO implements `core.spring.Versioned` directly
+(no `FormVersioned` sub-interface). The service tier
+calls `entity.setVersion(form.getVersion())` directly
+(no `FormVersionApplier` helper, no `VersionApplier`
+helper, no runtime `instanceof` check). The compiler
+already knows the entity is `Versioned` — it `extends
+ArchipelagoEntity implements Versioned`.
+
+### What the cleanup changes
+
+| Before | After |
+|--------|-------|
+| `core.spring.VersionApplier.applyVersion(uuid, Object)` | (deleted) `entity.setVersion(uuid)` |
+| `core.form.FormVersioned extends Versioned` (no new behaviour) | (deleted) form DTO `implements Versioned` directly |
+| `core.form.FormVersionApplier.applyVersion(FormVersioned, Object)` | (deleted) `entity.setVersion(form.getVersion())` |
+
+### Why this is correct (per the framework values)
+
+- **Strong typing.** A class whose second parameter is
+  `Object` only to enable a runtime `instanceof` check
+  is a weak-typed facade over a strong-typed operation.
+  The compiler can verify the `setVersion` call at the
+  call site; the helper hides that fact.
+- **Single responsibility, no overloading.** The
+  applier is one call wrapped in a one-method class.
+  The wrapping has no semantic value. Every form BFF
+  ends up with a service tier that does
+  `mapFormOntoEntity(form, entity); helper(form, entity);`
+  — the helper does not reduce the line count, and
+  it pushes the type check out of the compiler's reach.
+- **Functional organisation.** The version copy belongs
+  to the service tier's `update` method (the business
+  function), not to a separately-named utility class.
+  A reader who lands on `ShellFormService.update`
+  sees the full optimistic-locking mechanism in one
+  place: load, check, map, copy, save.
+
+### What the cleanup does NOT change
+
+- The `Versioned` JPA-agnostic marker interface
+  (`UUID getVersion()` / `void setVersion(UUID)`) stays
+  in `core:spring`. It is the typed contract every
+  form DTO and every framework-managed entity
+  implements. Removing the helper classes is consistent
+  with the strong-typing value; removing `Versioned`
+  itself is not.
+- The `core:spring:form` library still depends on
+  `core:spring` (for `Versioned`). The dependency graph
+  is unchanged.
+- The `ArchipelagoEntity implements Versioned` design
+  is unchanged. `UuidVersionJavaType` is unchanged.
+- The 409 / `form_conflict` envelope behaviour is
+  unchanged. The example's `ShellFormService.update`
+  already used the explicit version-equality check
+  (because Hibernate 6's UUID `@Version` WHERE-clause
+  construction does not honour the just-set version
+  value the way the applier assumed it did), and that
+  pattern becomes the documented framework contract.
+  The `FormExceptionHandler` mapping is unchanged.
+
+### Future-session note
+
+A future session could codify the version-equality
+check (e.g. as a helper on the form DTO interface, or
+a small `core:spring:form` exception) so every form
+BFF is forced to write it. The explicit pattern is
+the right starting point — a 1-line check is too
+small to abstract today, and a wrong abstraction
+would be a bigger cost than the missing helper.
+The next session that adds a third form BFF should
+revisit.
+
+
+## Framework follow-up: shape the Framework values section
+
+After the previous session landed the "Framework values"
+section in `documentation/architecture/fundamentals.md` and
+the "Architectural values" rule in `AGENTS.md`, the user
+reviewed the section in a follow-up session and:
+
+1. **Added a ninth value: "Decoupled code vs Coupled".**
+   The framework generally prefers decoupling; the value
+   documents the `@Transactional` / `TransactionTemplate`
+   carve-out as a documented exception. The previous
+   draft treated the carve-out as the lead, which read
+   as the framework being *against* decoupling; the
+   rewrite inverts the order (default rule = decouple,
+   exception = couple when exactly one implementation)
+   and adds role-based access control as the
+   default-rule example that exercises injected
+   interfaces and annotation-driven policy. The
+   "coupling to a concrete" position is still the
+   framework's preferred behaviour in the
+   `TransactionTemplate` case; the rewrite makes that
+   an explicit, named exception rather than the
+   headline.
+2. **Tightened the lead-in of the Framework values
+   section.** The original lead-in said each value is
+   "the framework's load-bearing criterion for code
+   review". The rewrite makes the conditional /
+   trade-off framing explicit at the top: the
+   framework does not assert any opinion is
+   universally correct; each value names a default
+   plus the trade-off that would justify deviating
+   from it. This makes the "(with a documented
+   exception)" parenthetical on the new value
+   consistent with how all other values are read
+   rather than reading as a special case.
+
+The substantive work this session was a docs polish
+only — no source files changed, no Gradle rebuild
+needed. The `compileJava` checks still pass as a
+sanity check.
+
+### What the cleanup does NOT change
+
+- The eight prior values and their order in the
+  section are unchanged.
+- The "Documented exception" framing for the new
+  value is the same logical shape as the other
+  values' "framework opinion" framing; the lead-in
+  edit makes that consistent.
+- AGENTS.md §"Architectural values" already says a
+  change that violates a value should be
+  "explicitly justified against the trade-off it
+  accepts"; the lead-in edit in `fundamentals.md`
+  points at that AGENTS.md rule so a reader
+  arriving at `fundamentals.md` from any direction
+  finds the same rule in both places.
+
+
 ## Change log
 
 | File | Date/Time (EDT) | Description |
@@ -770,4 +926,20 @@ Postgres):
 | `examples/pagination/spring-service/src/main/java/com/archipelago/pagination/example/form/ShellFormController.java` | 2026-08-28 16:30 | New. `@RequestMapping("/api/seashell/form")`, `@Tag(name = "SeaShellForm", ...)`. Seven endpoints: `postSeashellForm`, `getSeashellFormById`, `putSeashellFormById`, `deleteSeashellFormById`, `postSeashellFormValidate`, `getSeashellFormMeta`, `getSeashellFormBeachTypeAhead`. The `X-Archipelago-Form-Intent` header is parsed on the 5 relevant endpoints. |
 | `examples/pagination/spring-service/src/main/java/com/archipelago/pagination/example/domain/BeachRepository.java` | 2026-08-28 16:30 | Edited. Added two Spring Data derived queries: `findByNameContainingIgnoreCaseOrderByNameAsc(name, pageable)` and `findAllByOrderByNameAsc(pageable)`. Used by the form's type-ahead endpoint. |
 | `examples/pagination/README.md` | 2026-08-28 16:30 | Edited. Status block now mentions the form BFF. New "Form endpoints" section with the seven-endpoint table, the per-tag SDK mapping (`SeaShellFormService`), and a note that the form's type-ahead path is `/api/seashell/form/type-ahead`. |
+| `dev-log/forms-end-to-end-plan.md` | 2026-08-28 20:16 | Edited. New "Framework follow-up: remove `VersionApplier`, `FormVersioned`, `FormVersionApplier`" section. Documents why the three helper classes are unnecessary cruft and what the direct `entity.setVersion(form.getVersion())` pattern replaces them with. |
+| `core/spring/src/main/java/com/archipelago/core/spring/VersionApplier.java` | 2026-08-28 20:16 | Deleted. The single-line static utility wrapped a `Versioned` instance's `setVersion(UUID)` behind an `Object`-typed second parameter + a runtime `instanceof` check. Removed per the framework's strong-typing value. |
+| `core/spring/form/src/main/java/com/archipelago/core/form/FormVersionApplier.java` | 2026-08-28 20:16 | Deleted. Was a one-line forwarder to `core.spring.VersionApplier`. Both gone; the service tier calls `entity.setVersion(form.getVersion())` directly. |
+| `core/spring/form/src/main/java/com/archipelago/core/form/FormVersioned.java` | 2026-08-28 20:16 | Deleted. Was a sub-interface of `core.spring.Versioned` that added no behaviour. Form DTOs now `implements Versioned` directly. |
+| `core/spring/README.md` | 2026-08-28 20:16 | Edited. `VersionApplier` row removed from class summary table; "Why these classes live here" section rewritten to focus on `Versioned` alone; See-also cross-references to `FormVersionApplier` removed. |
+| `core/spring/form/README.md` | 2026-08-28 20:16 | Edited. `FormVersioned` and `FormVersionApplier` rows removed from class summary table. "Optimistic locking" section rewritten to document the direct `entity.setVersion(form.getVersion())` pattern (matching what `ShellFormService.update` already did). "What this module is NOT" and "Dependency rules" prose references to the appliers removed. |
+| `core/spring/form/build.gradle` | 2026-08-28 20:16 | Edited. Javadoc-style dep comments lose the `VersionApplier` / `FormVersionApplier` references. The `api project(':core:spring')` line is unchanged (still needed for the `Versioned` interface). |
+| `core/spring/jpa/README.md` | 2026-08-28 20:16 | Edited. Single `FormVersionApplier` reference in the JPA-agnostic discussion rewritten to reference `Versioned` directly. |
+| `examples/pagination/README.md` | 2026-08-28 20:16 | Edited. The "Form BFF" section's optimistic-locking paragraph rewritten: was `FormVersionApplier.applyVersion(form, entity)` between `findById` and `save`; now `entity.setVersion(form.getVersion())` plus an explicit `form.getVersion().equals(entity.getVersion())` check that throws `ObjectOptimisticLockingFailureException` on mismatch (matches what `ShellFormService.update` actually does). |
+| `examples/pagination/spring-service/src/main/java/com/archipelago/pagination/example/form/ShellForm.java` | 2026-08-28 20:16 | Edited. `implements FormVersioned` → `implements Versioned`; import switched from `com.archipelago.core.form.FormVersioned` to `com.archipelago.core.spring.Versioned`; the inline `getVersion()` / `setVersion(UUID)` Javadoc rewritten to reference `Versioned` instead of `FormVersioned`. |
+| `examples/pagination/spring-service/src/main/java/com/archipelago/pagination/example/form/ShellFormService.java` | 2026-08-28 20:16 | Edited. The two Javadoc / inline comment blocks that reference `FormVersionApplier` removed. The class Javadoc loses the `{@link FormVersionApplier}` reference and the "fires the optimistic lock" sentence that named the helper. The `update` method's "Why an explicit check, not `FormVersionApplier.applyVersion`" comment becomes the documented contract (the explicit check is the lock); the "No `FormVersionApplier.applyVersion` call" comment is removed (no comment needed once the helper no longer exists). |
+| `documentation/architecture/fundamentals.md` | 2026-08-28 20:16 | Edited. New "Framework values" section added at the top of the document (after "The Archipelago Metaphor", before "Module Types"), with eight value subsections: Modularity, Functional Organization, TDD (integration tests within an island), Strong Typing (the load-bearing one for the form-applier cleanup), Single Responsibility, Consumer-Driven APIs (BFF), Local Development, and Vertical vs Horizontal features. Two of the values (Functional Organization and BFF) cross-link to the existing deeper treatments in the "Key Principles" section; the other six are new. |
+| `documentation/architecture/Architectural-value-sliders.md` | 2026-08-28 20:16 | Deleted. The eight value sliders (Modularity vs Monolith, Functional vs Taxonomy organization, TDD integration vs unit, Strong vs Weak typing, Single Responsibility vs Overloading, Interface Segregation vs General-Purpose, Local vs Cloud dev, Vertical vs Horizontal features) and the "Consumer-Driven APIs vs Resource-Driven" value were merged into `documentation/architecture/fundamentals.md` as the "Framework values" section. The merge drops the "Interface Segregation vs General-Purpose" slider (it was duplicating the BFF value) and lightly editorialises the surviving sliders so they read like the rest of `fundamentals.md` (named anchors, "Framework opinion" called out uniformly, cross-links to the deeper "Key Principles" sections that already cover BFF and Functional Organization). |
+| `AGENTS.md` | 2026-08-28 20:16 | Edited. New "Architectural values" rule (rule 2) added between the read-before-edit rule (rule 1) and the plan format rule (rule 3). Points agents at `documentation/architecture/fundamentals.md` §"Framework values" as the source of truth for the framework's opinions (the eight load-bearing criteria enumerated above). Makes the rule visible to any agent reading AGENTS.md at the start of a session; agents are expected to read the "Framework values" section before proposing a change. |
+| `documentation/architecture/fundamentals.md` | 2026-08-28 20:30 | Edited. New value "Decoupled code over coupled code (with a documented exception)" replaces the user-added "Decoupled code vs Coupled" draft. The default rule is decoupling (via injected interfaces or annotation-driven policy with an interceptor); the `@Transactional` / `TransactionTemplate` carve-out is the documented exception, and role-based access control is the default-rule example. The lead-in of the "Framework values" section is tightened to make the conditional / trade-off framing explicit at the top: each value names a default plus the trade-off that would justify deviating from it, and a change that violates a value should be rejected or accompanied by a written justification (cross-references AGENTS.md §"Architectural values"). |
+| `dev-log/forms-end-to-end-plan.md` | 2026-08-28 20:30 | Edited. New "Framework follow-up: shape the Framework values section" subsection appended, plus a new change-log entry recording the rewrite of the ninth value and the lead-in tightening. |
 

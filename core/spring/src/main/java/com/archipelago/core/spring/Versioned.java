@@ -12,9 +12,10 @@ import java.util.UUID;
  * (which implements this interface on {@code ArchipelagoEntity}
  * and wires Hibernate's {@code UuidVersionJavaType}); the
  * form-side optimistic-locking contract lives in
- * {@code core:spring:form} (which uses this interface to copy
- * a form DTO's version onto its backing entity via
- * {@link VersionApplier}).
+ * {@code core:spring:form} (form DTOs {@code implements
+ * Versioned} directly — no form-specific sub-interface — and
+ * the service tier does the version copy on the entity via
+ * {@code entity.setVersion(form.getVersion())}).
  *
  * <p>The interface exists to give the form lib a typed
  * contract: "copy the form's version onto this entity's
@@ -22,7 +23,7 @@ import java.util.UUID;
  * required because Hibernate's {@code @Version} column is
  * normally read-only from the application layer (it advances
  * automatically on flush), and copying a stale value from the
- * form onto it is exactly how the optimistic lock fires. See
+ * form onto it is part of the optimistic-lock round-trip. See
  * {@code core/spring/form/README.md} "Optimistic locking" for
  * the full mechanism and the consequences of forgetting the
  * copy.
@@ -47,12 +48,16 @@ public interface Versioned {
 
     /**
      * Set the value of the entity's {@code @Version} column.
-     * Normally called by the framework's
-     * {@link VersionApplier} on the way into a write — the
-     * JPA layer does not allow application code to set the
-     * version freely, but the applier runs before the
-     * persistence-context flush, so the assignment takes effect
-     * and Hibernate's {@code WHERE version = ?} clause uses it.
+     * Normally called by the service tier on the way into a
+     * write — the JPA layer does not allow application code to
+     * set the version freely outside of a persistence-context
+     * flush, but the service tier's call runs before the flush,
+     * so the assignment takes effect and Hibernate's
+     * {@code WHERE version = ?} clause can use it. (Today the
+     * form lib's explicit version-equality check is what
+     * actually fires the lock; the copy remains the documented
+     * symmetry and a future-proofing hook for any Hibernate
+     * release that honours a just-set UUID {@code @Version}.)
      */
     void setVersion(UUID version);
 }

@@ -21,15 +21,18 @@ service in the archipelago should follow:
 ## Dependency policy
 
 - **Depends on `core:spring` for the `Versioned` contract.**
-  The `Versioned` marker interface and the `VersionApplier`
-  static utility are JPA-agnostic and live in
-  `core:spring`. `ArchipelagoEntity implements Versioned`;
-  the JPA `@Version` integration (via `UuidVersionJavaType`)
-  is this module's contribution on top of the JPA-agnostic
-  contract. A future non-JPA persistence module (e.g. a
-  Mongo or JDBC adapter) would also implement `Versioned`
-  on its entities, and `core:spring:form`'s
-  `FormVersionApplier` would work against them unchanged.
+  The `Versioned` marker interface is JPA-agnostic and
+  lives in `core:spring`. `ArchipelagoEntity implements
+  Versioned`; the JPA `@Version` integration (via
+  `UuidVersionJavaType`) is this module's contribution
+  on top of the JPA-agnostic contract. A future
+  non-JPA persistence module (e.g. a Mongo or JDBC
+  adapter) would also implement `Versioned` on its
+  entities, and form DTOs that use that module's
+  entities would work against them unchanged — the
+  service tier's `entity.setVersion(form.getVersion())`
+  is the same strongly-typed call regardless of which
+  persistence engine backs the entity.
 - **Vendor-neutral.** No JDBC driver, no `flyway-database-<vendor>`
   module, no `@Container PostgreSQLContainer`. The consuming service
   picks its own database.
