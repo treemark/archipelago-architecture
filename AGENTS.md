@@ -32,28 +32,6 @@ code style are the source of truth for code review. Before
 proposing or accepting a change, read the **Framework values**
 section of
 [`documentation/architecture/fundamentals.md`](documentation/architecture/fundamentals.md#framework-values).
-The values are load-bearing criteria: a proposed change that
-violates one should be rejected or explicitly justified against
-the trade-off it accepts. The categories the framework has
-opinions on are:
-
-- Modularity over monolithic (the archipelago pattern)
-- Functional organization over taxonomic organization
-- TDD: integration tests within an island over pure unit tests with mocks
-- Strong typing over weak typing
-- Single responsibility over class overloading
-- Consumer-driven APIs over resource-driven APIs (BFF)
-- Local development over cloud development
-- Vertical features over horizontal features (when in doubt)
-
-The in-depth treatments of two of these values (the BFF
-pattern and the type-at-high-levels / feature-at-low-levels
-organisation) live in the `Key Principles` section of
-`fundamentals.md`. The "Framework values" section is the
-*opinions*; the deeper sections are the *mechanisms* that
-put the opinions into practice. A change that violates an
-opinion should either re-state the opinion or re-state the
-mechanism; it should not silently route around either.
 
 ## 3. Plan format for agents
 
@@ -90,8 +68,6 @@ Example entry:
 This field must appear in every plan. If you cannot fill it in honestly, you are not ready to edit.
 
 If you can’t produce a plan at this level, you’re not ready to edit.
-
-
 
 ## 4. Conflicts and gaps
 

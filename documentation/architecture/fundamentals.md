@@ -96,8 +96,8 @@ the database. Mocks are reserved for *external* dependencies
 (third-party APIs, message brokers, the framework's own
 side-effects); mocks of classes *inside the same island* are
 a regression risk because they validate the call sites but
-not the actual behaviour of the mocked code. When a function
-needs a database, the test should use a containerised database
+not the actual behavior of the mocked code. When a function
+needs a database, the test should use a containerized database
 representative of production — see the framework's
 `TestcontainersSupport` (the `:core:spring:jpa` JPA lib ships
 a `TestcontainersSupport` composed annotation; a non-JPA
@@ -221,7 +221,7 @@ information gets pushed out of the compiler's reach.
 **Framework opinion.** Many client-specific interfaces are
 better than one general-purpose interface. It is worth
 creating more targeted endpoints, rather than trying to reuse
-an existing generalised one. The Backend-for-Frontend
+an existing generalized one. The Backend-for-Frontend
 pattern is the operational expression of this value: each
 front-end component gets a dedicated BFF that aggregates
 downstream services, transforms the data into a
@@ -291,15 +291,15 @@ met do we provision cloud resources.
   developers to maintain complex local setups or expensive
   hardware.
 
-### Vertical features over horizontal features (when in doubt)
+### Vertical features and horizontal features
 
-**Framework opinion.** Vertical features (a single business
-function delivered end-to-end across the layers) and
-horizontal features (cross-cutting concerns like
-authorisation, logging, monitoring, transactional control,
-pagination, validation) are *not* in contention — they serve
-different purposes and must be kept separate. The opinion
-the framework takes is on the *organisation* of horizontals:
+**Framework opinion.** Vertical features are a business
+functions delivered end-to-end across the layers. 
+Horizontal features are cross-cutting concerns like authentication
+authorization, logging, monitoring, transactional control,
+pagination, validation. These are *not* in contention — they serve
+different purposes and should not be mixed in the same code. The opinion
+the framework takes is on the *organization* of horizontals:
 a horizontal feature should be kept as generic as possible
 and applicable to a wide range of verticals. Horizontals are
 strong candidates for inclusion as core libraries in the
