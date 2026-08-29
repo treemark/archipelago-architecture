@@ -6,7 +6,7 @@ Monolithic architecture is the natural outcome of a lack of modularity in softwa
 ## Monolithic position
 A monolithic architecture reduces operational complexity by consolidating all functionality into a single deployable unit. There is no network latency between components, no distributed transaction coordination, and no versioning mismatches between services. Debugging is simpler because the entire call stack is visible in one process. For smaller teams or early-stage products, the overhead of maintaining multiple repositories, CI/CD pipelines, and service meshes often outweighs the theoretical benefits of modularity. A well-structured monolith with clear internal boundaries can be modularized later when the need arises.
 ## Framework opinion
-Archipelago architecture favors small layered monoliths that have little to no external dependencies called Islands. Avoiding the 'distributed monolith' is of paramount importance. This is achieved by avoiding synchronous calls between islands whenever possible and relying on asynchronous data replication powered by change data capture techniques.
+Archipelago architecture favors small modular layered monoliths that have minimal external dependencies called Islands. Avoiding the 'distributed monolith' is of paramount importance. This is achieved by avoiding synchronous calls between islands whenever possible and relying on asynchronous data replication powered by change data capture techniques.
 
 # Functional Organization vs taxonomy organization
 ## Functional organization position
