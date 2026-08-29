@@ -1,5 +1,6 @@
 package com.archipelago.core.jpa.entity;
 
+import com.archipelago.core.spring.Versioned;
 import jakarta.persistence.Column;
 import jakarta.persistence.EntityListeners;
 import jakarta.persistence.GeneratedValue;

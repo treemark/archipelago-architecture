@@ -41,10 +41,14 @@ import java.util.UUID;
  *
  * <p>Note: only extends {@link ArchipelagoEntity} subclasses.
  * Every {@link ArchipelagoEntity} is implicitly
- * {@link com.archipelago.core.jpa.entity.Versioned}; the framework
+ * {@link com.archipelago.core.spring.Versioned}; the framework
  * no longer supports a {@code Long @Version} variant (see
  * {@code dev-log/forms-end-to-end-plan.md} "Concurrent cleanup:
  * {@code LongVersionedEntity} removal" for the rationale).
+ * The {@code Versioned} marker itself lives in
+ * {@code core:spring} (JPA-agnostic), not in
+ * {@code core:spring:jpa}, so the form lib can depend on the
+ * same contract without pulling in JPA.
  */
 @NoRepositoryBean
 public interface ArchipelagoJpaRepository<T extends ArchipelagoEntity>

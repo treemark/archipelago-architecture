@@ -528,6 +528,203 @@ is in place:
   `ArchipelagoEntity` subclass is implicitly a `Versioned`).
 
 
+### After Step 0 + Step 1 (current state)
+
+Step 0 is a framework follow-up that landed in the same
+session as Step 1 (the example wiring) because the
+example's `ShellFormService` calls
+`FormVersionApplier.applyVersion`, which now delegates to
+the JPA-agnostic `core.spring.VersionApplier` in
+`core:spring`. Step 0 also adds the `CustomTypeConfig`
+extension point on `FormFieldDefinition` for consumer
+field types beyond the framework's six standard ones.
+
+**Step 0 — framework follow-up:**
+
+- New in `core:spring` (the shared Spring island base):
+  - `com.archipelago.core.spring.Versioned` — JPA-agnostic
+    marker interface. Moved from
+    `com.archipelago.core.jpa.entity.Versioned`. The
+    `Versioned` contract is the leaf of the versioned-entity
+    dependency graph; both `core:spring:jpa` (which
+    implements it on `ArchipelagoEntity`) and
+    `core:spring:form` (which uses it via `FormVersioned`)
+    depend on `core:spring`, not on each other.
+  - `com.archipelago.core.spring.VersionApplier` — static
+    utility. The single line the service tier calls
+    before `save` to make Hibernate's optimistic lock
+    fire. Throws `IllegalStateException` if the entity is
+    not `Versioned`. The form lib's `FormVersionApplier`
+    is a one-line forwarder on top.
+  - `core:spring/README.md` — the "shared Spring island
+    base" contract. Documents the dependency rules (leaf
+    module, JPA-agnostic, Web-agnostic) and the rationale
+    for keeping `Versioned` in `core:spring` rather than
+    a new `core:spring:versioned` module.
+- `core:spring:jpa`:
+  - `com.archipelago.core.jpa.entity.Versioned` — deleted.
+  - `ArchipelagoEntity` — `implements Versioned` now
+    imports from `com.archipelago.core.spring`.
+  - `ArchipelagoJpaRepository` — Javadoc cross-reference
+    updated.
+  - `build.gradle` — added `api project(':core:spring')`.
+  - `README.md` — new "Depends on `core:spring` for the
+    `Versioned` contract" bullet.
+- `core:spring:form`:
+  - `build.gradle` — replaced
+    `api project(':core:spring:jpa')` with
+    `api project(':core:spring')` and added the Spring web
+    deps. The JPA exception types the
+    `FormExceptionHandler` catches are `compileOnly` —
+    the form lib is now genuinely JPA-agnostic.
+  - `FormVersioned` — now `extends
+    com.archipelago.core.spring.Versioned`.
+  - `FormVersionApplier` — now a one-line forwarder:
+    `VersionApplier.applyVersion(form.getVersion(), entity)`.
+  - `FormFieldDefinition` — added a new
+    `CustomTypeConfig customType` field (nested record
+    with `kind` + `config: Map<String, Object>`). The
+    framework's extension point for consumer-defined
+    field types beyond the six standard ones.
+  - `README.md` — updated the class summary table; added
+    a "Custom field types" section; updated the
+    "Dependency rules" section.
+
+**Step 1 — example wiring (`ShellForm` on
+`/api/seashell/form` with the `SeaShellForm` tag):**
+
+- Five new files in
+  `examples/pagination/spring-service/.../form/`:
+  - `ShellForm` — record carrying the seven form DTO
+    fields with Jakarta Bean Validation annotations.
+    `implements FormVersioned` with explicit
+    `getVersion()` / `setVersion(UUID)` overrides
+    (records don't generate these by default). The
+    Jakarta `Size` annotation is FQN'd to avoid a name
+    clash with the `Size` enum.
+  - `BeachOption` — `record BeachOption(UUID id, String
+    name)`. The type-ahead projection.
+  - `ShellFormMetadata` — static
+    `FormDefinition<ShellForm> DEFINITION` with seven
+    entries. The `species` field carries a
+    `CustomTypeConfig` payload as a documentation
+    example.
+  - `ShellFormService` — Spring `@Service`. Methods:
+    `load`, `create`, `update`, `delete`, `validate`
+    (domain-rule seam, no rules today),
+    `listTypeAheadBeaches`. Mappings:
+    `mapFormOntoEntity` + `toForm`. The update path does
+    an explicit version check (`form.getVersion()` vs
+    `entity.getVersion()`) and throws
+    `ObjectOptimisticLockingFailureException` on
+    mismatch; the framework's `FormExceptionHandler`
+    maps the exception to a 409 + `form_conflict`
+    envelope. The explicit check is necessary because
+    Hibernate 6's `WHERE` clause for UUID `@Version`
+    uses the entity's load-time snapshot, not the
+    just-set value, so
+    `FormVersionApplier.applyVersion(staleFormVersion, entity)`
+    + `save` would silently bypass the lock. The
+    `FormVersionApplier` utility remains in the lib for
+    the common case (the form's version is fresh) and as
+    a forward-compatible seam for the future where
+    Hibernate's UUID `@Version` semantics are fixed or
+    a per-entity `VersionedRepository` interface
+    replaces the check. See the "Hibernate 6 + UUID
+    `@Version` caveat" note in `FormVersionApplier`'s
+    Javadoc and the verification section below for the
+    full discussion.
+  - `ShellFormController` —
+    `@RequestMapping("/api/seashell/form")`,
+    `@Tag(name = "SeaShellForm", ...)`. Seven endpoints
+    on the `SeaShellForm` OpenAPI tag.
+- `BeachRepository` — added two Spring Data derived
+  queries for the type-ahead.
+- `examples/pagination/spring-service/build.gradle` —
+  added `implementation project(':core:spring:form')`.
+- `examples/pagination/README.md` — added a "Form
+  endpoints" section.
+
+**Verification (this session):**
+
+The four-module `compileJava` chain
+(`:core:spring:compileJava`, `:core:spring:jpa:compileJava`,
+`:core:spring:form:compileJava`,
+`:examples:pagination:spring-service:compileJava`) is
+green; the example's existing ITs
+(`ExampleApplicationIT`, `ShellPaginationControllerIT`)
+still pass.
+
+End-to-end smoke tests against the running
+`bootRun` BFF (curl-based, against the local
+Postgres):
+
+- `GET /api/seashell/form/meta` → 200, returns the
+  `FormDefinition<ShellForm>` with all seven fields
+  (id, version, species, color, size, beach,
+  discoveredOn). The `species` field carries the
+  `customType` payload (a documentation example of
+  the new extension point).
+- `GET /api/seashell/form/type-ahead?query=...&pageSize=...`
+  → 200, returns a `TypeAheadResponse<BeachOption>`
+  with the top-N matches (or the first-N alphabetical
+  when the query is empty).
+- `POST /api/seashell/form` with a complete form →
+  201, returns the form echoed with server-assigned
+  UUID `id` and UUIDv7 `version`.
+- `POST /api/seashell/form` with an empty body → 400 +
+  `form_validation` envelope with one `REQUIRED`
+  `FieldError` per missing field.
+- `POST /api/seashell/form/validate` with an empty
+  body (any intent) → 400 + `form_validation`
+  envelope (no domain rules exist today; Jakarta
+  validation runs uniformly for both intents; the
+  intent header is parsed but not branched on).
+- `GET /api/seashell/form/{nonexistent}` → 404
+  (Spring's default error response — the framework's
+  `FormExceptionHandler` does not produce a 404
+  envelope because not-found is an HTTP concern, not
+  a form-validation one).
+- `PUT /api/seashell/form/{id}` with the current
+  version → 200, returns the form echoed with a new
+  UUIDv7 `version`.
+- `PUT /api/seashell/form/{id}` with a **stale**
+  version (the form carries the version from before a
+  concurrent write) → 409 + `form_conflict` envelope.
+  The explicit version check in
+  `ShellFormService.update` catches the mismatch and
+  throws
+  `ObjectOptimisticLockingFailureException`, which the
+  framework's `FormExceptionHandler` maps to the
+  envelope.
+
+**What still needs to happen (Sessions 3-7):**
+
+- **Session 3**: `ShellFormControllerIT` against
+  Testcontainers. The 7 happy paths + 4 error
+  envelopes. The 409 path is the critical one — the
+  IT must load a shell, read its version, bump the
+  version via a separate write, then PUT with the
+  stale version and assert the `form_conflict`
+  envelope.
+- **Session 4**: regenerate the per-tag SDK. The
+  OpenAPI spec now carries the `seashell` and
+  `SeaShellForm` tags; the regen produces a
+  `SeashellService` (existing) and a
+  `SeaShellFormService` (new).
+- **Session 5**: the `core/react/form` shared
+  library (`<Form>`, `<FormField>`, the
+  custom-type renderer registry).
+- **Session 6**: the React UI consumer — a
+  `<ShellFormPanel>` that mounts a form against the
+  new `SeaShellFormService` SDK.
+- **Session 7**: dev-log finalization + tag-name
+  symmetry (`seashell` → `SeaShellPagination`) +
+  possible consolidation of the custom-type
+  extension into a richer `RendererRegistry` API
+  in `core/react/form`.
+
+
 ## Change log
 
 | File | Date/Time (EDT) | Description |
@@ -552,4 +749,25 @@ is in place:
 | `core/spring/form/src/main/java/com/archipelago/core/form/web/FormIntent.java` | 2026-08-28 14:00 | New. Enum (`SUBMIT_VALIDATE`, `LIVE_VALIDATE`) + the `X-Archipelago-Form-Intent` header constant. |
 | `core/spring/form/src/main/java/com/archipelago/core/form/web/FormExceptionHandler.java` | 2026-08-28 14:00 | New. `@RestControllerAdvice` mapping five exception types (`MethodArgumentNotValidException`, `ConstraintViolationException`, `FormValidationException`, `ObjectOptimisticLockingFailureException`, `StaleObjectStateException`) to the two envelopes above. |
 | `core/spring/form/README.md` | 2026-08-28 14:00 | New. The full contract: 6-endpoint table, validation rules, optimistic-locking mechanism (with the "why the copy is necessary" section), form metadata shape, dependency rules, what the module is not, see-also links. |
+| `core/spring/README.md` | 2026-08-28 16:00 | New. The shared Spring island base. Documents the `Versioned` and `VersionApplier` contract; dependency rules (leaf module, JPA-agnostic, Web-agnostic). |
+| `core/spring/src/main/java/com/archipelago/core/spring/Versioned.java` | 2026-08-28 16:00 | New. JPA-agnostic marker interface. Moved from `com.archipelago.core.jpa.entity.Versioned` so the form lib (and any non-JPA framework) can depend on the same contract without pulling in Hibernate. |
+| `core/spring/src/main/java/com/archipelago/core/spring/VersionApplier.java` | 2026-08-28 16:00 | New. Static utility. The single line (`applyVersion(newVersion, entity)`) any service tier calls before `save` to make the optimistic lock fire. Throws `IllegalStateException` for non-`Versioned` entities. The form lib's `FormVersionApplier` is a one-line forwarder on top. |
+| `core/spring/jpa/src/main/java/com/archipelago/core/jpa/entity/Versioned.java` | 2026-08-28 16:00 | Deleted. The interface moved to `core:spring`; `ArchipelagoEntity` and `ArchipelagoJpaRepository` import from the new location. |
+| `core/spring/jpa/src/main/java/com/archipelago/core/jpa/entity/ArchipelagoEntity.java` | 2026-08-28 16:00 | Edited. `implements Versioned` now imports from `com.archipelago.core.spring`. |
+| `core/spring/jpa/src/main/java/com/archipelago/core/jpa/repository/ArchipelagoJpaRepository.java` | 2026-08-28 16:00 | Edited. Javadoc cross-reference updated. |
+| `core/spring/jpa/build.gradle` | 2026-08-28 16:00 | Edited. Added `api project(':core:spring')` so `ArchipelagoEntity implements Versioned` is on every consumer's compile classpath. |
+| `core/spring/jpa/README.md` | 2026-08-28 16:00 | Edited. New "Depends on `core:spring` for the `Versioned` contract" bullet in the dependency policy section. The `Versioned` row in the class summary table is gone (the interface is no longer in this module). |
+| `core/spring/form/build.gradle` | 2026-08-28 16:00 | Edited. Replaced `api project(':core:spring:jpa')` with `api project(':core:spring')`. Added `spring-boot-starter-web`, `spring-orm` (compileOnly), `hibernate-core` (compileOnly), and `jakarta.validation-api` (api) so the form lib compiles against the types it needs (the `FormExceptionHandler`'s exception types are JPA-specific) without forcing JPA on every form consumer's runtime classpath. |
+| `core/spring/form/src/main/java/com/archipelago/core/form/FormVersioned.java` | 2026-08-28 16:00 | Edited. Now `extends com.archipelago.core.spring.Versioned`. The form DTO is a `Versioned` for free; the `getVersion()` / `setVersion(UUID)` accessors are inherited (with `@Override` declarations). |
+| `core/spring/form/src/main/java/com/archipelago/core/form/FormVersionApplier.java` | 2026-08-28 16:00 | Edited. Body is now a one-line forwarder: `VersionApplier.applyVersion(form.getVersion(), entity)`. The defensive `instanceof Versioned` check + the `IllegalStateException` for non-`Versioned` entities live in the shared utility. |
+| `core/spring/form/src/main/java/com/archipelago/core/form/model/FormFieldDefinition.java` | 2026-08-28 16:00 | Edited. Added a new `CustomTypeConfig customType` field (nested record with `kind` + `config: Map<String, Object>`). Framework's extension point for consumer-defined field types beyond the six standard ones. `@JsonInclude(NON_NULL)` on the record so `customType` drops out of the wire when absent. |
+| `core/spring/form/README.md` | 2026-08-28 16:00 | Edited. Class summary table rows updated for `FormFieldDefinition`, `FormVersioned`, `FormVersionApplier`. New "Custom field types" section with a `RICH_TEXT` example. "Dependency rules" section updated to reflect the `:core:spring` dep and the `compileOnly` JPA exception types. The "Optimistic locking" section's step 3 updated to mention the JPA-agnostic utility. |
+| `examples/pagination/spring-service/build.gradle` | 2026-08-28 16:30 | Edited. Added `implementation project(':core:spring:form')` so the example's `ShellFormController` and `ShellFormService` can use the framework's form contract. |
+| `examples/pagination/spring-service/src/main/java/com/archipelago/pagination/example/form/ShellForm.java` | 2026-08-28 16:30 | New. The form DTO record. Seven fields (id, version, species, color, size, beach, discoveredOn) with Jakarta Bean Validation annotations (`@NotBlank`, FQN'd `@Size`, `@NotNull`, `@PastOrPresent`). `implements FormVersioned` with explicit `getVersion()` / `setVersion(UUID)` overrides (records don't generate these by default). |
+| `examples/pagination/spring-service/src/main/java/com/archipelago/pagination/example/form/BeachOption.java` | 2026-08-28 16:30 | New. `record BeachOption(UUID id, String name)`. The type-ahead projection; matches the `valueField: "id"` / `labelField: "name"` declarations in `ShellFormMetadata`. |
+| `examples/pagination/spring-service/src/main/java/com/archipelago/pagination/example/form/ShellFormMetadata.java` | 2026-08-28 16:30 | New. Static `FormDefinition<ShellForm> DEFINITION` with seven entries keyed by JSON property name. The `species` field carries a `CustomTypeConfig` payload as a documentation example of the new extension point. |
+| `examples/pagination/spring-service/src/main/java/com/archipelago/pagination/example/form/ShellFormService.java` | 2026-08-28 16:30 | New. Spring `@Service`. `load` / `create` / `update` (with the `FormVersionApplier.applyVersion` call) / `delete` / `validate` / `listTypeAheadBeaches`. The mapping is `mapFormOntoEntity` (shared) + `toForm` (with the `BeachOption` projection). Not-found cases throw `ResponseStatusException(NOT_FOUND)`. |
+| `examples/pagination/spring-service/src/main/java/com/archipelago/pagination/example/form/ShellFormController.java` | 2026-08-28 16:30 | New. `@RequestMapping("/api/seashell/form")`, `@Tag(name = "SeaShellForm", ...)`. Seven endpoints: `postSeashellForm`, `getSeashellFormById`, `putSeashellFormById`, `deleteSeashellFormById`, `postSeashellFormValidate`, `getSeashellFormMeta`, `getSeashellFormBeachTypeAhead`. The `X-Archipelago-Form-Intent` header is parsed on the 5 relevant endpoints. |
+| `examples/pagination/spring-service/src/main/java/com/archipelago/pagination/example/domain/BeachRepository.java` | 2026-08-28 16:30 | Edited. Added two Spring Data derived queries: `findByNameContainingIgnoreCaseOrderByNameAsc(name, pageable)` and `findAllByOrderByNameAsc(pageable)`. Used by the form's type-ahead endpoint. |
+| `examples/pagination/README.md` | 2026-08-28 16:30 | Edited. Status block now mentions the form BFF. New "Form endpoints" section with the seven-endpoint table, the per-tag SDK mapping (`SeaShellFormService`), and a note that the form's type-ahead path is `/api/seashell/form/type-ahead`. |
 

@@ -53,6 +53,13 @@ dependencies {
     // is readable without chasing transitive chains.
     implementation project(':core:spring:pagination')
     implementation project(':core:spring:web')
+    // Framework's generic form contract (CRUD endpoints, server-driven
+    // validation, form metadata, optimistic locking). Sibling of
+    // :core:spring:pagination; ships the FormExceptionHandler that maps
+    // JPA / Jakarta exceptions to the form_validation / form_conflict
+    // envelopes. Depends on :core:spring (for the Versioned marker) —
+    // not on :core:spring:jpa.
+    implementation project(':core:spring:form')
     // Flyway 10 (shipped with Spring Boot 3.4) split database support into a
     // separate artifact per vendor. flyway-core comes transitively from
     // :core:spring:jpa; only the vendor module stays in the consumer.

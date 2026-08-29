@@ -5,11 +5,70 @@ plugins {
 description = 'core-spring-form — generic form contract: CRUD endpoints, server-driven validation, form metadata, optimistic locking'
 
 dependencies {
-    // FormVersionApplier references the framework's Versioned marker
-    // interface (lives in core/spring/jpa) to copy a form-supplied
-    // version onto the entity before save. `api` scope (not
-    // `implementation`) so the Versioned type is on every consumer's
-    // compile classpath — the same reason spring-boot-starter-data-jpa
-    // is `api` in core/spring/jpa.
-    api project(':core:spring:jpa')
+    // The shared Spring island base — owns the `Versioned` marker
+    // interface and the `VersionApplier` static utility (JPA-agnostic).
+    // `FormVersionApplier` is a one-line forwarder on top of
+    // `VersionApplier`; the form lib adds the `FormVersioned` marker
+    // and nothing else. `api` scope (not `implementation`) so the
+    // `Versioned` type is on every consumer's compile classpath.
+    //
+    // Critically, this is `core:spring`, NOT `core:spring:jpa` —
+    // the form lib is JPA-agnostic. A consumer that uses forms
+    // against a non-JPA entity (a single-row config table, a
+    // document-store-backed aggregate, an in-memory state machine)
+    // gets the same `Versioned` contract via this dep without
+    // pulling in Hibernate on their classpath.
+    api project(':core:spring')
+
+    // Spring web types. The form lib owns the wire-shape family
+    // (FormErrorResponse, FormConflictErrorResponse) AND the
+    // FormExceptionHandler — a `@RestControllerAdvice` that maps
+    // five exception types to the two envelopes. Both need the
+    // Spring web types directly. The dep is `api` (not
+    // `implementation`) so every form consumer gets
+    // `@RestControllerAdvice` discovery + the
+    // `org.springframework.web.*` types on their compile
+    // classpath without a per-service re-declaration.
+    //
+    // This dep is what makes the form lib HTTP-aware (unlike
+    // `core:spring:pagination`, which keeps its handler in the
+    // consumer and stays web-free). Reason: the wire-shape
+    // family is part of the framework contract; every consumer
+    // is expected to use the same envelopes; shipping the
+    // handler in the lib (auto-discovered by component scan)
+    // means the envelope is uniform across every form BFF in
+    // the archipelago.
+    def springBootVersion = project.findProperty('spring-boot.version')
+    api "org.springframework.boot:spring-boot-starter-web:${springBootVersion}"
+
+    // The JPA exception types the framework's FormExceptionHandler
+    // catches (`ObjectOptimisticLockingFailureException`,
+    // `StaleObjectStateException`) are JPA-specific, but the
+    // handler needs to know about them so a stale-version
+    // optimistic-lock failure becomes a 409 + form_conflict
+    // envelope regardless of which persistence layer raised
+    // the exception. We don't want to pull Hibernate onto
+    // every form consumer's runtime classpath (the form lib
+    // is JPA-agnostic — see the dep on :core:spring above),
+    // so the JPA types are `compileOnly` here. The handler's
+    // compiled bytecode references them; at runtime, a JPA
+    // consumer brings them transitively via :core:spring:jpa
+    // (which most form consumers will also depend on). A
+    // non-JPA consumer that uses forms must add
+    // spring-orm + a Hibernate implementation as runtime
+    // deps, OR override FormExceptionHandler to skip the
+    // optimistic-lock mappings. The current design assumes
+    // "JPA is the dominant persistence engine"; a future
+    // session can add a JPA-agnostic version-coupling that
+    // doesn't require compile-time references to JPA types.
+    compileOnly "org.springframework:spring-orm:6.2.6"
+    compileOnly 'org.hibernate.orm:hibernate-core:6.6.4.Final'
+    // Jakarta Bean Validation API. The FormExceptionHandler
+    // catches ConstraintViolationException; @Valid-annotated
+    // form DTOs (in the consumer) trigger the validation.
+    // `api` scope (not `compileOnly`) so a consumer that
+    // wants to @Valid its form DTOs gets the
+    // jakarta.validation.constraints.* annotations on the
+    // compile classpath automatically.
+    api 'jakarta.validation:jakarta.validation-api:3.1.0'
 }

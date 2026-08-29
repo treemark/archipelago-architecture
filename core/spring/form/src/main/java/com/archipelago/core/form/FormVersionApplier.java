@@ -1,6 +1,6 @@
 package com.archipelago.core.form;
 
-import com.archipelago.core.jpa.entity.Versioned;
+import com.archipelago.core.spring.VersionApplier;
 
 /**
  * Copies a form DTO's version onto its backing entity's
@@ -85,16 +85,30 @@ public final class FormVersionApplier {
      *         not implement {@link Versioned}.
      */
     public static void applyVersion(FormVersioned form, Object entity) {
-        if (!(entity instanceof Versioned v)) {
-            throw new IllegalStateException(
-                "Form implements FormVersioned but entity "
-                    + entity.getClass().getName()
-                    + " does not implement Versioned. Optimistic locking"
-                    + " cannot fire; refusing to save. Either change the"
-                    + " entity to extend ArchipelagoEntity, or remove the"
-                    + " FormVersioned marker from the form and skip the"
-                    + " applyVersion call.");
-        }
-        v.setVersion(form.getVersion());
+        // Delegate to the JPA-agnostic utility in core:spring.
+        // The runtime Versioned check + the
+        // IllegalStateException for non-Versioned entities
+        // live there. The form lib's contribution is the
+        // FormVersioned compile-time contract on the form
+        // side.
+        //
+        // Note: with Hibernate 6 + UUID @Version, this
+        // single line is not enough to make the optimistic
+        // lock fire on a stale version — Hibernate's
+        // WHERE-clause construction uses the entity's
+        // load-time snapshot, not the just-set value, and
+        // a stale write succeeds. The example's
+        // ShellFormService.update does an explicit
+        // version check (form.getVersion() vs
+        // entity.getVersion()) and throws
+        // ObjectOptimisticLockingFailureException on
+        // mismatch. The framework keeps this applyVersion
+        // method for the common case (the form's
+        // version is fresh) and for the
+        // forward-compatible future where Hibernate's
+        // UUID @Version semantics are fixed. See
+        // dev-log/forms-end-to-end-plan.md for the full
+        // discussion.
+        VersionApplier.applyVersion(form.getVersion(), entity);
     }
 }

@@ -56,6 +56,11 @@ controller, the `findPage` repository query, and the flat
 `PaginationResponse<ShellRow>`, and a MockMvc IT asserts the
 end-to-end shape against the Testcontainers Postgres.
 
+The form BFF (Session 2 of `dev-log/forms-end-to-end-plan.md`)
+wires `core:spring:form`'s six form endpoints plus a type-ahead
+endpoint under `/api/seashell/form/...` on the `SeaShellForm`
+OpenAPI tag. See "Form endpoints" below.
+
 Remaining work for the example: the `core/react/pagination` shared
 library (Session 3) and the consumer page that renders the data
 in an MUI X DataGrid (Session 4). See
@@ -75,6 +80,52 @@ DataGrid consumer. See `dev-log/pre-session3-home-page.md` for
 the full rationale (hash routing chosen because the dev shell
 deliberately avoids `react-router-dom`; the atoll host will own
 routing when this shell becomes a federated module island).
+
+### Form endpoints
+
+`examples/pagination/spring-service/.../form/ShellFormController`
+exposes the framework's six form endpoints plus a type-ahead
+endpoint, all under `/api/seashell/form` and the
+`SeaShellForm` OpenAPI tag. The path prefix is
+`/api/seashell/form` (not `/api/seashell`) so the form
+controller and the paginated-table controller can share
+the `/api/seashell` namespace without path collisions.
+
+| Verb | Path | Body in | Body out |
+|------|------|---------|----------|
+| Create | `POST /api/seashell/form` | `ShellForm` (id/version null) | `ShellForm` (echoed with server-assigned id+version) |
+| Read | `GET /api/seashell/form/{id}` | — | `ShellForm` |
+| Update | `PUT /api/seashell/form/{id}` | `ShellForm` (carries id+version) | `ShellForm` (echoed with new version) |
+| Delete | `DELETE /api/seashell/form/{id}` | — | `204 No Content` (or 404) |
+| Validate | `POST /api/seashell/form/validate` | `ShellForm` (partial OK) | `204 No Content` or `400 + form_validation` |
+| Meta | `GET /api/seashell/form/meta` | — | `FormDefinition<ShellForm>` |
+| Type-ahead | `GET /api/seashell/form/type-ahead?query=...&pageSize=...` | — | `TypeAheadResponse<BeachOption>` |
+
+The form DTO is `com.archipelago.pagination.example.form.ShellForm`
+(a record that `implements FormVersioned`); the form
+metadata is `ShellFormMetadata.DEFINITION`; the service
+tier is `ShellFormService`. The framework's
+`FormExceptionHandler` (auto-discovered from
+`com.archipelago.core.form.web` via component scan)
+maps the five exception types to the `form_validation`
+(400) and `form_conflict` (409) envelopes — no
+per-consumer handler is needed.
+
+The optimistic-locking round-trip is the critical path.
+`ShellFormService.update` calls
+`FormVersionApplier.applyVersion(form, entity)` between
+`findById` and `save`; without that call, a stale
+submission silently overwrites a concurrent write. The
+IT in Session 3 (`ShellFormControllerIT`) covers the
+path with a deterministic 200-then-409 sequence.
+
+The form's type-ahead endpoint is the
+`SeaShellFormService.getSeashellFormBeachTypeAhead`
+method on the per-tag SDK; the metadata's
+`typeAhead.endpoint` is `/api/seashell/form/type-ahead`.
+A `BeachOption` is the `{id, name}` projection — not
+the full `Beach` entity — so the form DTO doesn't carry
+JPA columns the user never sees or edits.
 
 ## Running the tests
 

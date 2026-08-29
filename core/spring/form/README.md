@@ -19,11 +19,11 @@ example.
 | Class / interface | Role |
 |-------------------|------|
 | `FormDefinition<F>` | Per-resource metadata record. Wire shape: `{ fields: { fieldName: FormFieldDefinition } }`. Returned by `GET /api/<resource>/meta`. |
-| `FormFieldDefinition` | Per-field metadata. Carries the `type` discriminator (TEXT / NUMBER / DATE / BOOLEAN / ENUM / TYPE_AHEAD), the per-type constraints, and the optional label / placeholder. |
+| `FormFieldDefinition` | Per-field metadata. Carries the `type` discriminator (TEXT / NUMBER / DATE / BOOLEAN / ENUM / TYPE_AHEAD), the per-type constraints, the optional label / placeholder, and the `customType` extension point for consumer-defined field types. |
 | `FormFieldType` | Enum of the six input kinds the framework supports. The wire shape's `type` discriminator and the React library's MUI-primitive selector. |
 | `TypeAheadResponse<T>` | Wire envelope for the type-ahead endpoint. Generic on the option type; intentionally non-paginated (the type-ahead is open-ended). |
-| `FormVersioned` | Marker interface for form DTOs that participate in optimistic locking. The form record's `version` field. |
-| `FormVersionApplier` | Static utility. The single line (`applyVersion(form, entity)`) the service tier calls before `save` to make Hibernate's `WHERE id = ? AND version = ?` clause fire. |
+| `FormVersioned` | Marker interface for form DTOs that participate in optimistic locking. A sub-interface of `core.spring.Versioned` (the JPA-agnostic contract in `core:spring`). |
+| `FormVersionApplier` | Static utility. A one-line forwarder on `core.spring.VersionApplier`; the service tier calls `applyVersion(form, entity)` before `save` to make Hibernate's `WHERE id = ? AND version = ?` clause fire. |
 | `FormValidationException` | Thrown by the service tier for domain-rule violations. Carries a `List<FieldError>`. |
 | `FieldError` | One per-field error: `{ field, code, message }`. The framework's contract for routing an error to the right input. |
 | `FormErrorResponse` | The wire envelope for 400 responses: `{ error: "form_validation", message, timestamp, fieldErrors: [...] }`. |
@@ -125,10 +125,13 @@ The full mechanism:
        return toForm(saved);
    }
    ```
-3. `FormVersionApplier.applyVersion` copies `form.version`
-   onto `entity.version` (the entity's `setVersion(UUID)` is
+3. `FormVersionApplier.applyVersion` calls
+   `core.spring.VersionApplier.applyVersion(form.version,
+   entity)`, which copies `form.version` onto
+   `entity.version` (the entity's `setVersion(UUID)` is
    the `@Version` setter; `ArchipelagoEntity implements
-   Versioned` provides it).
+   Versioned` provides it via the JPA-agnostic contract
+   in `core:spring`).
 4. `repository.save(entity)` flushes. Hibernate generates
    `UPDATE sea_shell SET ..., version = <new>
    WHERE id = ? AND version = <form.version>`.
@@ -222,11 +225,79 @@ The wire format drops null properties (Jackson default), so
 each entry carries only the constraints that apply to its
 type.
 
+## Custom field types
+
+The framework's six standard `FormFieldType` values cover the
+common cases. A consumer that needs a field shape the six
+don't cover (a `RICH_TEXT` editor, a `CURRENCY` input, a
+`JSON_BLOB`, an `IMAGE_UPLOAD`, etc.) extends the contract
+via the `FormFieldDefinition.customType` extension point
+without modifying the framework.
+
+**BFF side.** The consumer's `FormDefinition` sets `type` to
+the closest standard match (typically `TEXT`) and populates
+`customType` with a discriminator + config payload:
+
+```java
+new FormFieldDefinition(
+    FormFieldType.TEXT,            // closest standard match
+    false,                          // required
+    "Description",                  // label
+    null, null, null, null, null,   // other standard constraints
+    new FormFieldDefinition.CustomTypeConfig(
+        "RICH_TEXT",                // consumer-defined discriminator
+        Map.of("toolbar", List.of("bold", "italic"),
+               "maxChars", 5000)
+    )
+);
+```
+
+**Wire shape:**
+
+```json
+{
+  "type": "TEXT",
+  "required": false,
+  "label": "Description",
+  "customType": {
+    "kind": "RICH_TEXT",
+    "config": { "toolbar": ["bold", "italic"], "maxChars": 5000 }
+  }
+}
+```
+
+**React side.** The `core/react/form` library's
+`<FormField>` dispatcher checks `customType != null` first;
+if present, the `kind` string selects a registered custom
+renderer. A renderer registry on the consumer side (a
+`Map<string, CustomRenderer>` passed to the `<Form>` as a
+prop) is the natural fit. An unknown `kind` falls through
+to the standard `TEXT` renderer with a console warning, so
+a new custom type added server-side but not yet registered
+client-side still renders _something_ rather than crashing
+the form.
+
+**Why this is in the framework, not the consumer.** The
+wire format is part of the framework contract — the
+`CustomTypeConfig` record is a `core:spring:form` type, the
+JSON shape is documented in the framework README, and every
+custom field in every consumer uses the same envelope. The
+per-consumer piece is the `kind` discriminator set and the
+renderer registry; the framework's job is to carry the
+envelope and the dispatcher hook.
+
 ## Dependency rules
 
-- `core/spring/form` depends on `core/spring/jpa` (for the
-  `Versioned` marker that `FormVersionApplier` references).
-  It does **not** depend on `core/spring/pagination`; the
+- `core/spring/form` depends on `core/spring` (for the
+  JPA-agnostic `Versioned` marker and `VersionApplier`
+  utility). It does **not** depend on `core/spring/jpa` —
+  forms can be used against non-JPA entities. The
+  `FormExceptionHandler`'s references to JPA exception
+  types (`ObjectOptimisticLockingFailureException`,
+  `StaleObjectStateException`) are `compileOnly` deps
+  (the handler compiles against them but does not pull
+  Hibernate onto every consumer's runtime classpath).
+- It does **not** depend on `core/spring/pagination`; the
   two libs are siblings.
 - `core/spring/form` ships the `FormExceptionHandler` in
   the lib (not in the consumer, as the pagination lib

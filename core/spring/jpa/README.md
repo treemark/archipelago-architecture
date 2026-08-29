@@ -10,8 +10,7 @@ service in the archipelago should follow:
 
 | Class | Role |
 |-------|------|
-| `ArchipelagoEntity` | `@MappedSuperclass` with UUID PK, UUID `@Version` (via `UuidVersionJavaType`), and `createdAt` / `updatedAt` auditing timestamps. Implements `Versioned`. |
-| `Versioned` | Marker interface (`UUID getVersion()`, `void setVersion(UUID)`) that `ArchipelagoEntity` implements. Lets `core/spring/form`'s `FormVersionApplier` copy a form-supplied version onto the entity without reflective access. |
+| `ArchipelagoEntity` | `@MappedSuperclass` with UUID PK, UUID `@Version` (via `UuidVersionJavaType`), and `createdAt` / `updatedAt` auditing timestamps. Implements `Versioned` (from `core:spring`). |
 | `UuidVersionJavaType` | Hibernate `VersionJavaType<UUID>` SPI — the missing piece that lets `ArchipelagoEntity` use a UUID version column without a `ClassCastException` at startup |
 | `ArchipelagoJpaRepository` | Marker interface (`@NoRepositoryBean`) for framework-managed Spring Data JPA repositories |
 | `JpaPaginationMapper` | `Page<T> → PaginationResponse<T>` adapter (replaces the one-liner in `core/spring/pagination/README.md`); also composes a JPA `Specification<T>` from a list of wire-level `FilterCriteria` and an optional `searchText` (Session C's type-ahead search) via a per-projection `ColumnResolver<T>` |
@@ -21,6 +20,16 @@ service in the archipelago should follow:
 
 ## Dependency policy
 
+- **Depends on `core:spring` for the `Versioned` contract.**
+  The `Versioned` marker interface and the `VersionApplier`
+  static utility are JPA-agnostic and live in
+  `core:spring`. `ArchipelagoEntity implements Versioned`;
+  the JPA `@Version` integration (via `UuidVersionJavaType`)
+  is this module's contribution on top of the JPA-agnostic
+  contract. A future non-JPA persistence module (e.g. a
+  Mongo or JDBC adapter) would also implement `Versioned`
+  on its entities, and `core:spring:form`'s
+  `FormVersionApplier` would work against them unchanged.
 - **Vendor-neutral.** No JDBC driver, no `flyway-database-<vendor>`
   module, no `@Container PostgreSQLContainer`. The consuming service
   picks its own database.

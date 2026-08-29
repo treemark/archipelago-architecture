@@ -1,6 +1,9 @@
 package com.archipelago.core.form.model;
 
+import com.fasterxml.jackson.annotation.JsonInclude;
+
 import java.util.List;
+import java.util.Map;
 
 /**
  * Per-field metadata for one input on a form. Returned inside
@@ -27,6 +30,10 @@ import java.util.List;
  *   <li>{@code typeAhead} applies only to {@code TYPE_AHEAD}
  *       and must be non-null when the type is
  *       {@code TYPE_AHEAD}.</li>
+ *   <li>{@code customType} is the framework's extension
+ *       point for consumer-defined field types beyond the
+ *       six standard ones. See {@link CustomTypeConfig} for
+ *       the contract.</li>
  * </ul>
  *
  * <p>Server-side validation is the single source of truth for
@@ -36,6 +43,7 @@ import java.util.List;
  * input affordances (a number input on a keyboard, a max-length
  * counter on a text field) but never to enforce a rule.
  */
+@JsonInclude(JsonInclude.Include.NON_NULL)
 public record FormFieldDefinition(
 
         /**
@@ -103,7 +111,26 @@ public record FormFieldDefinition(
          * The type-ahead endpoint configuration. Applies to
          * {@code TYPE_AHEAD}. See {@link TypeAheadConfig}.
          */
-        TypeAheadConfig typeAhead
+        TypeAheadConfig typeAhead,
+
+        /**
+         * Optional consumer-defined field type. The
+         * framework's six standard types cover the common
+         * cases; a consumer that needs a {@code RICH_TEXT}
+         * editor, a {@code CURRENCY} input, a {@code JSON}
+         * blob, or anything else not in the standard set
+         * sets {@code type} to the closest standard match
+         * (typically {@code TEXT}) and populates
+         * {@code customType} with a discriminator + config
+         * payload. The React library's {@code <FormField>}
+         * dispatcher checks {@code customType != null}
+         * first; if present, the {@code kind} string
+         * selects a custom renderer; if absent, the
+         * dispatcher falls through to the standard
+         * {@code type}-based selection. See
+         * {@link CustomTypeConfig} for the wire shape.
+         */
+        CustomTypeConfig customType
 ) {
 
     /**
@@ -151,5 +178,62 @@ public record FormFieldDefinition(
             String labelField,
             int minQueryLength,
             int debounceMs) {
+    }
+
+    /**
+     * Consumer-defined field-type extension point. Lets a
+     * BFF declare a field shape the framework's six standard
+     * types don't cover, without modifying the framework.
+     *
+     * <p>Wire shape:
+     * <pre>{@code
+     * {
+     *   "kind": "RICH_TEXT",
+     *   "config": { "toolbar": ["bold", "italic"], "maxChars": 5000 }
+     * }
+     * }</pre>
+     *
+     * <p>On the BFF side, the consumer writes a
+     * {@code FormDefinition} that sets
+     * {@code type = FormFieldType.TEXT} and populates
+     * {@code customType} with a {@code CustomTypeConfig}.
+     * The framework's wire format drops the {@code TEXT}
+     * type's standard constraints when a custom type is in
+     * use (the consumer's renderer ignores them).
+     *
+     * <p>On the React side, the {@code <FormField>}
+     * dispatcher inspects {@code customType.kind} first
+     * and looks up a registered custom renderer. A
+     * renderer registry on the consumer side is the
+     * natural fit (e.g. a {@code Map<string, CustomRenderer>}
+     * passed to the {@code <Form>} component as a prop).
+     * An unknown {@code kind} falls through to the standard
+     * {@code TEXT} renderer with a console warning, so a
+     * new custom type added server-side but not yet
+     * registered client-side still renders <em>something</em>
+     * rather than crashing the form.
+     *
+     * <p>The {@code config} payload is intentionally an
+     * untyped {@code Map<String, Object>}. The framework
+     * does not constrain what a custom renderer needs;
+     * the consumer defines the payload shape in their
+     * renderer. Jackson serialises the map as a JSON
+     * object on the wire.
+     *
+     * @param kind consumer-defined discriminator string.
+     *             Convention is {@code SCREAMING_SNAKE_CASE}
+     *             to match the framework's
+     *             {@link FormFieldType} names
+     *             ({@code "RICH_TEXT"}, {@code "CURRENCY"},
+     *             {@code "JSON_BLOB"}, ...). The framework
+     *             does not enforce a naming convention;
+     *             matching {@code FormFieldType} is just a
+     *             style choice.
+     * @param config consumer-defined configuration payload.
+     *               Serialised to / deserialised from JSON.
+     *               May be empty but not {@code null} when
+     *               {@code customType} is present.
+     */
+    public record CustomTypeConfig(String kind, Map<String, Object> config) {
     }
 }
