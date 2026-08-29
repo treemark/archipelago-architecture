@@ -19,8 +19,12 @@ example.
 | Class / interface | Role |
 |-------------------|------|
 | `FormDefinition<F>` | Per-resource metadata record. Wire shape: `{ fields: { fieldName: FormFieldDefinition } }`. Returned by `GET /api/<resource>/meta`. |
-| `FormFieldDefinition` | Per-field metadata. Carries the `type` discriminator (TEXT / NUMBER / DATE / BOOLEAN / ENUM / TYPE_AHEAD), the per-type constraints, the optional label / placeholder, and the `customType` extension point for consumer-defined field types. |
-| `FormFieldType` | Enum of the six input kinds the framework supports. The wire shape's `type` discriminator and the React library's MUI-primitive selector. |
+| `FormFieldDefinition` | Per-field metadata. Carries the four orthogonal axes (`dataType`, `valueSource`, `cardinality`, `ui`) plus the framework-validated `required` / `label` / `placeholder` / `constraints` fields. See [The four-axes model](#the-four-axes-model) below. |
+| `DataTypes` | Constants class for the five framework-recognised `dataType` values (`string`, `number`, `boolean`, `date`, `reference`). |
+| `Cardinality` | Enum (`SINGLE` / `MULTIPLE`). Uniform across all `dataType` values. |
+| `ValueSource` | Sealed interface (closed `permits` clause). Four framework-owned shapes: `FreeValue`, `FixedValueList`, `ServerValueList`, `EndpointValue`. |
+| `NamedValue` | `record NamedValue(String value, String label, Integer order)` — the framework-agnostic option triple. |
+| `Constraints` | `record Constraints(Integer maxLength, Double min, Double max, Boolean integer, String pattern)` — the framework's type-appropriate validation subset. |
 | `TypeAheadResponse<T>` | Wire envelope for the type-ahead endpoint. Generic on the option type; intentionally non-paginated (the type-ahead is open-ended). |
 | `FormValidationException` | Thrown by the service tier for domain-rule violations. Carries a `List<FieldError>`. |
 | `FieldError` | One per-field error: `{ field, code, message }`. The framework's contract for routing an error to the right input. |
@@ -243,68 +247,115 @@ interprets `null` as "the conflict is unresolvable without a
 ## Form metadata
 
 The `GET /api/<resource>/meta` endpoint returns a
-`FormDefinition<F>`. The shape:
+`FormDefinition<F>`.
+
+### The four-axes model
+
+A field is described by four orthogonal choices; no choice
+implies another.
+
+| Axis | What it answers | Wire values |
+|------|-----------------|-------------|
+| `dataType` | What JSON type does the value carry? | `string` / `number` / `boolean` / `date` / `reference` (or a consumer-defined string) |
+| `valueSource` | Where do the valid values come from? | `{"kind": "free"}` / `{"kind": "fixed", "values": [...]}` / `{"kind": "list", "values": [...]}` / `{"kind": "endpoint", ...}` |
+| `cardinality` | How many values? | `single` (default) / `multiple` |
+| `ui` | What does the renderer do? | opaque `Map<String, Object>` — the framework never reads it |
+
+The framework ships default renderers in the React library
+for the six common `(dataType, valueSource)` tuples; a
+consumer that needs a different shape (radio vs. select,
+chip-group vs. checkbox-list, multi-select type-ahead,
+JSON blob editor, rich text, currency picker, image upload)
+registers a renderer in the React library's registry and
+writes the same four-axis tuple in its `FormDefinition`. No
+framework change required.
+
+### Shape
 
 ```json
 {
   "fields": {
-    "species": { "type": "TEXT", "required": true, "maxLength": 80 },
-    "color":   { "type": "TEXT", "required": true, "maxLength": 40 },
-    "size":    { "type": "ENUM", "required": true, "enumValues": [
-                  { "value": "SMALL",  "label": "Small",  "order": 10 },
-                  { "value": "MEDIUM", "label": "Medium", "order": 20 },
-                  { "value": "LARGE",  "label": "Large",  "order": 30 }
-                ]},
-    "beach":   { "type": "TYPE_AHEAD", "required": true, "typeAhead": {
-                  "endpoint": "/api/beach/type-ahead",
-                  "valueField": "id",
-                  "labelField": "name",
-                  "minQueryLength": 2,
-                  "debounceMs": 250
-                }},
-    "discoveredOn": { "type": "DATE", "required": true }
+    "species": { "dataType": "string", "valueSource": {"kind": "free"},
+                 "cardinality": "single", "required": true,
+                 "label": "Species", "constraints": {"maxLength": 80} },
+    "color":   { "dataType": "string", "valueSource": {"kind": "free"},
+                 "cardinality": "single", "required": true,
+                 "label": "Color", "constraints": {"maxLength": 40} },
+    "size":    { "dataType": "string", "valueSource": {"kind": "fixed",
+                 "values": [
+                   {"value": "SMALL",  "label": "Small",  "order": 10},
+                   {"value": "MEDIUM", "label": "Medium", "order": 20},
+                   {"value": "LARGE",  "label": "Large",  "order": 30}
+                 ]},
+                 "cardinality": "single", "required": true,
+                 "label": "Size" },
+    "beach":   { "dataType": "reference", "valueSource": {"kind": "endpoint",
+                 "endpoint": "/api/beach/type-ahead",
+                 "valueField": "id", "labelField": "name",
+                 "minQueryLength": 2, "debounceMs": 250},
+                 "cardinality": "single", "required": true,
+                 "label": "Beach" },
+    "discoveredOn": { "dataType": "date", "valueSource": {"kind": "free"},
+                      "cardinality": "single", "required": true,
+                      "label": "Discovered on" }
   }
 }
 ```
 
-`FormFieldType` values:
+The framework's default renderer for each tuple:
 
-- `TEXT` → MUI `<TextField>` (one-line)
-- `NUMBER` → MUI `<TextField type="number">`
-- `DATE` → MUI `<TextField type="date">` (ISO-8601 `YYYY-MM-DD`)
-- `BOOLEAN` → MUI `<Switch>` or `<Checkbox>`
-- `ENUM` → MUI `<Select>` + `<MenuItem>` per `enumValues` entry
-- `TYPE_AHEAD` → MUI `<Autocomplete>` with a debounced server
-  fetch against the `typeAhead.endpoint`
+- `(string, free, single)` → MUI `<TextField>`
+- `(string, free, multiple)` → tag input (consumer-supplied;
+  framework ships a starter)
+- `(string, fixed, single)` → MUI `<Select>`
+- `(string, fixed, multiple)` → MUI `<CheckboxGroup>` (or
+  `<ChipGroup>` based on the `ui["control"]` hint)
+- `(number, free, single)` → MUI `<TextField type="number">`
+- `(boolean, free, single)` → MUI `<Switch>`
+- `(date, free, single)` → MUI `<TextField type="date">` (ISO-8601 `YYYY-MM-DD`)
+- `(reference, fixed, single)` → MUI `<Select>` populated from the
+  baked-in list
+- `(reference, list, single)` → MUI `<Select>` populated from the
+  server-supplied list
+- `(reference, endpoint, single)` → MUI `<Autocomplete>` with a
+  debounced server fetch against the `endpoint`
+- `(reference, endpoint, multiple)` → MUI `<Autocomplete multiple>`
+- `(reference, list, multiple)` → MUI `<Select multiple>`
 
 The wire format drops null properties (Jackson default), so
-each entry carries only the constraints that apply to its
-type.
+each entry carries only the fields that apply.
 
 ## Custom field types
 
-The framework's six standard `FormFieldType` values cover the
-common cases. A consumer that needs a field shape the six
-don't cover (a `RICH_TEXT` editor, a `CURRENCY` input, a
-`JSON_BLOB`, an `IMAGE_UPLOAD`, etc.) extends the contract
-via the `FormFieldDefinition.customType` extension point
-without modifying the framework.
+The framework ships default renderers for the eleven
+`(dataType, valueSource, cardinality)` tuples listed above.
+A consumer that needs a field shape the defaults do not
+cover (a `RICH_TEXT` editor, a `CURRENCY` input, a
+`JSON_BLOB`, an `IMAGE_UPLOAD`, a dependent dropdown, a
+multi-select tag input, …) extends the contract by
+**registering a renderer in the React library's registry** —
+no framework change required.
 
-**BFF side.** The consumer's `FormDefinition` sets `type` to
-the closest standard match (typically `TEXT`) and populates
-`customType` with a discriminator + config payload:
+**BFF side.** The consumer's `FormDefinition` writes the
+same four-axis tuple the framework's defaults cover,
+choosing the `(dataType, valueSource, cardinality)` that
+best describes the field's semantics, and adds a `ui`
+payload with whatever renderer-discriminator keys the
+consumer's renderer reads:
 
 ```java
+// A consumer that wants a rich-text editor for the
+// description field writes a (string, free, single)
+// field with a ui hint the consumer's renderer reads.
 new FormFieldDefinition(
-    FormFieldType.TEXT,            // closest standard match
+    DataTypes.STRING, new ValueSource.FreeValue(),
+    Cardinality.SINGLE,
     false,                          // required
     "Description",                  // label
-    null, null, null, null, null,   // other standard constraints
-    new FormFieldDefinition.CustomTypeConfig(
-        "RICH_TEXT",                // consumer-defined discriminator
-        Map.of("toolbar", List.of("bold", "italic"),
-               "maxChars", 5000)
-    )
+    null,                           // placeholder
+    null,                           // constraints
+    Map.of("toolbar", List.of("bold", "italic"),
+           "maxChars", 5000)        // ui — opaque to the framework
 );
 ```
 
@@ -312,35 +363,32 @@ new FormFieldDefinition(
 
 ```json
 {
-  "type": "TEXT",
+  "dataType": "string",
+  "valueSource": {"kind": "free"},
+  "cardinality": "single",
   "required": false,
   "label": "Description",
-  "customType": {
-    "kind": "RICH_TEXT",
-    "config": { "toolbar": ["bold", "italic"], "maxChars": 5000 }
-  }
+  "ui": { "toolbar": ["bold", "italic"], "maxChars": 5000 }
 }
 ```
 
-**React side.** The `core/react/form` library's
-`<FormField>` dispatcher checks `customType != null` first;
-if present, the `kind` string selects a registered custom
-renderer. A renderer registry on the consumer side (a
-`Map<string, CustomRenderer>` passed to the `<Form>` as a
-prop) is the natural fit. An unknown `kind` falls through
-to the standard `TEXT` renderer with a console warning, so
-a new custom type added server-side but not yet registered
-client-side still renders _something_ rather than crashing
-the form.
+**React side.** The `core/react/form` library's renderer
+registry maps `(dataType, valueSource.kind, ui["control"])`
+to a React component. The framework ships entries for the
+eleven common tuples; the consumer adds entries for the
+shapes it cares about. An unknown tuple falls through to
+the default `(string, free, single)` text renderer with a
+console warning, so a new renderer added server-side but
+not yet registered client-side still renders _something_
+rather than crashing the form.
 
-**Why this is in the framework, not the consumer.** The
-wire format is part of the framework contract — the
-`CustomTypeConfig` record is a `core:spring:form` type, the
-JSON shape is documented in the framework README, and every
-custom field in every consumer uses the same envelope. The
-per-consumer piece is the `kind` discriminator set and the
-renderer registry; the framework's job is to carry the
-envelope and the dispatcher hook.
+**Why `ui` is in the framework, not the consumer.** The
+wire shape is part of the framework contract — the
+`FormFieldDefinition` record, the `Map<String, Object>`
+type, and the convention that `ui` is opaque are all
+documented in the framework README. The framework's job
+is to carry the envelope; the per-consumer piece is the
+`ui` key set and the renderer registry.
 
 ## Dependency rules
 

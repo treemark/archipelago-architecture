@@ -867,6 +867,141 @@ sanity check.
 ### What the cleanup does NOT change
 
 - The eight prior values and their order in the
+## Framework follow-up: open `dataType` / `valueSource` / `cardinality` / `ui` model
+
+After the initial form contract landed, a stress-test
+discussion surfaced that the original `FormFieldType` enum
+was a closed contract. The framework cannot enumerate
+every future input shape (rich text, currency, JSON blob,
+image upload, dependent dropdown, multi-select tag input,
+…), so the closed enum would force consumers to either
+fork the framework or smuggle their custom shapes
+through the `CustomTypeConfig` fallthrough (which the
+example was already doing with `RICH_TEXT_FOR_SPECIES_NAME`).
+
+This session replaces the closed enum with an open
+four-axis model:
+
+- **`dataType: String`** — the wire shape of the value
+  (`string` / `number` / `boolean` / `date` / `reference`,
+  or a consumer-defined string). Framework ships
+  `DataTypes` as the authoritative list of values it
+  validates. The relaxation from the prior enum to a
+  `String` is documented as a small, intentional loss of
+  strong typing — see `fundamentals.md` "Strong typing
+  over weak typing" for the tradeoff.
+- **`valueSource: ValueSource`** — a sealed interface
+  with a closed `permits` clause and four record
+  subtypes: `FreeValue` (today's `TEXT`/`NUMBER`/`DATE`/
+  `BOOLEAN`), `FixedValueList` (today's `ENUM`,
+  Java-enum-backed), `ServerValueList` (DB-driven option
+  lists baked into the metadata response), and
+  `EndpointValue` (today's `TYPE_AHEAD`). The four shapes
+  are exhaustive for any UI input we can imagine; adding
+  a fifth is a framework change with its own design
+  review.
+- **`cardinality: Cardinality`** — `SINGLE` (default) or
+  `MULTIPLE`. Uniform across all five `dataType` values
+  so the model has no special cases. Multi-select is a
+  first-class field, not a UI hint; the framework ships
+  default renderers for the eleven common
+  `(dataType, valueSource, cardinality)` tuples.
+- **`ui: Map<String, Object>`** — opaque consumer-defined
+  hints passed to the renderer. The framework never reads
+  it. The convention is one entry per renderer
+  discriminator key (e.g. `{"control": "radio"}` for the
+  radio-vs-select case). The `ui` field replaces the old
+  `CustomTypeConfig.config` map; the `CustomTypeConfig.kind`
+  discriminator is gone because `dataType` + `valueSource`
+  are the kind.
+
+### What the cleanup changes
+
+- **`FormFieldType` enum deleted.** The six members
+  (TEXT / NUMBER / DATE / BOOLEAN / ENUM / TYPE_AHEAD) are
+  not preserved as a deprecated alias; the migration is
+  mechanical and the value-source / data-type split is
+  more honest than the old conflation.
+- **`FormFieldDefinition` rewritten.** Old components
+  (`type`, `maxLength`, `min`, `max`, `integer`,
+  `enumValues`, `typeAhead`, `customType`) and the three
+  nested records (`EnumOption`, `TypeAheadConfig`,
+  `CustomTypeConfig`) are deleted. New components:
+  `dataType`, `valueSource`, `cardinality`, `required`,
+  `label`, `placeholder`, `constraints`, `ui`. The
+  validation constraints live in a new `Constraints`
+  record so the framework's type-appropriate subset is
+  explicit.
+- **Example's `ShellFormMetadata` rewritten.** All seven
+  fields migrate to the new model. The
+  `RICH_TEXT_FOR_SPECIES_NAME` `CustomTypeConfig` example
+  becomes `ui: { "format": "binomial-nomenclature" }` on
+  a `(string, free, single)` field — the consumer's
+  renderer can read the `format` key, and without one the
+  framework's default text renderer applies (the
+  fallthrough safety net is preserved).
+- **Form README rewritten.** The class-summary table, the
+  wire-shape example, the `FormFieldType` value list, and
+  the "Custom field types" section are updated. The
+  eleven-tuple renderer table replaces the six-value
+  enum-to-MUI list.
+### What the cleanup does NOT change
+
+- **`FormDefinition<F>`** is unchanged (its only field is
+  a `Map<String, FormFieldDefinition>`, which is
+  shape-agnostic).
+- **`TypeAheadResponse<T>`** is unchanged (wire envelope
+  for the type-ahead endpoint, independent of the
+  metadata model).
+- **Endpoints, exception envelopes, validation pipeline,
+  optimistic-locking story** are all unchanged. The
+  change is a metadata-model redesign only.
+- **The React side** is still a stub. The next session
+  builds the renderer registry against the new shape; the
+  OpenAPI generator regenerates the SDK against the new
+  schema.
+
+### Tradeoffs accepted
+
+- **`dataType` is a `String`** (the documented small loss
+  of strong typing on the server). The framework's
+  `DataTypes` constants class is the authoritative list
+  of values its own code understands. The OpenAPI SDK
+  types the field as `string` and loses exhaustiveness
+  in the generated client; a per-consumer BFF can narrow
+  back to an enum in its own spec if it wants SDK-side
+  exhaustiveness.
+- **`valueSource` is a closed sealed interface.** Consumers
+  cannot add a fifth value-source shape (e.g. a hypothetical
+  `ServerValueStream` for an unbounded live source). If
+  that need ever arises, it is a framework change with its
+  own design review. The four current shapes cover every
+  UI input we can imagine today; the model is open
+  *along* `dataType` (a string the consumer picks) and
+  `ui` (an opaque map), not *along* the value-source
+  union.
+
+### What the framework follows up on
+
+- The React `core/react/form` library is still a stub. The
+  next session builds it as a renderer registry: a
+  `Map<(dataType, valueSource.kind, ui["control"]),
+  React.ComponentType<...>>`. The framework ships
+  entries for the eleven common tuples; the example
+  demonstrates a consumer registering a custom renderer.
+- A `FormDefinition` build-helper (future session) can
+  assert that every `dataType` is either in `DataTypes` or
+  has a registered server-side validator, catching typos
+  at BFF startup.
+- The `Constraints` record today has `maxLength` / `min` /
+  `max` / `integer` / `pattern`. A future session that
+  grows the framework's known constraints (`multipleOf`,
+  `step`, a string `format` hint) extends the record
+  without touching any other file.
+
+
+
+
   section are unchanged.
 - The "Documented exception" framing for the new
   value is the same logical shape as the other
@@ -942,4 +1077,16 @@ sanity check.
 | `AGENTS.md` | 2026-08-28 20:16 | Edited. New "Architectural values" rule (rule 2) added between the read-before-edit rule (rule 1) and the plan format rule (rule 3). Points agents at `documentation/architecture/fundamentals.md` §"Framework values" as the source of truth for the framework's opinions (the eight load-bearing criteria enumerated above). Makes the rule visible to any agent reading AGENTS.md at the start of a session; agents are expected to read the "Framework values" section before proposing a change. |
 | `documentation/architecture/fundamentals.md` | 2026-08-28 20:30 | Edited. New value "Decoupled code over coupled code (with a documented exception)" replaces the user-added "Decoupled code vs Coupled" draft. The default rule is decoupling (via injected interfaces or annotation-driven policy with an interceptor); the `@Transactional` / `TransactionTemplate` carve-out is the documented exception, and role-based access control is the default-rule example. The lead-in of the "Framework values" section is tightened to make the conditional / trade-off framing explicit at the top: each value names a default plus the trade-off that would justify deviating from it, and a change that violates a value should be rejected or accompanied by a written justification (cross-references AGENTS.md §"Architectural values"). |
 | `dev-log/forms-end-to-end-plan.md` | 2026-08-28 20:30 | Edited. New "Framework follow-up: shape the Framework values section" subsection appended, plus a new change-log entry recording the rewrite of the ninth value and the lead-in tightening. |
+
+| `dev-log/forms-end-to-end-plan.md` | 2026-08-28 22:00 | Edited. New "Framework follow-up: open `dataType` / `valueSource` / `cardinality` / `ui` model" subsection appended, plus this change-log entry. Documents the replacement of the closed `FormFieldType` enum with the open four-axis model. |
+| `core/spring/form/src/main/java/com/archipelago/core/form/model/DataTypes.java` | 2026-08-28 22:00 | New. Constants class for the five framework `dataType` values (`string`, `number`, `boolean`, `date`, `reference`). |
+| `core/spring/form/src/main/java/com/archipelago/core/form/model/Cardinality.java` | 2026-08-28 22:00 | New. Enum (`SINGLE` / `MULTIPLE`). Uniform across all `dataType` values. |
+| `core/spring/form/src/main/java/com/archipelago/core/form/model/NamedValue.java` | 2026-08-28 22:00 | New. `record NamedValue(String value, String label, Integer order)` — the framework-agnostic option triple. |
+| `core/spring/form/src/main/java/com/archipelago/core/form/model/ValueSource.java` | 2026-08-28 22:00 | New. Sealed interface with closed `permits` clause and four record subtypes (`FreeValue`, `FixedValueList`, `ServerValueList`, `EndpointValue`). |
+| `core/spring/form/src/main/java/com/archipelago/core/form/model/Constraints.java` | 2026-08-28 22:00 | New. `record Constraints(Integer maxLength, Double min, Double max, Boolean integer, String pattern)`. |
+| `core/spring/form/src/main/java/com/archipelago/core/form/model/FormFieldDefinition.java` | 2026-08-28 22:00 | Rewritten. New components: `dataType`, `valueSource`, `cardinality`, `required`, `label`, `placeholder`, `constraints`, `ui`. Old components and nested types deleted. |
+| `core/spring/form/src/main/java/com/archipelago/core/form/model/FormFieldType.java` | 2026-08-28 22:00 | Deleted. |
+| `core/spring/form/README.md` | 2026-08-28 22:00 | Edited. Class-summary table, wire-shape example, `FormFieldType` value list, and "Custom field types" section rewritten. The eleven-tuple renderer table replaces the six-value enum-to-MUI list. |
+| `examples/pagination/spring-service/src/main/java/com/archipelago/pagination/example/form/ShellFormMetadata.java` | 2026-08-28 22:00 | Rewritten. All seven field entries migrate to the new model. The `RICH_TEXT_FOR_SPECIES_NAME` `CustomTypeConfig` example becomes `ui: { "format": "binomial-nomenclature" }` on a `(string, free, single)` field. |
+| `dev-log/2026-08-28-form-fieldtype-to-valuesource.md` | 2026-08-28 22:00 | New. Session progress file. |
 

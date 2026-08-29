@@ -2,238 +2,149 @@ package com.archipelago.core.form.model;
 
 import com.fasterxml.jackson.annotation.JsonInclude;
 
-import java.util.List;
 import java.util.Map;
 
 /**
  * Per-field metadata for one input on a form. Returned inside
- * the {@link FormDefinition#getFields()} map and consumed by the
- * {@code core/react/form} library's {@code <FormField>}
- * dispatcher to decide which MUI primitive to render.
+ * the {@link FormDefinition#getFields()} map and consumed by
+ * the {@code core/react/form} library's renderer registry to
+ * decide which MUI primitive to render.
  *
- * <p>The record is intentionally wide — it carries every
- * per-field constraint the framework supports, with each
- * constraint nullable when not applicable to the field's
- * {@link FormFieldType}. The wire format is JSON; Jackson's
- * default behaviour (drop nulls) keeps the on-the-wire shape
- * minimal — a {@code TEXT} field's metadata is just
- * {@code {"type": "TEXT", "required": true}}, no
- * {@code null} clutter.
+ * <h2>The four orthogonal axes</h2>
  *
- * <p>Constraints on the optional fields:
- * <ul>
- *   <li>{@code maxLength} applies only to {@code TEXT}.</li>
- *   <li>{@code min}, {@code max}, {@code integer} apply only
- *       to {@code NUMBER}.</li>
- *   <li>{@code enumValues} applies only to {@code ENUM} and
- *       must be non-empty when present.</li>
- *   <li>{@code typeAhead} applies only to {@code TYPE_AHEAD}
- *       and must be non-null when the type is
- *       {@code TYPE_AHEAD}.</li>
- *   <li>{@code customType} is the framework's extension
- *       point for consumer-defined field types beyond the
- *       six standard ones. See {@link CustomTypeConfig} for
- *       the contract.</li>
- * </ul>
+ * <p>A field is described by four independent choices; no
+ * choice implies another:
  *
- * <p>Server-side validation is the single source of truth for
- * constraint enforcement (see {@code core/spring/form/README.md}
- * "Validation"). The metadata's constraints are documentation
- * for the UI — the library uses them to render appropriate
- * input affordances (a number input on a keyboard, a max-length
- * counter on a text field) but never to enforce a rule.
+ * <ol>
+ *   <li><b>{@code dataType}</b> — the wire shape of the value
+ *       (what JSON type the field carries). One of the strings
+ *       in {@link DataTypes}, or a consumer-defined string
+ *       the BFF's validator understands. Framework-validated
+ *       strings: {@code "string"}, {@code "number"},
+ *       {@code "boolean"}, {@code "date"},
+ *       {@code "reference"}.</li>
+ *   <li><b>{@code valueSource}</b> — where the valid values
+ *       come from. A {@link ValueSource}; see its Javadoc for
+ *       the four shapes. The framework ships default renderers
+ *       for the most common
+ *       {@code (dataType, valueSource)} combinations; the
+ *       React library's renderer registry covers the rest.</li>
+ *   <li><b>{@code cardinality}</b> — how many values the
+ *       field carries. {@link Cardinality#SINGLE} (default) or
+ *       {@link Cardinality#MULTIPLE}. Uniform across all five
+ *       {@link DataTypes}; see {@link Cardinality} for the
+ *       rationale.</li>
+ *   <li><b>{@code ui}</b> — opaque consumer-defined hints
+ *       passed through to the renderer. The framework never
+ *       reads this map; it exists so consumers can
+ *       differentiate two renderers that share the same
+ *       {@code (dataType, valueSource, cardinality)} tuple
+ *       (e.g. radio vs. select for a three-option enum, or
+ *       chip-group vs. checkbox-list for a multi-select
+ *       enum). The convention is one entry per renderer
+ *       discriminator key (e.g. {@code {"control":
+ *       "radio"}} for the radio-vs-select case).</li>
+ * </ol>
+ *
+ * <h2>Extensibility</h2>
+ *
+ * <p>The framework does not own the set of valid field
+ * shapes — it owns the set of value sources (the four
+ * {@link ValueSource} subtypes) and the set of cardinality
+ * values (the two {@link Cardinality} members), and it
+ * ships default renderers for the six common
+ * {@code (dataType, valueSource)} combinations. A consumer
+ * that needs a field shape the defaults do not cover — a
+ * rich-text editor, a currency picker, a JSON blob, an
+ * image upload, a dependent dropdown — does not modify the
+ * framework; it registers a renderer in the React library's
+ * registry keyed on
+ * {@code (dataType, valueSource.kind, ui["control"])} and
+ * writes the same {@code dataType} / {@code valueSource} /
+ * {@code cardinality} / {@code ui} values in its
+ * {@link FormDefinition}.
+ *
+ * <h2>Validation</h2>
+ *
+ * <p>Server-side validation is the single source of truth
+ * (see {@code core/spring/form/README.md} "Validation"). The
+ * {@code constraints} record carries the framework's
+ * type-appropriate subset; the server enforces them via
+ * Jakarta Bean Validation on the form DTO. The metadata is
+ * documentation for the UI.
+ *
+ * <h2>Wire shape</h2>
+ *
+ * <p>The wire format drops null properties (Jackson default).
+ * A {@code TEXT} field's metadata is just
+ * {@code {"dataType": "string", "valueSource": {"kind":
+ * "free"}, "cardinality": "single", "required": true,
+ * "label": "Species"}}. An {@code ENUM} field carries
+ * {@code "valueSource": {"kind": "fixed", "values":
+ * [{value, label, order}, ...]}}. A {@code TYPE_AHEAD}
+ * field carries
+ * {@code "valueSource": {"kind": "endpoint", ...}}. A
+ * consumer's custom field carries whatever
+ * {@code (dataType, valueSource, cardinality, ui)}
+ * combination the consumer's renderer expects.
+ *
+ * @param dataType the wire shape of the field. See
+ *                 {@link DataTypes} for the framework's
+ *                 recognised values.
+ * @param valueSource where the field's valid values come
+ *                    from. See {@link ValueSource} for the
+ *                    four framework-owned shapes.
+ * @param cardinality how many values the field carries.
+ *                   See {@link Cardinality}. Uniform across
+ *                   all {@code dataType} values.
+ * @param required whether the field is required. Drives
+ *                 the UI's required-asterisk rendering;
+ *                 the server enforces the rule via Jakarta
+ *                 Bean Validation.
+ * @param label optional human-readable label. When
+ *             {@code null}, the library falls back to a
+ *             title-cased version of the field's name.
+ * @param placeholder optional placeholder text for empty
+ *                    inputs.
+ * @param constraints type-appropriate validation
+ *                   constraints. The framework's
+ *                   type-appropriate subset applies
+ *                   server-side; null fields are dropped
+ *                   from the wire.
+ * @param ui opaque consumer-defined hints passed to the
+ *           renderer. The framework never reads this map.
+ *           When {@code null} or empty, the renderer
+ *           applies its own defaults.
  */
 @JsonInclude(JsonInclude.Include.NON_NULL)
 public record FormFieldDefinition(
 
-        /**
-         * The discriminator that drives the React library's
-         * MUI-primitive selection. See {@link FormFieldType}
-         * for the per-type semantics.
-         */
-        FormFieldType type,
+        String dataType,
 
-        /**
-         * Whether the field is required. Drives the UI's
-         * required-asterisk rendering; the server enforces
-         * the rule via Jakarta Bean Validation
-         * ({@code @NotBlank} / {@code @NotNull} on the form
-         * DTO).
-         */
+        ValueSource valueSource,
+
+        Cardinality cardinality,
+
         boolean required,
 
-        /**
-         * Optional human-readable label. When {@code null},
-         * the library falls back to a title-cased version of
-         * the field's name.
-         */
         String label,
 
-        /**
-         * Optional placeholder text for empty inputs.
-         */
         String placeholder,
 
-        /**
-         * Maximum string length. Applies to {@code TEXT}.
-         */
-        Integer maxLength,
+        Constraints constraints,
 
-        /**
-         * Minimum numeric value (inclusive). Applies to
-         * {@code NUMBER}.
-         */
-        Double min,
-
-        /**
-         * Maximum numeric value (inclusive). Applies to
-         * {@code NUMBER}.
-         */
-        Double max,
-
-        /**
-         * Whether numeric input must be an integer (no
-         * fractional component). Applies to {@code NUMBER}.
-         */
-        Boolean integer,
-
-        /**
-         * The available options. Applies to {@code ENUM}.
-         * Each entry's {@code value} is the wire-level
-         * representation (typically the enum name); each
-         * entry's {@code label} is the human-readable
-         * display. {@code order} is an optional sort key
-         * for the UI dropdown.
-         */
-        List<EnumOption> enumValues,
-
-        /**
-         * The type-ahead endpoint configuration. Applies to
-         * {@code TYPE_AHEAD}. See {@link TypeAheadConfig}.
-         */
-        TypeAheadConfig typeAhead,
-
-        /**
-         * Optional consumer-defined field type. The
-         * framework's six standard types cover the common
-         * cases; a consumer that needs a {@code RICH_TEXT}
-         * editor, a {@code CURRENCY} input, a {@code JSON}
-         * blob, or anything else not in the standard set
-         * sets {@code type} to the closest standard match
-         * (typically {@code TEXT}) and populates
-         * {@code customType} with a discriminator + config
-         * payload. The React library's {@code <FormField>}
-         * dispatcher checks {@code customType != null}
-         * first; if present, the {@code kind} string
-         * selects a custom renderer; if absent, the
-         * dispatcher falls through to the standard
-         * {@code type}-based selection. See
-         * {@link CustomTypeConfig} for the wire shape.
-         */
-        CustomTypeConfig customType
-) {
+        Map<String, Object> ui) {
 
     /**
-     * One option in an {@code ENUM} field's dropdown.
-     *
-     * @param value the wire-level value (the form DTO's
-     *              JSON property will carry this exact
-     *              string).
-     * @param label the human-readable label rendered in
-     *              the dropdown.
-     * @param order optional sort key. When non-null, the
-     *              library sorts the dropdown by this value
-     *              ascending; when null, the BFF's order is
-     *              preserved.
+     * Compact constructor: defaults {@code cardinality} to
+     * {@link Cardinality#SINGLE} when the caller passes
+     * {@code null} (so a BFF that writes the common case
+     * does not have to spell out the singleton cardinality
+     * for every field).
      */
-    public record EnumOption(String value, String label, Integer order) {
-    }
-
-    /**
-     * Configuration for a {@code TYPE_AHEAD} field's server
-     * fetch.
-     *
-     * @param endpoint the URL (relative to the BFF) the
-     *                 library fetches. e.g.
-     *                 {@code "/api/beach/type-ahead"}.
-     * @param valueField the property name on each option
-     *                   that holds the value submitted with
-     *                   the form (typically {@code "id"}).
-     * @param labelField the property name on each option
-     *                   that holds the display label
-     *                   (typically {@code "name"}).
-     * @param minQueryLength the minimum query length before
-     *                       the library fires a fetch. A
-     *                       value of {@code 0} means "fetch
-     *                       on focus with an empty query"
-     *                       (rarely useful; usually 2 or 3).
-     * @param debounceMs the debounce window for keystrokes,
-     *                   in milliseconds. The library
-     *                   coalesces rapid changes into a
-     *                   single fetch after this delay.
-     */
-    public record TypeAheadConfig(
-            String endpoint,
-            String valueField,
-            String labelField,
-            int minQueryLength,
-            int debounceMs) {
-    }
-
-    /**
-     * Consumer-defined field-type extension point. Lets a
-     * BFF declare a field shape the framework's six standard
-     * types don't cover, without modifying the framework.
-     *
-     * <p>Wire shape:
-     * <pre>{@code
-     * {
-     *   "kind": "RICH_TEXT",
-     *   "config": { "toolbar": ["bold", "italic"], "maxChars": 5000 }
-     * }
-     * }</pre>
-     *
-     * <p>On the BFF side, the consumer writes a
-     * {@code FormDefinition} that sets
-     * {@code type = FormFieldType.TEXT} and populates
-     * {@code customType} with a {@code CustomTypeConfig}.
-     * The framework's wire format drops the {@code TEXT}
-     * type's standard constraints when a custom type is in
-     * use (the consumer's renderer ignores them).
-     *
-     * <p>On the React side, the {@code <FormField>}
-     * dispatcher inspects {@code customType.kind} first
-     * and looks up a registered custom renderer. A
-     * renderer registry on the consumer side is the
-     * natural fit (e.g. a {@code Map<string, CustomRenderer>}
-     * passed to the {@code <Form>} component as a prop).
-     * An unknown {@code kind} falls through to the standard
-     * {@code TEXT} renderer with a console warning, so a
-     * new custom type added server-side but not yet
-     * registered client-side still renders <em>something</em>
-     * rather than crashing the form.
-     *
-     * <p>The {@code config} payload is intentionally an
-     * untyped {@code Map<String, Object>}. The framework
-     * does not constrain what a custom renderer needs;
-     * the consumer defines the payload shape in their
-     * renderer. Jackson serialises the map as a JSON
-     * object on the wire.
-     *
-     * @param kind consumer-defined discriminator string.
-     *             Convention is {@code SCREAMING_SNAKE_CASE}
-     *             to match the framework's
-     *             {@link FormFieldType} names
-     *             ({@code "RICH_TEXT"}, {@code "CURRENCY"},
-     *             {@code "JSON_BLOB"}, ...). The framework
-     *             does not enforce a naming convention;
-     *             matching {@code FormFieldType} is just a
-     *             style choice.
-     * @param config consumer-defined configuration payload.
-     *               Serialised to / deserialised from JSON.
-     *               May be empty but not {@code null} when
-     *               {@code customType} is present.
-     */
-    public record CustomTypeConfig(String kind, Map<String, Object> config) {
+    public FormFieldDefinition {
+        if (cardinality == null) {
+            cardinality = Cardinality.SINGLE;
+        }
     }
 }
