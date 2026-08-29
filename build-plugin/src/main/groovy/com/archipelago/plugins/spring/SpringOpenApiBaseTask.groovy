@@ -1543,16 +1543,128 @@ class SpringOpenApiBaseTask extends DefaultTask {
                     return null
                 }
                 // Re-emit each method with the same access + name +
-                // descriptor + signature + exceptions, but with a
-                // minimal body and ALL annotations preserved. The
-                // MethodVisitor base on the ClassWriter handles
-                // annotation-default values + parameter annotations
-                // + type annotations via the standard visit calls;
-                // we forward them by NOT overriding those callbacks.
+                // signature + exceptions, but with a minimal body and
+                // ALL annotations preserved. The MethodVisitor base
+                // on the ClassWriter handles annotation-default
+                // values + parameter annotations + type annotations
+                // via the standard visit calls; we forward them by
+                // NOT overriding those callbacks.
+                //
+                // Session 23 change: constructors (`<init>`) and
+                // static initialisers (`<clinit>`) are intercepted
+                // and DROPPED. The synthetic has a single
+                // no-arg `<init>` re-emitted below the
+                // constructor-handling branch; static initialisers
+                // are omitted entirely (the synthetic has no static
+                // state). The original constructor's descriptor
+                // (e.g.
+                // `(Lcom/archipelago/pagination/example/form/ShellFormService;)V`)
+                // and its parameter annotations (e.g. `@Autowired`
+                // on a parameter) are stripped so Spring's
+                // `AutowiredAnnotationBeanPostProcessor` cannot
+                // autowire the constructor arguments — there are
+                // no such beans on the bundled fat jar's child
+                // JVM classpath, and the only way to keep the
+                // synthetic's bean factory from throwing
+                // `UnsatisfiedDependencyException` at context-refresh
+                // time is to remove the constructor arguments
+                // themselves. Session 20's field-dropping fix
+                // covered the `@Autowired` field-injection case;
+                // this Session 23 change covers the
+                // constructor-injection case (e.g.
+                // `ShellFormController(ShellFormService service)`).
+                // See
+                // `dev-log/openapi-static-gen/openapi-static-gen-session-23-pickup.md`.
                 @Override
                 public org.objectweb.asm.MethodVisitor visitMethod(
                         int access, String name, String descriptor,
                         String signature, String[] exceptions) {
+                    if ("<clinit>".equals(name)) {
+                        // Drop static initialisers entirely.
+                        return null
+                    }
+                    if ("<init>".equals(name)) {
+                        // Drop the original constructor. Re-emit a
+                        // no-arg public `<init>` below — the
+                        // ClassWriter is given the descriptor
+                        // `()V`, so the original parameter list
+                        // (and any parameter annotations like
+                        // `@Autowired`) never appears in the
+                        // synthetic. Constructor-level annotations
+                        // are also dropped (not passed through);
+                        // we don't override `visitAnnotation` on
+                        // the returned MethodVisitor, so any
+                        // annotation the ClassWriter would have
+                        // written for the new no-arg `<init>` is
+                        // exactly the empty set.
+                        //
+                        // Critical: the returned MethodVisitor
+                        // is a *dedicated* wrapper that IGNORES
+                        // all of the ClassReader's visitXxxInsn
+                        // callbacks for the original constructor
+                        // body (those instructions reference the
+                        // original parameter slot and the field
+                        // we dropped, so forwarding them would
+                        // produce a class the JVM verifier
+                        // rejects). The wrapper only emits the
+                        // prologue (`aload_0; invokespecial
+                        // java/lang/Object.<init>:()V`) and a
+                        // `return`. The default MethodVisitor
+                        // base is a no-op for every other
+                        // callback, so annotations /
+                        // annotation-default / parameter
+                        // annotations / try-catch etc. are all
+                        // dropped automatically.
+                        org.objectweb.asm.MethodVisitor stubMv =
+                            super.visitMethod(
+                                org.objectweb.asm.Opcodes.ACC_PUBLIC,
+                                "<init>",
+                                "()V",
+                                null,
+                                null)
+                        return new org.objectweb.asm.MethodVisitor(
+                                org.objectweb.asm.Opcodes.ASM9, stubMv) {
+                            boolean codeStarted = false
+                            @Override
+                            public void visitCode() {
+                                if (codeStarted) {
+                                    // Defensive: the
+                                    // ClassReader shouldn't call
+                                    // visitCode twice, but if it
+                                    // does, ignore the second
+                                    // call.
+                                    return
+                                }
+                                codeStarted = true
+                                super.visitCode()
+                                // Prologue: every constructor
+                                // must call a super or
+                                // alternative <init> before any
+                                // return, or the JVM verifier
+                                // rejects the .class file with
+                                // "Constructor must call super()
+                                // or this() before return".
+                                super.visitVarInsn(
+                                    org.objectweb.asm.Opcodes.ALOAD, 0)
+                                super.visitMethodInsn(
+                                    org.objectweb.asm.Opcodes.INVOKESPECIAL,
+                                    "java/lang/Object",
+                                    "<init>",
+                                    "()V",
+                                    false)
+                                // Body: a bare return. The
+                                // descriptor is `()V`, so a
+                                // `RETURN` instruction is the
+                                // valid terminator. The
+                                // ClassWriter's COMPUTE_FRAMES
+                                // will recompute the stack/local
+                                // table from the emitted
+                                // instructions.
+                                super.visitInsn(
+                                    org.objectweb.asm.Opcodes.RETURN)
+                            }
+                        }
+                    }
                     org.objectweb.asm.MethodVisitor mv = super.visitMethod(
                         access, name, descriptor, signature, exceptions)
                     return new org.objectweb.asm.MethodVisitor(

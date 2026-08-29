@@ -59,4 +59,60 @@ dependencies {
     }
 }
 
+// Convenience task: rebuild the bundled fat jar and copy
+// it into the build-plugin's resources/ directory. The
+// build-plugin bundles a snapshot of this example's
+// bootJar, and the spring-service-openapi Gradle task
+// forks a child JVM off that bundled jar. After editing
+// anything in this example's src/, the manual
+// rebuild-and-copy procedure is documented in the README:
+//
+//   ./gradlew :examples:openAPI-service:bootJar
+//   cp examples/openAPI-service/build/libs/openAPI-service-...jar \
+//      build-plugin/src/main/resources/
+//   ./gradlew :build-plugin:jar
+//
+// This task collapses those three steps into one. It is
+// NOT wired into assemble/build (re-running on every CI
+// build would churn the build-plugin's source tree and
+// break incremental compilation). It is a developer-only
+// utility, invoked explicitly when the bundled fat jar
+// needs to change.
+//
+// Idempotent: re-running the task without any source
+// change is a no-op (Gradle's incremental copy task
+// skips up-to-date files).
+tasks.register('copyBundledJarToBuildPlugin') {
+    description = 'Rebuilds the bundled fat jar and copies it into ' +
+        'build-plugin/src/main/resources/openAPI-service-0.0.1-main-SNAPSHOT.jar. ' +
+        'Manual task — not part of assemble. Run after editing ' +
+        'this example\'s src/ to update the static OpenAPI generator\'s ' +
+        'bundled base. The build-plugin must be rebuilt (./gradlew :build-plugin:jar) ' +
+        'after the copy for downstream consumers to see the new jar.'
+    group = 'build'
+    dependsOn 'bootJar'
+    doLast {
+        def sourceJar = file("$buildDir/libs/openAPI-service-0.0.1-main-SNAPSHOT.jar")
+        if (!sourceJar.exists()) {
+            throw new GradleException(
+                "Expected fat jar at ${sourceJar.absolutePath} but it does not exist. " +
+                "The bootJar dependency did not produce the expected artifact.")
+        }
+        def targetDir = file("${rootDir}/build-plugin/src/main/resources")
+        def targetJar = new File(targetDir, 'openAPI-service-0.0.1-main-SNAPSHOT.jar')
+        if (!targetDir.isDirectory()) {
+            throw new GradleException(
+                "Expected bundled-jar target dir at ${targetDir.absolutePath} but it is not a directory. " +
+                "Did the build-plugin's resources/ move? If so, update copyBundledJarToBuildPlugin.")
+        }
+        ant.copy(file: sourceJar.absolutePath,
+                 tofile: targetJar.absolutePath,
+                 overwrite: true)
+        logger.lifecycle("copyBundledJarToBuildPlugin: copied {} ({} bytes) to {}",
+            sourceJar.name, sourceJar.length(), targetJar.absolutePath)
+        logger.lifecycle("copyBundledJarToBuildPlugin: remember to run " +
+            "`./gradlew :build-plugin:jar` so the build-plugin's " +
+            "jar artifact contains the new bundled base.")
+    }
+}
 

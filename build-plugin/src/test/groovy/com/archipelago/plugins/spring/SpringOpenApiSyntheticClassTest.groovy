@@ -8,6 +8,7 @@ import org.objectweb.asm.MethodVisitor
 import org.objectweb.asm.Opcodes
 
 import java.lang.annotation.Annotation
+import java.lang.reflect.Constructor
 import java.lang.reflect.Method
 
 import static org.junit.Assert.assertEquals
@@ -129,6 +130,59 @@ class SpringOpenApiSyntheticClassTest {
         m.visitInsn(Opcodes.RETURN)
         m.visitMaxs(0, 0)
         m.visitEnd()
+
+        cw.visitEnd()
+        return cw.toByteArray()
+    }
+
+    /**
+     * Builds a class file in-memory that has a single
+     * constructor taking a reference-type parameter. Mirrors
+     * the shape of {@code ShellFormController(ShellFormService
+     * service)} — the original constructor's parameter list is
+     * what Session 23's synthetic generator must drop.
+     *
+     * @param fqcn fully-qualified internal name (slashes)
+     * @param ctorParamDescriptor the parameter's JVM
+     *                            descriptor (e.g.
+     *                            {@code Lcom/archipelago/test/SomeService;})
+     */
+    private static byte[] buildClassBytesWithConstructor(
+            String fqcn, String ctorParamDescriptor) {
+        ClassWriter cw = new ClassWriter(
+            ClassWriter.COMPUTE_MAXS | ClassWriter.COMPUTE_FRAMES)
+        cw.visit(
+            Opcodes.V21,
+            Opcodes.ACC_PUBLIC,
+            fqcn,
+            null,
+            "java/lang/Object",
+            new String[0])
+
+        // <init>(<param>)V — a constructor that takes one
+        // reference-type argument. The body is empty (a real
+        // constructor would assign the parameter to a field;
+        // the synthetic generator's job is to drop this method
+        // entirely, so the test's only contract is that the
+        // parameter's type is NOT in the synthetic's
+        // declared-constructors list).
+        MethodVisitor ctor = cw.visitMethod(
+            Opcodes.ACC_PUBLIC,
+            "<init>",
+            "(" + ctorParamDescriptor + ")V",
+            null,
+            null)
+        ctor.visitCode()
+        ctor.visitVarInsn(Opcodes.ALOAD, 0)
+        ctor.visitMethodInsn(
+            Opcodes.INVOKESPECIAL,
+            "java/lang/Object",
+            "<init>",
+            "()V",
+            false)
+        ctor.visitInsn(Opcodes.RETURN)
+        ctor.visitMaxs(0, 0)
+        ctor.visitEnd()
 
         cw.visitEnd()
         return cw.toByteArray()
@@ -309,6 +363,126 @@ class SpringOpenApiSyntheticClassTest {
         Class<?> synth = loadExampleSynthetic(
             'com/archipelago/pagination/example/shell/ShellPaginationController.class')
         assertEquals(0, synth.declaredFields.length)
+    }
+
+    // ── Session 23: constructor-dropping coverage ────────
+    // The new branch in emitSyntheticControllerClass drops
+    // <init> and <clinit> entirely and re-emits a no-arg
+    // <init>()V. The tests below cover both the in-memory
+    // case (an arbitrary fqcn + a constructor with a
+    // reference-type parameter) and the real example
+    // (ShellFormController, whose constructor takes
+    // ShellFormService — a class that's NOT on the bundled
+    // fat jar's child-JVM classpath, exactly the case the
+    // session 22 follow-up identified as a separate leaf).
+
+    @Test
+    void inMemory_constructorInjected_synthetic_hasNoArgCtor() throws Exception {
+        String fqcn = 'com/archipelago/test/CtorInjectedController'
+        // The parameter type is a fqcn on the test classpath
+        // (java.lang.Object) so the in-memory class file is
+        // well-formed; the synthetic generator is what must
+        // drop it.
+        byte[] src = buildClassBytesWithConstructor(
+            fqcn, 'Ljava/lang/Object;')
+        Class<?> synth = runSyntheticAndLoad(fqcn, src)
+        // The synthetic has exactly one constructor and
+        // it's the no-arg.
+        assertEquals(1, synth.declaredConstructors.length)
+        Constructor<?> ctor = synth.declaredConstructors[0]
+        assertEquals(0, ctor.parameterCount)
+    }
+
+    @Test
+    void inMemory_constructorInjected_synthetic_doesNotMentionParamType() throws Exception {
+        // Stronger check: the synthetic's <init> descriptor
+        // must NOT mention the original constructor's
+        // parameter type anywhere. Reflectively inspecting
+        // the constructor is one signal; the bytecode-level
+        // signal is the descriptor returned by
+        // Class.getDeclaredConstructor(...). The
+        // parameterCount == 0 check above is the
+        // public-API form; this test re-asserts it with a
+        // different API so a future refactor that exposes
+        // the parameter via getParameterTypes() still fails.
+        String fqcn = 'com/archipelago/test/CtorInjectedController'
+        byte[] src = buildClassBytesWithConstructor(
+            fqcn, 'Ljava/lang/Object;')
+        Class<?> synth = runSyntheticAndLoad(fqcn, src)
+        for (Constructor<?> c : synth.declaredConstructors) {
+            for (Class<?> p : c.getParameterTypes()) {
+                assertNotSame(
+                    "Synthetic constructor must not expose " +
+                    "the original parameter type",
+                    Object, p)
+            }
+        }
+    }
+
+    @Test
+    void realExample_form_synthetic_hasNoArgCtor() throws Exception {
+        // The session 22 follow-up leaf. The original
+        // ShellFormController has
+        //   public ShellFormController(ShellFormService service)
+        // and ShellFormService is not on the bundled fat
+        // jar's child-JVM classpath. The synthetic must
+        // drop the constructor and emit a no-arg
+        // replacement so Spring's
+        // AutowiredAnnotationBeanPostProcessor does not
+        // try to autowire the parameter.
+        //
+        // We assert the contract by reading the synthetic
+        // .class file with ASM and checking the
+        // constructor's descriptor directly. We don't
+        // load the synthetic via the JVM's classloader
+        // because the original's method return types
+        // (ResponseEntity, FormDefinition, etc.) require
+        // spring-web on the test classpath — and adding
+        // spring-web as a testImplementation just to
+        // exercise the synthetic-stub generator would
+        // make the build-plugin's test classpath a
+        // surprising transitive surface. ASM reads the
+        // .class file's constant pool directly; the
+        // referenced types are never resolved.
+        File classesDir = new File(
+            new File('.').canonicalFile, EXAMPLE_CLASSES_DIR).canonicalFile
+        File original = new File(classesDir,
+            'com/archipelago/pagination/example/form/ShellFormController.class')
+        org.junit.Assume.assumeTrue(
+            "Example classes not built at " + classesDir
+                + " — run ./gradlew :examples:pagination:spring-service:compileJava first",
+            original.exists())
+        File outDir = File.createTempFile('synthetic-stub-', '-dir')
+        assertTrue(outDir.delete())
+        assertTrue(outDir.mkdirs())
+        File out = new File(outDir,
+            'com/archipelago/pagination/example/form/ShellFormController.class')
+        out.parentFile.mkdirs()
+        EMITTER.invoke(null, original, out)
+        assertTrue("Synthetic .class not written: " + out, out.exists())
+
+        org.objectweb.asm.ClassReader cr =
+            new org.objectweb.asm.ClassReader(java.nio.file.Files.readAllBytes(out.toPath()))
+        final String[] ctorDescriptor = new String[1]
+        final int[] ctorCount = new int[1]
+        cr.accept(new org.objectweb.asm.ClassVisitor(
+                org.objectweb.asm.Opcodes.ASM9) {
+            @Override
+            public org.objectweb.asm.MethodVisitor visitMethod(
+                    int access, String name, String descriptor,
+                    String signature, String[] exceptions) {
+                if ("<init>".equals(name)) {
+                    ctorCount[0]++
+                    ctorDescriptor[0] = descriptor
+                }
+                return null
+            }
+        }, org.objectweb.asm.ClassReader.SKIP_CODE
+            | org.objectweb.asm.ClassReader.SKIP_DEBUG
+            | org.objectweb.asm.ClassReader.SKIP_FRAMES)
+        assertEquals("Synthetic should have exactly one <init>", 1, ctorCount[0])
+        assertEquals("Synthetic <init> should be no-arg",
+            "()V", ctorDescriptor[0])
     }
 
     // ── annotation preservation (Spring web) ───────────────────────

@@ -29,6 +29,34 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 
+import com.fasterxml.jackson.annotation.JsonInclude;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.SerializationFeature;
+import io.swagger.v3.core.util.Yaml;
+import io.swagger.v3.oas.models.OpenAPI;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springdoc.core.service.OpenAPIService;
+import org.springdoc.webmvc.api.OpenApiWebMvcResource;
+import org.springframework.boot.autoconfigure.SpringBootApplication;
+import org.springframework.boot.builder.SpringApplicationBuilder;
+import org.springframework.context.ConfigurableApplicationContext;
+import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.method.HandlerMethod;
+import org.springframework.web.servlet.mvc.method.RequestMappingInfo;
+import org.springframework.web.servlet.mvc.method.annotation.RequestMappingHandlerMapping;
+
+import java.io.File;
+
+import java.lang.reflect.Field;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.Paths;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
 
 /**
  * Boots the example's Spring context with the local
@@ -142,6 +170,32 @@ public class StubbingOpenApiApplication {
     private List<String> pendingControllers = Collections.emptyList();
 
     public static void main(String[] args) {
+        // Session 23 regression guard: the bundled fat
+        // jar's application.properties MUST exclude
+        // JpaRepositoriesAutoConfiguration. Without the
+        // exclusion, Spring Boot's autoconfig layer
+        // processes JpaRepositoriesAutoConfiguration
+        // (the class is in spring-boot-autoconfigure-3.4.5.jar,
+        // which ships with Spring Boot), and its
+        // @Import returns JpaRepositoriesRegistrar, which
+        // extends RepositoryConfigurationSourceSupport
+        // → AnnotationRepositoryConfigurationSource (both
+        // in Spring Data Commons). Spring Data Commons is
+        // not on the bundled fat jar's classpath, so the
+        // registrar's supertype fails to link
+        // (NoClassDefFoundError) inside
+        // ConfigurationClassParser.processImports before
+        // any @Conditional can short-circuit. The
+        // Session 23 synthetic-stub generator change
+        // (dropping the controller's constructor) covers
+        // the constructor-injection leaf
+        // (ShellFormController(ShellFormService)); it
+        // does NOT cover this JPA autoconfig leaf, which
+        // is independent of the synthetic. The
+        // application.properties exclusion remains the
+        // correct fix for this leaf.
+        assertJpaAutoConfigExcluded();
+
         // Parse --output-dir + --controllers +
         // --controller-classes-dir before handing the remaining
         // args to SpringApplicationBuilder.run(...). Spring
@@ -699,5 +753,82 @@ public class StubbingOpenApiApplication {
             }
         }
         return ctx;
+    }
+
+    /**
+     * Regression guard for the JPA autoconfig leaf. The
+     * bundled fat jar deliberately does NOT depend on
+     * Spring Data Commons / JPA, but
+     * {@code JpaRepositoriesAutoConfiguration} is in
+     * {@code spring-boot-autoconfigure-3.4.5.jar} (which
+     * ships with Spring Boot), so the class itself is
+     * always on the classpath. What prevents the
+     * {@code NoClassDefFoundError: ...RepositoryConfigurationSource}
+     * failure is the
+     * {@code spring.autoconfigure.exclude} property in the
+     * bundled jar's
+     * {@code BOOT-INF/classes/application.properties} —
+     * Spring's {@code AutoConfigurationImportSelector}
+     * reads the exclude list BEFORE attempting to load
+     * any auto-config class, so the FQCN never gets to
+     * {@code processImports}.
+     *
+     * <p>This guard verifies the resource is present and
+     * that its exclude list names
+     * {@code JpaRepositoriesAutoConfiguration}. If the
+     * resource is missing or the FQCN is not in the
+     * exclude list, the bundled fat jar was built from a
+     * tree that no longer has the exclusion. The child
+     * JVM would fail at startup with the same
+     * {@code NoClassDefFoundError} that Session 22 first
+     * diagnosed.
+     *
+     * <p>Why not just {@code Class.forName(...)} the JPA
+     * FQCN and fail if it's loadable? Because the class
+     * is ALWAYS loadable from the bundled fat jar — it
+     * ships with spring-boot-autoconfigure. The
+     * exclusion is what makes it harmless, and the
+     * exclusion lives in a config file that needs
+     * verifying. (An earlier draft of this guard made
+     * the classloadability mistake; the test failed even
+     * with a correct exclusion in place.)
+     */
+    private static void assertJpaAutoConfigExcluded() {
+        String resourcePath = "application.properties";
+        String jpaFqcn = "org.springframework.boot.autoconfigure.data.jpa.JpaRepositoriesAutoConfiguration";
+        try (java.io.InputStream in =
+                StubbingOpenApiApplication.class.getClassLoader().getResourceAsStream(resourcePath)) {
+            if (in == null) {
+                log.error("StubbingOpenApiApplication: bundled-base invariant violated — " +
+                    "{} is not on the classpath. The application.properties resource is missing from the " +
+                    "bundled fat jar; rebuild it via the 3-step procedure in " +
+                    "examples/openAPI-service/README.md. Aborting.");
+                System.exit(2);
+            }
+            java.util.Properties props = new java.util.Properties();
+            props.load(in);
+            String exclude = props.getProperty("spring.autoconfigure.exclude", "");
+            // The exclude list is comma-separated; values
+            // may be FQCNs or wildcard strings. Check
+            // exact-FQCN membership only — wildcards
+            // would be a different policy and we want a
+            // precise signal.
+            boolean excluded = false;
+            for (String entry : exclude.split(",")) {
+                if (entry.trim().equals(jpaFqcn)) {
+                    excluded = true;
+                    break;
+                }
+            }
+            if (!excluded) {
+                log.error("StubbingOpenApiApplication: bundled-base invariant violated — " +
+                    "{} is not in spring.autoconfigure.exclude. The application.properties exclusion is " +
+                    "incomplete; rebuild the bundled fat jar. Aborting.");
+                System.exit(2);
+            }
+        } catch (java.io.IOException ioe) {
+            log.error("StubbingOpenApiApplication: failed to read " + resourcePath + " from the classpath", ioe);
+            System.exit(2);
+        }
     }
 }

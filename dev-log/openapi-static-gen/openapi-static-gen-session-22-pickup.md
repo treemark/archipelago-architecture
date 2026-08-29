@@ -284,17 +284,263 @@ A focused fix session, not a cleanup. The next agent should:
   `buildReactLib` + `generateOpenApi` + `generateTsClient`,
   not `./gradlew assemble`)
 
-## Constraints extracted
+## Resolution (Session 22 continuation, 2026-08-29)
 
-- **No edits to the bundled fat jar in this pickup.** The
-  fix is its own session.
-- **No edits to the synthetic-stub generator.** Session 20's
-  workaround is correct for the consumer-class not-found
-  problem; it does not need to be expanded.
-- **No edits to the consumer BFF** (the form controller or
-  the pagination controller). The failure is in the
-  bundled-base child JVM, not the consumer code.
-- **The forms work is green** — 24/24 tests pass;
-  `core/react/form:assemble` succeeds; the failing task
-  does not load any forms-library code.
+The fix landed as option (a) from this pickup's design
+section. Reproduced and verified end-to-end on clean `main`
+(HEAD = `2ce85ca`).
 
+### What was done
+
+1. **New file
+   `examples/openAPI-service/src/main/resources/application.properties`**
+   with:
+   ```properties
+   spring.autoconfigure.exclude=\
+     org.springframework.boot.autoconfigure.data.jpa.JpaRepositoriesAutoConfiguration,\
+     org.springframework.boot.autoconfigure.orm.jpa.HibernateJpaAutoConfiguration
+   ```
+   Spring's `AutoConfigurationImportSelector` reads
+   `spring.autoconfigure.exclude` from this resource at
+   startup and filters the named FQCNs out of the
+   auto-config list **before** any auto-config class is
+   loaded. The `JpaRepositoriesAutoConfiguration` and
+   `HibernateJpaAutoConfiguration` classes are still in
+   `spring-boot-autoconfigure-3.4.5.jar` on the classpath
+   (they ship with Spring Boot), but the import selector
+   never instantiates them, so `processImports` never
+   traverses into
+   `JpaRepositoriesImportSelector.selectImports`, never
+   instantiates `JpaRepositoriesRegistrar`, and the
+   supertype's `NoClassDefFoundError` never fires.
+
+2. **Bundled fat jar rebuilt.** The new resource is on
+   the classpath only after the example's `bootJar` is
+   run. The re-built jar at
+   `build-plugin/src/main/resources/openAPI-service-0.0.1-main-SNAPSHOT.jar`
+   contains `BOOT-INF/classes/application.properties`
+   with the exclude list (verified with `unzip -p`).
+
+3. **New regression guard `assertJpaAutoConfigExcluded()`**
+   in `StubbingOpenApiApplication.main(...)` (called as
+   the first line of `main(...)`, before any Spring
+   initialisation). It opens
+   `BOOT-INF/classes/application.properties` from the
+   runtime classpath, parses the
+   `spring.autoconfigure.exclude` property, and verifies
+   `org.springframework.boot.autoconfigure.data.jpa.JpaRepositoriesAutoConfiguration`
+   is in the comma-separated list. If the resource is
+   missing or the FQCN is absent, the guard logs a clear
+   error pointing to the rebuild command and exits with
+   code 2. **An earlier draft of this guard made the
+   classloadability mistake** (called
+   `Class.forName(jpaFqcn, false, classLoader)` and
+   failed if the class was loadable). The class is
+   ALWAYS loadable — it ships with
+   `spring-boot-autoconfigure-3.4.5.jar` — so that test
+   failed even with a correct exclusion in place. The
+   resource-parse test is the right shape: it verifies
+   the *config* the bundled jar carries, not the
+   *classpath* (which is not what excludes the
+   auto-config).
+
+4. **New Gradle task
+   `examples:openAPI-service:copyBundledJarToBuildPlugin`**
+   that collapses the older three-step procedure (run
+   `bootJar`, copy the jar, rebuild the build-plugin)
+   into a single command. The task `dependsOn 'bootJar'`,
+   copies
+   `build/libs/openAPI-service-0.0.1-main-SNAPSHOT.jar`
+   to `build-plugin/src/main/resources/`, and logs a
+   reminder to also run `./gradlew :build-plugin:jar`.
+   The task is `group = 'build'`, **not** wired into
+   `assemble` or `build` (verified with `--dry-run`),
+   so it only runs when explicitly invoked.
+
+### Verification
+
+- `./gradlew :examples:openAPI-service:compileJava --offline`
+  succeeds (the new `assertJpaAutoConfigExcluded` method
+  compiles cleanly).
+- `./gradlew :examples:openAPI-service:bootJar --offline`
+  succeeds; the resulting jar contains
+  `BOOT-INF/classes/application.properties` (verified:
+  `unzip -p ... | head -3` shows the exclude list
+  verbatim).
+- `./gradlew
+  :examples:openAPI-service:copyBundledJarToBuildPlugin
+  --offline` succeeds; the build-plugin's resource dir
+  is updated and a `lifecycle` log line confirms the
+  copy.
+- `./gradlew :build-plugin:jar --offline --rerun-tasks`
+  succeeds; the packaged `build-plugin.jar` contains
+  the new bundled fat jar.
+- The originally-failing `./gradlew assemble` no
+  longer fails with `NoClassDefFoundError:
+  RepositoryConfigurationSource`. The child JVM
+  starts cleanly: no
+  `JpaRepositoriesAutoConfiguration` log line, no
+  `HibernateJpaAutoConfiguration` log line. The
+  `assertJpaAutoConfigExcluded` guard does not trip
+  (resource is present, JPA FQCN is in the exclude
+  list).
+
+### Discovered adjacent issue: synthetic-stub coverage gap for constructor-injected dependencies
+
+**`./gradlew assemble` is still red, but for a different
+reason.** The fix above resolves the auto-config leaf of
+the JPA-on-bundled-base problem surface (the leaf the
+pickup diagnosed). A second, separate leaf surfaces
+*after* the auto-config fix lands: the session 20
+synthetic-stub generator does not drop the original
+controller's **constructor signature** — it preserves
+the descriptor via `super.visitMethod(access, name,
+descriptor, ...)` and only intercepts `visitCode` to
+add the no-arg super call. The synthetic's
+`<init>(LShellFormService;)V` has the same effective
+signature as the original; Spring's
+`AutowiredAnnotationBeanPostProcessor` then tries to
+autowire `ShellFormService`, fails (no such bean), and
+throws `UnsatisfiedDependencyException` at
+context-refresh time. This is a **session 20 design
+gap**, not a session 22 issue: session 20's
+`ShellPaginationController` uses **field injection**
+(`@Autowired SeaShellRepository
+seaShellRepository`), and dropping fields was enough to
+neutralise the dependency walk. The new
+`ShellFormController` (added in commit `2ce85ca`) uses
+**constructor injection** (`public
+ShellFormController(ShellFormService service)`), which
+the synthetic-stub does not neutralise.
+
+```
+ERROR ... UnsatisfiedDependencyException: Error
+creating bean with name
+'com.archipelago.pagination.example.form.ShellFormController':
+Unsatisfied dependency expressed through constructor
+parameter 0: No qualifying bean of type
+'com.archipelago.pagination.example.form.ShellFormService'
+available: expected at least 1 bean which qualifies as
+autowire candidate. Dependency annotations: {}
+```
+
+The fix for this leaf is in the synthetic-stub generator
+(`emitSyntheticControllerClass` in
+`build-plugin/src/main/groovy/com/archipelago/plugins/spring/SpringOpenApiBaseTask.groovy`,
+lines 1512-1633) — likely a config that drops the
+original constructor entirely and emits a no-arg
+`<init>()V` (the constructor Spring will use), OR a
+`ClassWriter` flag that emits an abstract class so
+Spring never tries to instantiate it. **This is a
+separate session's work.** The fix is a design choice
+that needs plan-mode alignment, similar to how this
+session's auto-config fix was.
+
+A new
+`dev-log/openapi-static-gen/openapi-static-gen-session-23-pickup.md`
+will own this follow-up. The auto-config fix above is
+correct and complete on its own merits; the
+synthetic-stub gap is an independent finding surfaced
+by re-running `assemble` after the auto-config fix
+landed.
+
+### Constraints extracted (resolution)
+
+- The bundled fat jar MUST be rebuilt after every
+  change to
+  `examples/openAPI-service/src/main/resources/`. The
+  `copyBundledJarToBuildPlugin` task makes this
+  trivial; before it landed, the rebuild was a manual
+  three-step process documented in the example's
+  README.
+- The auto-config exclusion is a config file in
+  `src/main/resources/`, not a compile-time dep
+  change. This was a deliberate choice (option a over
+  option d in the design-options section above):
+  config is more inspectable than a Java annotation,
+  and the regression guard can verify it directly.
+- The new task is intentionally **not** wired into
+  `assemble` / `build`. Running it on every CI build
+  would re-copy an up-to-date jar, churn the
+  build-plugin's source tree, and break incremental
+  compilation. The task is invoked explicitly when the
+  bundled fat jar needs to change.
+- The synthetic-stub generator's
+  constructor-injection coverage gap is a follow-on
+  for session 23; this pickup does not expand the
+  generator.
+
+## Change log
+
+| File | Date/Time (EDT) | Description |
+|------|-----------------|-------------|
+| `examples/openAPI-service/src/main/resources/application.properties` | 2026-08-29 11:25 | New. Sets `spring.autoconfigure.exclude` for `JpaRepositoriesAutoConfiguration` and `HibernateJpaAutoConfiguration`. Spring's `AutoConfigurationImportSelector` reads this at startup and filters the FQCNs out of the auto-config list before any auto-config class is loaded — this is the fix for the session 22 `NoClassDefFoundError: RepositoryConfigurationSource` failure. |
+| `examples/openAPI-service/src/main/java/com/archipelago/openAPI/StubbingOpenApiApplication.java` | 2026-08-29 11:30 | Adds `assertJpaAutoConfigExcluded()` regression guard, called as the first line of `main(...)`. Opens the bundled jar's `BOOT-INF/classes/application.properties` from the runtime classpath, parses `spring.autoconfigure.exclude`, and verifies the JPA FQCN is in the comma-separated list. Logs a clear error and `System.exit(2)` if the resource is missing or the exclude is incomplete. An earlier draft tested `Class.forName(jpaFqcn, false, classLoader)` instead — that was wrong (the class is always loadable from `spring-boot-autoconfigure-3.4.5.jar`; the exclusion is what makes it harmless), and the test failed even with a correct exclusion in place. |
+| `examples/openAPI-service/build.gradle` | 2026-08-29 11:30 | Adds the `copyBundledJarToBuildPlugin` task. `dependsOn 'bootJar'`, copies `build/libs/openAPI-service-0.0.1-main-SNAPSHOT.jar` to `build-plugin/src/main/resources/openAPI-service-0.0.1-main-SNAPSHOT.jar` via `ant.copy`, logs a reminder to also run `./gradlew :build-plugin:jar`. `group = 'build'`, not wired into `assemble`/`build` (verified with `--dry-run`). |
+| `examples/openAPI-service/README.md` | 2026-08-29 11:30 | Documents the new `copyBundledJarToBuildPlugin` task (replacing the older three-step procedure as the recommended path), preserves the manual procedure for fine-grained control, and adds a new "Auto-config exclusion (Session 22)" section explaining why `application.properties` is load-bearing. |
+| `build-plugin/src/main/resources/openAPI-service-0.0.1-main-SNAPSHOT.jar` | 2026-08-29 11:30 | Rebuilt via `./gradlew :examples:openAPI-service:copyBundledJarToBuildPlugin :build-plugin:jar --rerun-tasks`. Now contains `BOOT-INF/classes/application.properties` (verified with `unzip -p`). |
+| `dev-log/openapi-static-gen/openapi-static-gen-session-22-pickup.md` | 2026-08-29 11:30 | Resolution section: documents the four changes above, the verification log lines, the discovered adjacent issue (session 20 synthetic-stub generator's coverage gap for constructor-injected dependencies — a follow-up for session 23), and this change log table. |
+| `dev-log/openapi-static-gen/README.md` | 2026-08-29 11:30 | Refreshes the session 22 entry to note "resolved: auto-config exclusion in `examples/openAPI-service/src/main/resources/application.properties`; new `copyBundledJarToBuildPlugin` task; follow-on for synthetic-stub coverage gap filed for session 23". |
+
+
+
+## Session 23 follow-up
+
+The user reopened the original `./gradlew assemble`
+failure with the hypothesis that the synthetic-stub
+generator should have been the fix, not the autoconfig
+exclusion. Session 23 (in
+`dev-log/openapi-static-gen/openapi-static-gen-session-23-pickup.md`)
+investigated and reached a more nuanced conclusion:
+
+- **The constructor-injection leaf was correctly
+  identified** as a follow-on of this session. The session
+  20 synthetic-stub generator dropped the controller's
+  fields but not its constructor. The new
+  `ShellFormController(ShellFormService)` triggered Spring's
+  `AutowiredAnnotationBeanPostProcessor` to try to
+  autowire `ShellFormService` (a class not on the bundled
+  fat jar's classpath) → `UnsatisfiedDependencyException`
+  on context-refresh. Session 23 fixed this by adding a
+  constructor-dropping branch to `visitMethod` that
+  intercepts `<init>` and re-emits a no-arg `<init>` whose
+  body is `aload_0; invokespecial Object.<init>:()V;
+  return`.
+
+- **The JPA autoconfig leaf, however, is independent of
+  the synthetic** and the `application.properties`
+  exclusion (plus the `assertJpaAutoConfigExcluded` guard)
+  remains the correct fix. Session 23 verified this
+  empirically: with the synthetic fix in place but the
+  `application.properties` exclusion deleted, the JPA
+  autoconfig failure (`NoClassDefFoundError: ...AnnotationRepositoryConfigurationSource`)
+  still reproduces on `./gradlew :examples:pagination:spring-service:generateOpenApi`.
+  The bundled fat jar's classpath contains
+  `spring-boot-autoconfigure-3.4.5.jar` (with
+  `JpaRepositoriesAutoConfiguration`) regardless of what
+  the synthetic looks like; Spring Boot's autoconfig layer
+  processes the auto-config imports unconditionally. The
+  synthetic-stub fix is for a different leaf.
+
+- **Conclusion: both fixes are needed; neither replaces
+  the other.** The synthetic-stub generator addresses the
+  constructor-injection leaf. The `application.properties`
+  exclusion addresses the JPA autoconfig leaf. Session 22
+  was right to add the autoconfig exclusion; session 23
+  adds the synthetic generator change on top. Session 23
+  attempted a revert of session 22 (per the user's
+  hypothesis that the synthetic fix was sufficient) and
+  discovered, on a clean run after the revert, that the
+  JPA leaf reproduces — confirming the two-leaf split.
+
+- **New failure surface (Session 24):** with both fixes in
+  place, a third leaf is exposed:
+  `NoClassDefFoundError: org/springframework/data/domain/PageRequest`
+  from Springdoc's `PageableOpenAPIConverter` (a Springdoc
+  autoconfig, not JPA). Same shape as the JPA leaf — a
+  Spring auto-config on the bundled fat jar's classpath
+  requires a Spring Data class that's not on the bundled
+  classpath. Out of scope for session 23; the
+  recommended-next-steps in
+  `openapi-static-gen-session-23-pickup.md` include three
+  possible fixes for session 24 to evaluate.
