@@ -47,13 +47,18 @@ import static org.junit.Assert.assertTrue
 @Ignore
 class SpringOpenApiSyntheticClassTest {
 
-    /** Reflectively calls the package-private helper. */
+    /** Reflectively calls the public static helper. */
     private static final Method EMITTER
     static {
         try {
-            Method m = SpringOpenApiBaseTask.class
-                .getDeclaredMethod('emitSyntheticControllerClass', File, File)
-            m.setAccessible(true)
+            // Session 25 refactor: the synthetic-class generator
+            // moved from SpringOpenApiBaseTask (Groovy) to
+            // SyntheticControllerClassEmitter (Java). The new
+            // method is public static, so getMethod (not
+            // getDeclaredMethod) is the right call, and no
+            // setAccessible(true) is needed.
+            Method m = SyntheticControllerClassEmitter.class
+                .getMethod('emit', File.class, File.class)
             EMITTER = m
         } catch (NoSuchMethodException e) {
             throw new ExceptionInInitializerError(e)

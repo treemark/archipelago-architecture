@@ -81,3 +81,27 @@ rendering.
   the `additionalProperties` error as a separate leaf.
 - `react-openapi-client-pickup.md` — research into the React client
   consumer side
+- `openapi-static-gen-session-25-pickup.md` — session 25:
+  pure refactor. Extracted the reflection / walking /
+  synthetic-class generation logic from
+  `build-plugin/src/main/groovy/.../SpringOpenApiBaseTask.groovy`
+  (~1200 lines) into five new Java classes in
+  `com.archipelago.plugins.spring`:
+  `ClasspathPaths` (string/path utilities + FQCN lookup),
+  `ClassTypeRefs` (ASM byte-walk for type references),
+  `ConsumerClasspathScanner` (finds @RestController
+  classes), `ConsumerClosureWalker` (BFS closure walker),
+  `SyntheticControllerClassEmitter` (synthetic-stub
+  generator). Plus a tiny `WarnLog` functional interface
+  so the Java code can emit WARN messages without taking
+  a Gradle or SLF4J dependency. The Groovy task is now
+  ~400 lines and is strictly Gradle plumbing (task inputs,
+  lifecycle, `project.javaexec` fork). Behaviour is
+  preserved end-to-end: the consumer task still matches
+  3 controllers and produces a 175-file closure (the
+  same session 24 over-broad-BFS baseline); the
+  `PageRequest` failure surface is unchanged because
+  that is a separate leaf (the next session will swap
+  the BFS filter for a `URLClassLoader` against
+  `BOOT-INF/lib/*.jar` per the session 24
+  recommendation).
