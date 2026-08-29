@@ -1,0 +1,22 @@
+# dev-log
+
+Session progress files, grouped by feature.
+
+## Subfolders
+
+- `pagination/` — end-to-end pagination example: BFF spec, JPA conventions, table skeleton, Java Velocity generator, React consumer, MUI DataGrid validation, class-per-tag SDK, post-session cleanup.
+- `openapi-static-gen/` — JVM-side TypeScript/OpenAPI client generator: PoC, three pickup sessions, hello-base approach, JSON null stripping, react-openapi-client research.
+- `atoll/` — shell island: open questions, scaffolding, samples split plan.
+- `forms/` — forms end-to-end plan and the fieldtype-to-valuesource refactor.
+- `core/` — core island infrastructure: Spring/JPA skeleton, react-lib auto-provisioning, spring-lib Lombok wiring.
+- `library-publishing/` — Gradle publishing of island libraries to GitHub Packages.
+- `pnpm/` — pnpm workspace resolution and react-package issues (cross-cutting infra).
+- `misc/` — bug investigations and one-off session notes that don't belong to a feature.
+
+The file `agents-md-tooling-note.md` at this root level records the
+`ask_followup_question` tooling note that `AGENTS.md` §Tooling references.
+
+## Conventions
+
+See `AGENTS.md` §5 for the per-session writing rules. Each subfolder
+has its own `README.md` with a short chronology.

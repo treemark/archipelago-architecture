@@ -30,7 +30,7 @@ archipelago-architecture/
 │       ├── git/                 # GitSupport
 │       └── shell/               # ShellUtils
 ├── documentation/               # Architecture, development, module docs
-├── dev-log/                     # Session progress files (per AGENTS.md §5)
+├── dev-log/                     # Session progress files, grouped by feature (per AGENTS.md §5)
 ├── build.gradle                 # Root build file
 ├── settings.gradle              # Multi-module configuration
 ├── gradle.properties            # Version properties

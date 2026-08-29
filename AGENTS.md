@@ -8,10 +8,6 @@
 **Response-size limit on long plans (observed 2026-08-17, Session 17):** the `plan_mode_respond` (and `attempt_completion`) tools can also be silently truncated mid-bullet if the response is too long. Confirmed concretely when the Session 17 plan was cut off at the second bullet of "Key risks and open questions". **Workaround:** for long plans, end the first `plan_mode_respond` call with a clear "(continued in next message)" marker and issue a follow-up `plan_mode_respond` for the next chunk. Keep each chunk under ~3 KB of prose to stay safely below the threshold.
 These guidelines are for AI agents (and humans) making changes in this repo.
 
-## Tooling note: ask_followup_question
-
-The Cline `ask_followup_question` tool is currently broken in this environment (throws `a.includes is not a function` on every call). When you need user input, **ask in plain text via `plan_mode_respond`** instead. Do NOT call `ask_followup_question`.
-
 ## 1. Read-before-edit rule
 
 1. Identify the directory of the file you want to read or change.
@@ -88,10 +84,19 @@ Do **not** guess architecture; propose docs first, then code.
 
 Every session that makes one or more write operations **must** maintain a progress file in `dev-log/`.
 
+### Layout
+
+`dev-log/` is **grouped by feature** into subfolders. Pick the subfolder that matches the work; if no feature fits, use `misc/`. Current subfolders (see `dev-log/README.md` for the full list):
+
+- `pagination/`, `openapi-static-gen/`, `atoll/`, `forms/`, `core/`, `library-publishing/`, `pnpm/`, `misc/`
+
+The single file `dev-log/agents-md-tooling-note.md` lives at the root because `AGENTS.md` links to it by name.
+
 ### File naming
 
-- **Continuing an existing session**: write to the same file that was created at the start of the current logical task (identified by topic, e.g., `msg-generator-progress.md`).
-- **New session**: derive the filename from the primary topic of the conversation so far (lowercase, hyphenated, `.md` extension). Example: `lumenarium-protocol-generator.md`.
+- **Continuing an existing session**: write to the same file that was created at the start of the current logical task (identified by topic, e.g. `pagination-end-to-end-plan.md`).
+- **New session**: derive the filename from the primary topic of the conversation so far (lowercase, hyphenated, `.md` extension). Place it under the chosen feature subfolder. Example: `pagination-new-rate-limiter.md`.
+- When picking a new subfolder, add or update the subfolder's `README.md` with a one-line entry; the top-level `dev-log/README.md` does not need an edit (it lists the subfolders, not the files).
 
 ### Required file structure
 
@@ -110,11 +115,12 @@ Every session that makes one or more write operations **must** maintain a progre
 
 | File | Date/Time (EDT) | Description |
 |------|-----------------|-------------|
-| `path/to/file` | YYYY-MM-DD HH:MM | Brief descriptionion of change |
+| `path/to/file` | YYYY-MM-DD HH:MM | Brief description of change |
 
 ### Rules
 
-- Update the dev-log file at the end of each task in a session
+- Update the dev-log file at the end of each task in a session.
 - Append to the Summary section rather than replacing it, so the file tells the full story of the session.
-- The Change log table must include **every file written or modified** during the session, with the date/time and a one-line description.
+- The Change log table must include **every file written or modified** during the session, with the date/time and a one-line description. For dev-log file moves or cross-reference rewrites, list the affected files under their new paths.
+- Cross-reference other dev-log entries by their new path, e.g. `dev-log/pagination/pagination-end-to-end-plan.md`.
 - If the dev-log file itself does not yet exist, create it before or immediately after the first write operation.
