@@ -1,0 +1,5 @@
+{
+  "extends": "./tsconfig.json",
+  "include": ["src/types.ts", "src/rendererRegistry.ts", "src/renderers", "src/FormField.tsx", "src/index.ts"],
+  "exclude": ["node_modules", "dist", "src/test", "vitest.config.ts"]
+}

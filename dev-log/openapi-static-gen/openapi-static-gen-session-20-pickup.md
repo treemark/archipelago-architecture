@@ -325,4 +325,21 @@ After the fix, the lifecycle log should show:
 
 ## Summary
 
+
+## Session 22 follow-up
+
+The synthetic-stub workaround fixes the consumer-class not-found
+failure (a controller's `@Autowired` field type not on the
+bundled-base classpath). It does **not** fix the auto-config
+not-found failure — a different leaf of the same problem surface
+(an auto-config on the bundled fat jar's classpath
+`@Import`s a class that the bundled base does not ship). The
+auto-config case surfaced on 2026-08-29 via a `./gradlew
+assemble` from the repo root and reproduces on a clean `main`
+without this session's work. The diagnosis, reproduction, and
+three design options for the next session's fix are in
+`dev-log/openapi-static-gen/openapi-static-gen-session-22-pickup.md`.
+The fix is its own session; the synthetic-stub generator does
+not need to be expanded.
+
 The synthetic-stub approach is the cleanest fix:

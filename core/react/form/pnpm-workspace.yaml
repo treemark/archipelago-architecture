@@ -1,0 +1,22 @@
+# pnpm-workspace.yaml — pnpm 11+ configuration for this
+# non-workspace project.
+#
+# In pnpm 11, the `pnpm.onlyBuiltDependencies` key in
+# `package.json` is no longer read; the canonical home is
+# this file (even for non-workspace projects). The list
+# allowlists specific packages to run their `install` /
+# `postinstall` lifecycle scripts, which pnpm otherwise
+# blocks by default as a supply-chain hardening measure
+# (added in pnpm 9.4; tightened in 10+).
+#
+# Why `esbuild`:
+#   - `esbuild` runs an install script that downloads the
+#     platform-specific native binary (the JS-to-binary
+#     transformer Vite uses). Without the allowlist,
+#     `pnpm install` exits with `[ERR_PNPM_IGNORED_BUILDS]`
+#     and Vitest (which depends on Vite's transform path)
+#     can't load `.tsx` / `.ts` test files.
+allowBuilds:
+  esbuild: true
+onlyBuiltDependencies:
+  - esbuild

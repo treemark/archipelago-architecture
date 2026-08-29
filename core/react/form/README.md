@@ -1,0 +1,252 @@
+# core/react/form
+
+Shared React library that renders form fields from a
+`FormDefinition` metadata object, dispatched through a
+renderer registry. The library is **generator-agnostic by
+design** (mirroring `core/react/pagination`'s `fetchPage` prop
+contract): it does not import from any consumer's generated SDK.
+
+## What this module owns
+
+| File | Role |
+|------|------|
+| `src/types.ts` | The wire types (`FormDefinition`, `FormFieldDefinition`, `ValueSource` discriminated union, `Cardinality`, `Constraints`, `NamedValue`, `FieldError`, `FormErrorResponse`, `FormConflictErrorResponse`). Mirrors the Java record shapes in `core/spring/form/src/main/java/.../model/` verbatim. |
+| `src/rendererRegistry.ts` | The lookup key (`RendererKey`), the registry (`RendererRegistry` = `Map<string, FieldRenderer>`), the `getRenderer` / `registerRenderer` / `rendererKeyFor` / `readControl` helpers. |
+| `src/renderers/TextField.tsx` | Default renderer for `(string\|number\|date, free, single)` — an MUI `<TextField>` with `type` driven by `dataType`. |
+| `src/renderers/BooleanField.tsx` | Default renderer for `(boolean, free, single)` — an MUI `<Switch>`. |
+| `src/renderers/SelectField.tsx` | Default renderer for `(string, fixed\|list, single)` — an MUI `<TextField select>` with options from the `NamedValue` list. |
+| `src/renderers/MultiSelectField.tsx` | Default renderer for `(string, fixed\|list, multiple)` — an MUI `<TextField select multiple>`. |
+| `src/renderers/TypeAheadField.tsx` | Default renderer for `(reference, endpoint, single\|multiple)` — an MUI `<Autocomplete>` that debounces and fetches through the consumer-supplied `fetchTypeAheadFor` prop. |
+| `src/FormField.tsx` | The per-field dispatcher. Wires the registry lookup, the RHF `Controller`, the label, the required-asterisk, the placeholder, and the server-side error plumbing. |
+| `src/index.ts` | The public surface. Re-exports the types, the registry helpers, the renderer primitives, the dispatcher, and the `createDefaultRegistry` builder. |
+| `src/test/registry.test.ts` | Vitest unit tests for the registry: the eleven-tuple coverage, the `ui["control"]` extension path, the fallthrough safety net, the unmapped-tuple error. |
+| `src/test/renderers/TextField.test.tsx` | RTL + jsdom tests for the `<TextField>` renderer: label, required-asterisk, placeholder, error, maxLength, dataType-driven type, number parsing. |
+
+## The renderer registry
+
+A `Map<string, FieldRenderer>` keyed on the four orthogonal axes
+that describe a field:
+
+```ts
+interface RendererKey {
+    dataType: string;          // string / number / boolean / date / reference / consumer-defined
+    valueSourceKind: 'free' | 'fixed' | 'list' | 'endpoint';
+    cardinality: 'single' | 'multiple';
+    control?: string;          // read from ui["control"] — optional discriminator
+}
+```
+
+Lookup order: `(dataType, valueSourceKind, cardinality, control)`
+first, then `(dataType, valueSourceKind, cardinality)` for the
+default. A miss on both is a programming error and the dispatcher
+renders a `role="alert"` diagnostic with the missing tuple.
+
+## The eleven framework-rendered tuples
+
+`createDefaultRegistry()` ships renderers for:
+
+| # | dataType | valueSourceKind | cardinality | Renderer |
+|---|----------|-----------------|-------------|----------|
+| 1 | `string` | `free` | `single` | `<TextField>` |
+| 2 | `number` | `free` | `single` | `<TextField>` |
+| 3 | `date` | `free` | `single` | `<TextField type="date">` |
+| 4 | `boolean` | `free` | `single` | `<BooleanField>` (MUI Switch) |
+| 5 | `string` | `fixed` | `single` | `<SelectField>` (MUI TextField select) |
+| 6 | `string` | `list` | `single` | `<SelectField>` |
+| 7 | `string` | `fixed` | `multiple` | `<MultiSelectField>` (MUI TextField select multiple) |
+| 8 | `string` | `list` | `multiple` | `<MultiSelectField>` |
+| 9 | `number` | `free` | `multiple` | `<TextField>` (delegated; future chip-group variant) |
+| 10 | `boolean` | `free` | `multiple` | `<BooleanField>` (delegated; future checkbox-group) |
+| 11 | `reference` | `endpoint` | `single` | `<TypeAheadField>` (MUI Autocomplete) |
+| 12 | `reference` | `endpoint` | `multiple` | `<TypeAheadField>` (delegated; future chip-X variant) |
+
+`number × fixed / list / endpoint`, `boolean × fixed / list /
+endpoint`, and `date × fixed / list / endpoint` are not meaningful
+combinations; the framework does not ship renderers for them.
+A consumer that needs one registers a custom renderer (see below).
+
+## The `ui["control"]` consumer extension path
+
+Consumers extend the registry in two ways:
+
+1. **Add a `control` variant of an existing tuple** — for example,
+   a `radio` renderer for `(string, fixed, single)`:
+   ```ts
+   import { createDefaultRegistry, registerRenderer } from
+       'archipelago-architecture-core-react-form';
+   const registry = createDefaultRegistry();
+   registerRenderer(registry, {
+       dataType: 'string',
+       valueSourceKind: 'fixed',
+       cardinality: 'single',
+       control: 'radio',
+   }, MyRadioGroup);
+   ```
+   A field with `ui: { control: 'radio' }` then renders
+   `MyRadioGroup` instead of the framework's default
+   `SelectField`. A field with `ui: { control: 'unknown' }`
+   falls through to the framework's default (the safety net).
+
+2. **Add a new `dataType`** — for example, a `rich-text` renderer:
+   ```ts
+   registerRenderer(registry, {
+       dataType: 'rich-text',
+       valueSourceKind: 'free',
+       cardinality: 'single',
+   }, MyRichTextEditor);
+   ```
+   A field with `dataType: 'rich-text'` then renders the
+   consumer's component. Consumers cannot add a fifth
+   `valueSourceKind`; see "Why the closed `ValueSource` union"
+   below.
+
+`ui` keys other than `control` (e.g. `format: 'binomial-nomenclature'`
+on the species field in `examples/pagination/.../ShellFormMetadata`)
+are ignored by the library. They are documentation for the
+consumer's custom renderer — a renderer that knows the key can
+read it from `definition.ui["format"]`; without one, the
+framework's default text renderer applies.
+
+## The type-ahead fetcher contract
+
+The `TypeAheadField` renderer is the only one that reaches outside
+the library for data. The contract is the `fetchTypeAheadFor` prop
+on `<FormField>`:
+
+```ts
+type FetchTypeAhead = (
+    endpoint: string,
+    query: string
+) => Promise<TypeAheadOption[]>;
+
+type FetchTypeAheadFor = (name: string) => FetchTypeAhead;
+```
+
+The library is generator-agnostic. The consumer wires its own
+data path (a hand-rolled `fetch`, a generated
+`<Tag>Service.getXxxTypeAhead({query})`, or any other mechanism)
+into the prop. This mirrors `core/react/pagination`'s `fetchPage`
+prop (see that README's "The `fetchPage` contract" section).
+
+The renderer reads `minQueryLength` and `debounceMs` from the
+field's `EndpointValue` metadata; the BFF owns these knobs, the
+library applies them, and the consumer's fetcher just answers
+the resulting `(endpoint, query)` calls.
+
+## Why a closed `ValueSource` union
+
+Consumers can add a `dataType` (a string they pick) and a
+`ui["control"]` (an opaque map key), but cannot add a fifth
+`valueSourceKind`. The four shapes (free / fixed / list /
+endpoint) are the framework's commitment to the wire-shape
+family; adding a fifth (a hypothetical `ServerValueStream` for an
+unbounded live source) is a framework change with its own design
+review. See the Java `ValueSource` Javadoc for the rationale, and
+`dev-log/forms/2026-08-28-form-fieldtype-to-valuesource.md` for
+the design history.
+
+
+## Usage
+
+```tsx
+import {
+    createDefaultRegistry,
+    FormField,
+    type FormDefinition,
+} from 'archipelago-architecture-core-react-form';
+import { FormProvider, useForm } from 'react-hook-form';
+import { seashellService } from './api/SeashellService';
+
+const registry = createDefaultRegistry();
+
+const fetchTypeAheadFor = (name: string) =>
+    async (endpoint: string, query: string) => {
+        if (name === 'beach') {
+            const res = await seashellService.getSeachellFormBeachTypeAhead(
+                { query, options: {} }
+            );
+            return res.items as Array<{ id: string; name: string }>;
+        }
+        return [];
+    };
+
+function ShellForm({ definition }: { definition: FormDefinition }) {
+    const methods = useForm();
+    return (
+        <FormProvider {...methods}>
+            {Object.entries(definition.fields).map(([name, def]) => (
+                <FormField
+                    key={name}
+                    name={name}
+                    definition={def}
+                    registry={registry}
+                    fetchTypeAheadFor={fetchTypeAheadFor}
+                />
+            ))}
+        </FormProvider>
+    );
+}
+```
+
+## Why no `<Form>` wrapper (yet)
+
+The plan's Session 5 lists a `<Form>` RHF wrapper as part of
+this library. It's deliberately deferred: the wrapper is a
+substantial component (state ownership, live-validate vs.
+submit-validate dispatch, server-error mapping, conflict
+dialog) that needs its own design discussion. The registry +
+dispatcher is the load-bearing piece that every later wrapper
+sits on top of. The wrapper is the right follow-up session.
+
+## Why no `useTypeAhead` hook
+
+The `TypeAheadField` component owns the debounce + fetch
+internally. A separate hook is only useful if a consumer wants
+to drive the fetch from outside the field, which no current
+consumer does.
+
+## Build and test
+
+```bash
+# Vitest suite (registry + renderers). Alias of pnpmTest.
+./gradlew :core:react:form:test
+
+# TypeScript build (emits dist/ for downstream consumers).
+# `archipelago.react-lib` registers `buildReactLib` (not the
+# `java`-world `build`); `assemble` chains `buildReactLib`.
+./gradlew :core:react:form:buildReactLib
+./gradlew :core:react:form:assemble
+```
+
+## Peer / runtime version policy
+
+- **React:** `^18.2.0` (matches the framework-wide pin).
+- **MUI Material:** `^5.16.0` (the v5 line; v6 / v7 introduce
+  breaking changes that the renderer code does not yet account
+  for).
+- **@emotion/react + @emotion/styled:** `^11.11.x` (MUI's
+  required peer deps).
+- **react-hook-form:** `^7.52.0` (the dispatcher uses
+  `Controller` + `useFormContext`).
+
+Bumping these requires a `package.json` edit + a
+`pnpm-lock.yaml` refresh; there is no Gradle or plugin
+constraint.
+
+## See also
+
+- `core/spring/form/README.md` — the wire-shape family the
+  React side renders. The Java record shapes in
+  `core/spring/form/src/main/java/.../model/` are the
+  authoritative source; `src/types.ts` mirrors them verbatim.
+- `core/react/pagination/README.md` — the sibling library. The
+  `fetchPage` prop contract is the pattern the
+  `fetchTypeAheadFor` prop follows.
+- `dev-log/forms/forms-end-to-end-plan.md` — the master plan
+  for the form work; this library is Session 5 of that plan.
+- `dev-log/forms/2026-08-28-form-fieldtype-to-valuesource.md` —
+  the design history for the four-axis `dataType` /
+  `valueSource` / `cardinality` / `ui` model.
+- `dev-log/forms/2026-08-29-react-renderer-registry.md` — the
+  session progress file for this library's first landing.
+

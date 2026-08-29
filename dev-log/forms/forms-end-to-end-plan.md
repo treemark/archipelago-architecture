@@ -983,12 +983,18 @@ four-axis model:
 
 ### What the framework follows up on
 
-- The React `core/react/form` library is still a stub. The
+- ~~The React `core/react/form` library is still a stub. The
   next session builds it as a renderer registry: a
   `Map<(dataType, valueSource.kind, ui["control"]),
   React.ComponentType<...>>`. The framework ships
   entries for the eleven common tuples; the example
-  demonstrates a consumer registering a custom renderer.
+  demonstrates a consumer registering a custom renderer.~~
+  **SHIPPED 2026-08-29** — see
+  `dev-log/forms/2026-08-29-react-renderer-registry.md`.
+  The library is at `core/react/form/`; the registry is a
+  `Map<(dataType, valueSourceKind, cardinality, control)>`;
+  the framework ships 12 default renderers; a follow-up
+  session lands the `<Form>` RHF wrapper.
 - A `FormDefinition` build-helper (future session) can
   assert that every `dataType` is either in `DataTypes` or
   has a registered server-side validator, catching typos
@@ -1089,4 +1095,28 @@ four-axis model:
 | `core/spring/form/README.md` | 2026-08-28 22:00 | Edited. Class-summary table, wire-shape example, `FormFieldType` value list, and "Custom field types" section rewritten. The eleven-tuple renderer table replaces the six-value enum-to-MUI list. |
 | `examples/pagination/spring-service/src/main/java/com/archipelago/pagination/example/form/ShellFormMetadata.java` | 2026-08-28 22:00 | Rewritten. All seven field entries migrate to the new model. The `RICH_TEXT_FOR_SPECIES_NAME` `CustomTypeConfig` example becomes `ui: { "format": "binomial-nomenclature" }` on a `(string, free, single)` field. |
 | `dev-log/forms/2026-08-28-form-fieldtype-to-valuesource.md` | 2026-08-28 22:00 | New. Session progress file. |
+
+| `dev-log/forms/2026-08-28-form-fieldtype-to-valuesource.md` | 2026-08-28 22:00 | New. Session progress file. |
+| `core/react/form/src/types.ts` | 2026-08-29 10:30 | New. 12 wire-type interfaces mirroring the Java record shapes verbatim. |
+| `core/react/form/src/rendererRegistry.ts` | 2026-08-29 10:30 | New. The `RendererRegistry` `Map`, the `RendererKey` / `FieldRenderer` / `FieldRendererProps` types, the two-pass `getRenderer` lookup, the `registerRenderer` / `rendererKeyFor` / `rendererKeyString` / `readControl` helpers. |
+| `core/react/form/src/renderers/TextField.tsx` | 2026-08-29 10:30 | New. MUI `<TextField>` for `(string\|number\|date, free, single)`. |
+| `core/react/form/src/renderers/BooleanField.tsx` | 2026-08-29 10:30 | New. MUI `<Switch>` for `(boolean, free, single)`. |
+| `core/react/form/src/renderers/SelectField.tsx` | 2026-08-29 10:30 | New. MUI `<TextField select>` for `(string, fixed\|list, single)`. |
+| `core/react/form/src/renderers/MultiSelectField.tsx` | 2026-08-29 10:30 | New. MUI `<TextField select multiple>` for `(string, fixed\|list, multiple)`. |
+| `core/react/form/src/renderers/TypeAheadField.tsx` | 2026-08-29 10:30 | New. MUI `<Autocomplete>` for `(reference, endpoint, single\|multiple)`. |
+| `core/react/form/src/FormField.tsx` | 2026-08-29 10:30 | New. The per-field dispatcher. |
+| `core/react/form/src/index.ts` | 2026-08-29 10:30 | Rewritten. Public surface + `createDefaultRegistry` builder (12 entries). |
+| `core/react/form/src/test/registry.test.ts` | 2026-08-29 10:30 | New. 7 Vitest test cases. |
+| `core/react/form/src/test/renderers/TextField.test.tsx` | 2026-08-29 10:30 | New. 8 RTL + jsdom test cases. |
+| `core/react/form/src/test/setup.ts` | 2026-08-29 10:30 | New. Side-effect import of `@testing-library/jest-dom`. |
+| `core/react/form/package.json` | 2026-08-29 10:30 | Edited. Added MUI + emotion + react-hook-form + dev deps; added `build` and `test` scripts. |
+| `core/react/form/tsconfig.json` | 2026-08-29 10:30 | Edited. Added `"types": ["vitest/globals", "@testing-library/jest-dom"]`. |
+| `core/react/form/tsconfig.build.json` | 2026-08-29 10:30 | New. Excludes `src/test` and `vitest.config.ts` from the published `dist/` output. |
+| `core/react/form/vitest.config.ts` | 2026-08-29 10:30 | New. jsdom environment. |
+| `core/react/form/build.gradle` | 2026-08-29 10:30 | Edited. Added the `pnpmTest` task + the `test` alias. |
+| `core/react/form/README.md` | 2026-08-29 10:30 | New. The library's contract. |
+| `dev-log/forms/2026-08-29-react-renderer-registry.md` | 2026-08-29 10:30 | New. Session progress file. |
+| `dev-log/forms/README.md` | 2026-08-29 10:30 | Edited. The chronology gains a one-line entry for this session. |
+| `dev-log/forms/forms-end-to-end-plan.md` | 2026-08-29 10:30 | Edited. "What the framework follows up on" marks the React dispatcher as SHIPPED with a pointer to the new dev-log file. The change-log table gains a row for this session. |
+
 
