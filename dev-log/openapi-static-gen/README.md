@@ -49,5 +49,35 @@ rendering.
   `PageRequest` (Spring Data Commons, not on the bundled
   classpath) — a third autoconfig-not-found leaf with
   the same shape as the JPA leaf.
+- `openapi-static-gen-session-24-pickup.md` — session 24:
+  follow-up to session 23. The user reopened the
+  `PageRequest` investigation with the hypothesis that the
+  consumer classpath closure is over-broad (the BFS
+  walks field types of non-controller classes, dragging
+  in `SeaShellRepository` via `ShellFormService`'s
+  field, which pulls in the entire Spring Data
+  supertype chain). The diagnostic confirmed the root
+  cause (closure was 176 files including 22+ Spring
+  Data / framework types). Four BFS approaches were
+  tried (skip `<init>`/non-public, add endpoint-only
+  controller helper, pre-scan fat jar for FQCNs, use a
+  `URLClassLoader`); the last (user's suggestion) was
+  identified as the cleanest path forward but not
+  implemented before the session was stopped. All
+  experimental changes were reverted; the file is back
+  to session 23's HEAD. The investigation also
+  discovered a latent bug in the session 23
+  synthetic-stub generator: the original method body
+  instructions and synthetic methods (e.g. lambdas)
+  are included in the synthetic's constant pool, and
+  the JVM verifier checks unreachable code — this
+  causes `NoClassDefFoundError` at class-load time
+  when the BFS is tightened. A separate
+  `additionalProperties` error was also exposed (a
+  Springdoc/JSON pipeline issue, not a BFS issue).
+  Recommended next steps: implement the
+  `URLClassLoader`-based BFS filter, re-apply the
+  synthetic-stub generator fixes, then investigate
+  the `additionalProperties` error as a separate leaf.
 - `react-openapi-client-pickup.md` — research into the React client
   consumer side
