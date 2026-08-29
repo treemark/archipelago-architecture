@@ -105,3 +105,52 @@ rendering.
   the BFS filter for a `URLClassLoader` against
   `BOOT-INF/lib/*.jar` per the session 24
   recommendation).
+- `openapi-static-gen-session-26-pickup.md` — session 26:
+  regression guard for the upcoming `URLClassLoader`
+  swap. Added a JUnit 4 / Java 21 test at
+  `build-plugin/src/test/java/com/archipelago/plugins/spring/ConsumerClosureWalkerTest.java`
+  that drives the BFS over the pagination example's
+  compiled classes + the pagination library jar
+  (the same shape the real Gradle task's
+  `consumerClasspath` has) and prints the full
+  closure. The captured baseline is 20 files: 3
+  controllers + 11 example supporting types + 6
+  pagination-library types (extracted from the jar
+  to temp files by `ClasspathPaths.findClassFile`).
+  This is the diff target the next session's
+  `URLClassLoader` work will be measured against.
+  Uses `ProjectBuilder.builder().build()` +
+  `project.files(...)` (same idiom as the existing
+  `PublishUtilsTest`). Skips via `Assume.assumeTrue`
+  when the example or the library jar are missing.
+- `openapi-static-gen-session-27-pickup.md` — session 27:
+  the BFS-closure filtering changes that were reverted
+  in session 24 (Attempt 2) and parked. Replaces
+  `ClassTypeRefs.classTypeNames` and
+  `classMethodSignatureAndSuperTypesOnly` with a single
+  stateful visitor + per-class `Mode` enum
+  (`CONTROLLER_SEED`, `SUPERCLASS_OF_CONTROLLER`, `DTO`,
+  `SUPERCLASS_OF_DTO`). Visitor rules: controllers walk
+  only public methods with a Spring web mapping
+  annotation (deferred to `MethodVisitor.visitEnd` so
+  the annotation check has a chance to gate the type
+  refs); DTOs walk only public no-arg non-void methods
+  that are either a JavaBean getter (`getX`/`isX`) or
+  a record-class accessor (records get a permissive
+  pass via the `ACC_RECORD` flag). `ConsumerClosureWalker`
+  now records a `Mode` per enqueued FQCN; first arrival
+  wins. Two new regression tests (`dtoSkipsNonGetterMethods`,
+  `controllerSkipsNonMappingMethods`) hand-roll fake
+  class files via ASM and assert the per-mode rules.
+  Closure size for the example consumer is 9 files
+  (the session 27 baseline, captured by
+  `walk_printsFullClosure`): 3 controllers + 5
+  record DTOs + 1 sibling-library type. Framework
+  types (`ResponseEntity`, `PageRequest`, Spring
+  Data `Repository` chain) are gone because they
+  no longer appear as DTO getter return types or
+  as supertypes of any walked type. The session
+  26 `URLClassLoader` work is still on the list
+  (now session 28+), but is now defence-in-depth,
+  not a requirement.
+

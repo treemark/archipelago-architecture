@@ -4,9 +4,11 @@ import org.gradle.api.file.FileCollection;
 
 import java.io.File;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.LinkedHashSet;
 import java.util.LinkedList;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 
 /**
@@ -17,64 +19,65 @@ import java.util.Set;
  *
  * <ol>
  *   <li>The controller {@code .class} files themselves.</li>
- *   <li>Every type referenced by the controllers' method
- *       signatures (parameters + return type) that has a
+ *   <li>Every type referenced by the controllers' mapping-
+ *       annotated methods (parameters + return type, plus the
+ *       type args of any generic component) that has a
  *       {@code .class} file on the consumer's classpath.
  *       Framework types (out-of-package) are not pulled in
  *       because they're on the bundled base's classpath
  *       already.</li>
- *   <li>Every superclass of (1) and (2), recursively up to
- *       {@code java.lang.Object}. Springdoc's schema generator
- *       walks the class hierarchy for inherited fields /
- *       annotations and would throw
+ *   <li>Every type referenced by the DTOs reached in (2), via
+ *       the DTO's public JavaBean getters (or, for Java
+ *       {@code record}s, every public no-arg non-void
+ *       accessor).</li>
+ *   <li>Every superclass of (1), (2), and (3), recursively up
+ *       to {@code java.lang.Object}. Supertypes of controllers
+ *       are walked by their mapping-annotated methods (Spring
+ *       walks the hierarchy for inherited annotations);
+ *       supertypes of DTOs are walked by their getters.
+ *       Springdoc's schema generator walks the class hierarchy
+ *       for inherited fields / annotations and would throw
  *       {@code NoClassDefFoundError} on a missing intermediate
  *       class.</li>
  * </ol>
  *
  * <p>Implementation: ASM byte-walk only (via
- * {@link ClassTypeRefs}). No class loading. Same
- * {@link ConsumerClasspathScanner#classHasRestController}
- * pattern we use for the initial scan, but generalised.
- *
- * <p>The BFS filter is
- * {@code ClasspathPaths.findClassFile(refFqcn, consumerClasspath) != null}:
- * a type is enqueued if and only if a {@code .class} file
- * exists for it on the consumer's classpath (loose
- * {@code build/classes/...} files or a dependency-jar entry).
- * This naturally excludes framework types (e.g.
- * {@code org.springframework.http.ResponseEntity}) — they are
- * not on the consumer's classpath as loose {@code .class}
- * files — and naturally includes sibling project library types
- * (e.g.
- * {@code com.archipelago.core.pagination.model.PaginationRequest})
- * that appear as loose {@code .class} files in the sibling
- * module's {@code build/classes/java/main}.
- *
- * <p>For controllers, the per-class ref extraction uses
- * {@link ClassTypeRefs#classMethodSignatureAndSuperTypesOnly}
- * (fields are skipped so the {@code @Autowired} repository
- * field's type chain isn't pulled in). For non-controllers
- * (DTOs and other closure classes), it uses
- * {@link ClassTypeRefs#classTypeNames} (full walk — the DTO's
- * field types are part of the wire schema).
+ * {@link ClassTypeRefs}). No class loading. Per-class walk
+ * mode is decided at enqueue time and recorded in
+ * {@code modeByFqcn}: a class first reached as a controller
+ * seed is walked in
+ * {@link ClassTypeRefs.Mode#CONTROLLER_SEED} mode; a class
+ * first reached as a controller supertype is walked in
+ * {@link ClassTypeRefs.Mode#SUPERCLASS_OF_CONTROLLER} mode;
+ * a class first reached as a DTO is walked in
+ * {@link ClassTypeRefs.Mode#DTO} mode; a class first reached
+ * as a DTO supertype is walked in
+ * {@link ClassTypeRefs.Mode#SUPERCLASS_OF_DTO} mode. The
+ * "first arrival wins" rule applies.
  *
  * <p>Split out of {@code SpringOpenApiBaseTask.groovy} in
- * session 25. This is the class the next session (26) will
- * change to use a {@code URLClassLoader}-based filter against
- * the bundled fat jar's {@code BOOT-INF/lib/*.jar} entries
- * (the session 24 outstanding recommendation).
+ * session 25. The session 27 refactor collapses the
+ * {@code classTypeNames} /
+ * {@code classMethodSignatureAndSuperTypesOnly} choice into a
+ * single stateful visitor + per-class
+ * {@link ClassTypeRefs.Mode}; the per-class mode is decided
+ * at BFS-enqueue time and recorded here.
  */
 public final class ConsumerClosureWalker {
 
     private ConsumerClosureWalker() {}
 
+
+
     /**
      * @param controllerFqns the seeds (typically the output of
      *                  {@link ConsumerClasspathScanner#scanForRestControllers}).
      * @param consumerControllerFqns the same set, used to
-     *                  decide which per-class walker to use
-     *                  (field-less for controllers, full for
-     *                  DTOs).
+     *                  classify enqueued classes (a class in
+     *                  this set is walked in
+     *                  {@link ClassTypeRefs.Mode#CONTROLLER_SEED}
+     *                  mode if it is a seed, otherwise the
+     *                  recorded enqueue mode applies).
      * @param consumerClasspath the consumer's classpath (used
      *                  both to resolve the {@code .class} file
      *                  for a FQCN and to gate the BFS enqueue).
@@ -90,40 +93,42 @@ public final class ConsumerClosureWalker {
             FileCollection consumerClasspath,
             WarnLog warn) {
         Set<String> visited = new LinkedHashSet<>();
-        LinkedList<String> queue = new LinkedList<>(controllerFqns);
+        Map<String, ClassTypeRefs.Mode> modeByFqcn = new HashMap<>();
+        LinkedList<String> queue = new LinkedList<>();
+        for (String fqcn : controllerFqns) {
+            queue.add(fqcn);
+            modeByFqcn.put(fqcn, ClassTypeRefs.Mode.CONTROLLER_SEED);
+        }
         while (!queue.isEmpty()) {
             String fqcn = queue.poll();
             if (!visited.add(fqcn)) {
                 continue;
             }
-            // Look up the .class file in the consumer's classpath.
             File classFile = ClasspathPaths.findClassFile(fqcn, consumerClasspath);
             if (classFile == null) {
-                // Controller or supertype is in controllerPackages
-                // but we can't find the .class file. Either (a)
-                // the type lives in a jar we didn't scan, or
-                // (b) the FQN was wrong. Log and skip; the
-                // child JVM will fail with a noisier
-                // NoClassDefFoundError if the type is actually
-                // needed.
                 warn.warn(
                     "SpringOpenApiBaseTask: closure walk could not locate .class for {}",
                     fqcn);
                 continue;
             }
+            ClassTypeRefs.Mode mode = modeByFqcn.getOrDefault(
+                fqcn, ClassTypeRefs.Mode.DTO);
             try {
-                boolean isController = consumerControllerFqns.contains(fqcn);
-                Set<String> refs = isController
-                    ? ClassTypeRefs.classMethodSignatureAndSuperTypesOnly(classFile)
-                    : ClassTypeRefs.classTypeNames(classFile);
+                Set<String> refs = ClassTypeRefs.walk(classFile, mode);
+                ClassTypeRefs.Mode supertypeMode =
+                    (mode == ClassTypeRefs.Mode.CONTROLLER_SEED
+                        || mode == ClassTypeRefs.Mode.SUPERCLASS_OF_CONTROLLER)
+                        ? ClassTypeRefs.Mode.SUPERCLASS_OF_CONTROLLER
+                        : ClassTypeRefs.Mode.SUPERCLASS_OF_DTO;
                 for (String ref : refs) {
                     if (visited.contains(ref)) {
                         continue;
                     }
-                    // Convert internal form (com/foo/Bar) to
-                    // FQCN (com.foo.Bar) for the filter.
                     String refFqcn = ref.replace('/', '.');
                     if (ClasspathPaths.findClassFile(refFqcn, consumerClasspath) != null) {
+                        if (!modeByFqcn.containsKey(refFqcn)) {
+                            modeByFqcn.put(refFqcn, supertypeMode);
+                        }
                         queue.add(refFqcn);
                     }
                 }
@@ -133,11 +138,6 @@ public final class ConsumerClosureWalker {
                     classFile.getAbsolutePath(), e.toString());
             }
         }
-        // Materialise the visited set as a list of Files in the
-        // same order they were added. The order is not
-        // semantically significant (the JVM classloads each
-        // class on demand), but stable order makes the lifecycle
-        // log line easier to read.
         List<File> out = new ArrayList<>(visited.size());
         for (String fqcn : visited) {
             File f = ClasspathPaths.findClassFile(fqcn, consumerClasspath);
