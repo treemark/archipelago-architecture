@@ -73,3 +73,11 @@ Front end elements are not coupled to the backend. Microservices should expose r
 The Consumer driven API often referred to as the Backend-for-Frontend (BFF) pattern advocates that each front-end/consuming component should have its own dedicated backend service. Mobile apps, web SPAs, and third-party integrations have fundamentally different data needs, latency tolerances, and authentication models. A BFF aggregates multiple downstream services, transforms data into client-optimal formats, and handles client-specific concerns like pagination, caching headers, and response shaping. This prevents the backend API from becoming bloated trying to satisfy many different consumers. It also provides a strongly typed signature for automated testing and keeps the number of calls needed to render a component low. 
 ## Framework opinion
 Much like single responsibility and functional organization, the framework favors consumer driven APIs.
+
+# Vertical vs Horizontal features.
+## Vertical features
+These are features that cut a slice across the layers of an application to deliver a business function.
+## Horizontal features
+These are features that cut across vertical features, such as authorization, logging, monitoring, transactional control, pagination, and validation.
+## Framework opinion
+These two choices are not in contention like most the values in this document, rather it's important to keep these two types of features separated. Horizontal features should be kept as generic as possible and applicable to a wide range of verticals. Horizontals are good candidates for inclusion as core libraries in the framework.
