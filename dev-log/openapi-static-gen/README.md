@@ -123,6 +123,21 @@ rendering.
   `project.files(...)` (same idiom as the existing
   `PublishUtilsTest`). Skips via `Assume.assumeTrue`
   when the example or the library jar are missing.
+- `openapi-static-gen-session-27-pickup.md` — session 27.
+- `openapi-static-gen-session-28-pickup.md` — session 28:
+  recursive BFS + general-purpose synthetic emitter.
+  `ClassTypeRefs.walk` returns `Map<String, Mode>`
+  (separates supertype refs from method-signature
+  refs). `ConsumerClosureWalker` is now a
+  recursive worklist with first-arrival-wins
+  dedupe. `SyntheticClassEmitter` replaces
+  `SyntheticControllerClassEmitter` and handles
+  all four modes + enum pass-through. The
+  `Size` enum is now in the BFS closure (was
+  dropped by the session 27 controller filter).
+  `emitNoArgInit` parameter-annotation leak
+  fixed. Schema-extraction completeness for
+  record DTOs is the next item.
 - `openapi-static-gen-session-27-pickup.md` — session 27:
   the BFS-closure filtering changes that were reverted
   in session 24 (Attempt 2) and parked. Replaces

@@ -14,6 +14,7 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 
 import org.objectweb.asm.ClassWriter;
@@ -115,7 +116,7 @@ public class ConsumerClosureWalkerTest {
             consumerClasspath, CONTROLLER_PACKAGES, (format, args) -> { /* no-op */ });
         Set<String> consumerControllerFqns = new LinkedHashSet<>(controllerFqns);
 
-        List<File> closure = ConsumerClosureWalker.walk(
+        List<ConsumerClosureWalker.ClosureEntry> closure = ConsumerClosureWalker.walk(
             controllerFqns, consumerControllerFqns, consumerClasspath,
             (format, args) -> { /* no-op */ });
 
@@ -124,8 +125,8 @@ public class ConsumerClosureWalkerTest {
         //    baseline the next session can diff against. ──
         System.out.println(
             "ConsumerClosureWalkerTest: walker returned " + closure.size() + " file(s):");
-        for (File f : closure) {
-            System.out.println("  " + f.getAbsolutePath());
+        for (ConsumerClosureWalker.ClosureEntry entry : closure) {
+            System.out.println("  [" + entry.mode() + "] " + entry.file().getAbsolutePath());
         }
 
         // The 3 controllers must always be in the closure.
@@ -167,10 +168,10 @@ public class ConsumerClosureWalkerTest {
      * {@code suffix} (path-separator agnostic). Used so the
      * assertion reads naturally on every OS.
      */
-    private static boolean containsSuffix(List<File> closure, String suffix) {
+    private static boolean containsSuffix(List<ConsumerClosureWalker.ClosureEntry> closure, String suffix) {
         String alt = suffix.replace('/', File.separatorChar);
-        for (File f : closure) {
-            String abs = f.getAbsolutePath();
+        for (ConsumerClosureWalker.ClosureEntry entry : closure) {
+            String abs = entry.file().getAbsolutePath();
             if (abs.endsWith(suffix) || abs.endsWith(alt)) {
                 return true;
             }
@@ -195,12 +196,12 @@ public class ConsumerClosureWalkerTest {
         try (FileOutputStream fos = new FileOutputStream(classFile)) {
             fos.write(buildPlainDtoWithHelper());
         }
-        Set<String> refs = ClassTypeRefs.walk(
+        Map<String, ClassTypeRefs.Mode> refs = ClassTypeRefs.walk(
             classFile, ClassTypeRefs.Mode.DTO);
         assertTrue("DTO must include String from getName(): " + refs,
-            refs.contains("java/lang/String"));
+            refs.containsKey("java/lang/String"));
         assertFalse("DTO must NOT include Helper from helper(): " + refs,
-            refs.contains("test/Helper"));
+            refs.containsKey("test/Helper"));
     }
 
     /**
@@ -219,12 +220,12 @@ public class ConsumerClosureWalkerTest {
         try (FileOutputStream fos = new FileOutputStream(classFile)) {
             fos.write(buildControllerWithHelper());
         }
-        Set<String> refs = ClassTypeRefs.walk(
+        Map<String, ClassTypeRefs.Mode> refs = ClassTypeRefs.walk(
             classFile, ClassTypeRefs.Mode.CONTROLLER_SEED);
         assertTrue("Controller must include Response: " + refs,
-            refs.contains("test/Response"));
+            refs.containsKey("test/Response"));
         assertFalse("Controller must NOT include String from helper(): " + refs,
-            refs.contains("java/lang/String"));
+            refs.containsKey("java/lang/String"));
     }
 
     /** Plain POJO with a JavaBean getter and a public non-getter. */

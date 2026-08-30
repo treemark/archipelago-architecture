@@ -293,13 +293,14 @@ class SpringOpenApiBaseTask extends DefaultTask {
                     if (!consumerControllerFqns.isEmpty()) {
                         // (2b) Transitive closure: delegates to
                         // the Java ConsumerClosureWalker.
-                        List<File> consumerClassFiles = ConsumerClosureWalker.walk(
-                            consumerControllerFqns,
-                            new LinkedHashSet(consumerControllerFqns),
-                            consumerClasspath,
-                            { String format, Object... args ->
-                                logger.warn(format, args)
-                            } as WarnLog)
+                        List<ConsumerClosureWalker.ClosureEntry> consumerClassFiles =
+                            ConsumerClosureWalker.walk(
+                                consumerControllerFqns,
+                                new LinkedHashSet(consumerControllerFqns),
+                                consumerClasspath,
+                                { String format, Object... args ->
+                                    logger.warn(format, args)
+                                } as WarnLog)
                         logger.lifecycle(
                             "SpringOpenApiBaseTask: transitive closure for controllers produced {} .class file(s)",
                             consumerClassFiles.size())
@@ -307,32 +308,28 @@ class SpringOpenApiBaseTask extends DefaultTask {
                         // (2c) Write the .class files to a temp
                         // directory, preserving the package layout
                         // so the JVM's `-cp <tempDir>` resolution
-                        // finds them.
+                        // finds them. Session 28: every closure
+                        // entry now goes through SyntheticClassEmitter,
+                        // which dispatches on the per-class
+                        // ClassTypeRefs.Mode (CONTROLLER_SEED,
+                        // SUPERCLASS_OF_CONTROLLER, DTO, or
+                        // SUPERCLASS_OF_DTO). The emitter also
+                        // pass-throughs enums verbatim — the
+                        // Session 27 BFS may pull an enum into
+                        // the closure when a DTO field or
+                        // parameter references it (e.g. Size).
                         tempClassesDir = Files.createTempDirectory(
                             'openapi-service-classes-').toFile()
-                        for (File classFile : consumerClassFiles) {
+                        for (ConsumerClosureWalker.ClosureEntry entry : consumerClassFiles) {
+                            File classFile = entry.file()
+                            ClassTypeRefs.Mode mode = entry.mode()
                             String relPath = ClasspathPaths.fqcnToRelativePath(classFile)
                             File outFile = new File(tempClassesDir, relPath)
                             outFile.parentFile.mkdirs()
-                            // Session 20: for matched
-                            // @RestController FQCNs, emit a
-                            // synthetic stub class instead of
-                            // copying the original (see
-                            // SyntheticControllerClassEmitter).
-                            // DTOs and other closure classes
-                            // are copied verbatim.
-                            String internalName = ClasspathPaths.fqcnToInternalName(classFile)
-                            String fqcn = internalName.replaceAll('/', '.')
-                            if (consumerControllerFqns.contains(fqcn)) {
-                                SyntheticControllerClassEmitter.emit(classFile, outFile)
-                                logger.lifecycle(
-                                    "SpringOpenApiBaseTask: emitted synthetic stub for {} (omitted fields, dropped superclass chain)",
-                                    internalName)
-                            } else {
-                                logger.lifecycle("copying classfile verbatum {}", classFile.toPath())
-                                Files.copy(classFile.toPath(), outFile.toPath(),
-                                    StandardCopyOption.REPLACE_EXISTING)
-                            }
+                            SyntheticClassEmitter.emit(classFile, outFile, mode)
+                            logger.lifecycle(
+                                "SpringOpenApiBaseTask: emitted synthetic stub for {} [{}] (omitted fields, dropped superclass chain)",
+                                ClasspathPaths.fqcnToInternalName(classFile), mode)
                         }
                         // Session 18: do NOT add the temp dir
                         // to the JVM's -cp. We pass it as the

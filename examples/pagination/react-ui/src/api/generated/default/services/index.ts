@@ -6,5 +6,5 @@
 // `<tag>.gen.ts` re-exports one `<Tag>Service`
 // class plus its per-operation `*Init` /
 // `*Response` type aliases.
-export * from './seashell.gen';
+export * from './SeaShellForm.gen';
 export * from './hello.gen';

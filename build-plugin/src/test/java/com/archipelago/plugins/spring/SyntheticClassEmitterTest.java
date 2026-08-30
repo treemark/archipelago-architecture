@@ -1,0 +1,754 @@
+package com.archipelago.plugins.spring;
+
+import org.junit.Before;
+import org.junit.Rule;
+import org.junit.Test;
+import org.junit.rules.TemporaryFolder;
+import org.objectweb.asm.ClassReader;
+import org.objectweb.asm.ClassVisitor;
+import org.objectweb.asm.ClassWriter;
+import org.objectweb.asm.FieldVisitor;
+import org.objectweb.asm.MethodVisitor;
+import org.objectweb.asm.Opcodes;
+
+import java.io.File;
+import java.io.FileOutputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.lang.reflect.Method;
+import java.net.URL;
+import java.net.URLClassLoader;
+import java.util.ArrayList;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Set;
+
+import static org.junit.Assert.assertArrayEquals;
+import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNotNull;
+import static org.junit.Assert.assertTrue;
+import static org.junit.Assert.fail;
+
+/**
+ * Unit tests for {@link SyntheticClassEmitter}.
+ *
+ * <p>Session 28: the synthetic-stub generator is now
+ * general-purpose (replaces the Session 25
+ * {@code SyntheticControllerClassEmitter}). The
+ * controller-path behaviour is preserved (see the existing
+ * {@code SpringOpenApiSyntheticClassTest.groovy}, which is
+ * {@code @Ignore}d but documents the same shape), and three
+ * new surfaces are added:
+ *
+ * <ol>
+ *   <li>The DTO mode — emits only public no-arg non-void
+ *       methods that match the JavaBean-getter predicate, OR
+ *       all such methods if the source class is a record
+ *       ({@code ACC_RECORD}).</li>
+ *   <li>The superclass modes — same filtering rule as the
+ *       seed (controller supertypes admit mapping-annotated
+ *       methods; DTO supertypes admit getters).</li>
+ *   <li>The enum pass-through — classes with {@code ACC_ENUM}
+ *       are copied verbatim, not synthesised.</li>
+ * </ol>
+ *
+ * <p>All tests build a minimal class file in-memory via
+ * ASM, run it through the emitter, and either (a) reload it
+ * with a fresh {@code URLClassLoader} and check JVM
+ * verifier acceptance + reflection metadata, or (b) re-read
+ * the emitted bytes with ASM and assert on the structure
+ * directly. The first style is the regression guard for the
+ * JVM verifier (the Session 21 {@code <init>} super-call
+ * fix), the second is the cleaner way to assert on the
+ * emitter's contract.
+ */
+public class SyntheticClassEmitterTest {
+
+    @Rule
+    public TemporaryFolder tmp = new TemporaryFolder();
+
+    private File workDir;
+    private File classesDir;
+
+    @Before
+    public void setUp() throws IOException {
+        workDir = tmp.newFolder("synthetic-emitter");
+        classesDir = tmp.newFolder("classes");
+    }
+
+    // ── controller mode ──────────────────────────────────────
+
+    /**
+     * Controller with a single public {@code @GetMapping}
+     * method. Synthetic should preserve the mapping method
+     * (with annotations) and a no-arg {@code <init>}; should
+     * drop any field.
+     */
+    @Test
+    public void controller_emitsMappingMethodAndDropsField()
+            throws Exception {
+        File source = writeToClasses(
+            "test/MyController", buildControllerClass(
+                "test/MyController",
+                "test/MyResponse",
+                "Lorg/springframework/web/bind/annotation/GetMapping;",
+                true /* withField */));
+        File out = new File(workDir, "MyController.class");
+        SyntheticClassEmitter.emit(source, out,
+            ClassTypeRefs.Mode.CONTROLLER_SEED);
+
+        // Re-read the synthetic and inspect its structure.
+        SyntheticStructure s = readStructure(out);
+        assertEquals("test/MyController", s.fqcn);
+        assertEquals("java/lang/Object", s.superName);
+        assertEquals(0, s.interfaces == null ? 0 : s.interfaces.length);
+        assertEquals("Synthetic should have no fields", 0, s.fields.size());
+        assertTrue("Synthetic should have getThing",
+            s.methodNames.contains("getThing"));
+        assertTrue("Synthetic should have no-arg <init>",
+            s.methodNames.contains("<init>"));
+        assertEquals("Synthetic <init> must be no-arg",
+            1, s.noArgInitCount);
+        // The mapping annotation should still be on getThing.
+        assertTrue("getThing must carry the mapping annotation",
+            s.mappingAnnotated.contains("getThing"));
+    }
+
+    /**
+     * Controller with both a mapping-annotated method and a
+     * non-mapping public helper. Synthetic should preserve
+     * the mapping method but drop the helper.
+     */
+    @Test
+    public void controller_dropsNonMappingHelper() throws Exception {
+        File source = writeToClasses(
+            "test/Ctl",
+            buildControllerWithHelper("test/Ctl"));
+        File out = new File(workDir, "Ctl.class");
+        SyntheticClassEmitter.emit(source, out,
+            ClassTypeRefs.Mode.CONTROLLER_SEED);
+        SyntheticStructure s = readStructure(out);
+        assertTrue("getThing must be present", s.methodNames.contains("getThing"));
+        assertFalse("helper must be dropped",
+            s.methodNames.contains("helper"));
+    }
+
+    /**
+     * Controller with a constructor that takes a parameter.
+     * The synthetic must replace the original constructor
+     * with a no-arg one (Session 23 fix), and the
+     * constructor's parameter type must NOT appear in the
+     * synthetic's declared-constructors list.
+     */
+    @Test
+    public void controller_replacesConstructorWithNoArg() throws Exception {
+        File source = writeToClasses(
+            "test/Ctl",
+            buildClassWithParamCtor("test/Ctl",
+                "Ltest/SomeService;"));
+        File out = new File(workDir, "Ctl.class");
+        SyntheticClassEmitter.emit(source, out,
+            ClassTypeRefs.Mode.CONTROLLER_SEED);
+        SyntheticStructure s = readStructure(out);
+        assertEquals(1, s.noArgInitCount);
+        // No declared <init> with a parameter.
+        for (String desc : s.initDescriptors) {
+            assertFalse("Synthetic must not have a parameterised <init>: "
+                + desc, desc.startsWith("(") && !desc.startsWith("()"));
+        }
+    }
+
+    /**
+     * Class walked in {@code SUPERCLASS_OF_CONTROLLER} mode
+     * with a public {@code @GetMapping} method. Synthetic
+     * should emit the mapping method (Spring walks the
+     * hierarchy for inherited mapping annotations).
+     */
+    @Test
+    public void controllerSuperclass_emitsMappingMethod()
+            throws Exception {
+        File source = writeToClasses(
+            "test/BaseController",
+            buildControllerClass("test/BaseController",
+                "test/Resp",
+                "Lorg/springframework/web/bind/annotation/GetMapping;",
+                false));
+        File out = new File(workDir, "BaseController.class");
+        SyntheticClassEmitter.emit(source, out,
+            ClassTypeRefs.Mode.SUPERCLASS_OF_CONTROLLER);
+        SyntheticStructure s = readStructure(out);
+        assertTrue(s.methodNames.contains("getThing"));
+    }
+
+    // ── DTO mode ──────────────────────────────────────────────
+
+    /**
+     * Plain POJO DTO with a JavaBean getter and a public
+     * non-getter. Synthetic should emit only the getter.
+     */
+    @Test
+    public void dto_emitsGettersAndDropsHelpers() throws Exception {
+        File source = writeToClasses(
+            "test/Dto",
+            buildPlainDto("test/Dto"));
+        File out = new File(workDir, "Dto.class");
+        SyntheticClassEmitter.emit(source, out,
+            ClassTypeRefs.Mode.DTO);
+        SyntheticStructure s = readStructure(out);
+        assertTrue("getName must be present",
+            s.methodNames.contains("getName"));
+        assertFalse("helper must be dropped",
+            s.methodNames.contains("helper"));
+        assertEquals(0, s.fields.size());
+        assertEquals(1, s.noArgInitCount);
+    }
+
+    /**
+     * Plain POJO DTO with a {@code isX} getter. The getter
+     * starts with {@code is} followed by an uppercase
+     * letter; should be admitted by the JavaBean-getter
+     * predicate.
+     */
+    @Test
+    public void dto_emitsIsGetter() throws Exception {
+        File source = writeToClasses(
+            "test/Dto",
+            buildIsGetterDto("test/Dto"));
+        File out = new File(workDir, "Dto.class");
+        SyntheticClassEmitter.emit(source, out,
+            ClassTypeRefs.Mode.DTO);
+        SyntheticStructure s = readStructure(out);
+        assertTrue(s.methodNames.contains("isActive"));
+    }
+
+    /**
+     * Record DTO. Records get a permissive pass: every
+     * public no-arg non-void method is emitted, regardless
+     * of name. So {@code name()} and {@code species()} (the
+     * record's component accessors) should be present even
+     * though they don't match the JavaBean-getter predicate.
+     */
+    @Test
+    public void dto_record_emitsAllAccessors() throws Exception {
+        File source = writeToClasses(
+            "test/RDto",
+            buildRecordDto("test/RDto"));
+        File out = new File(workDir, "RDto.class");
+        SyntheticClassEmitter.emit(source, out,
+            ClassTypeRefs.Mode.DTO);
+        SyntheticStructure s = readStructure(out);
+        assertTrue("Record component accessor 'name' must be present",
+            s.methodNames.contains("name"));
+        assertTrue("Record component accessor 'species' must be present",
+            s.methodNames.contains("species"));
+    }
+
+    /**
+     * Class walked in {@code SUPERCLASS_OF_DTO} mode with
+     * a JavaBean getter. Synthetic should emit the getter.
+     */
+    @Test
+    public void dtoSuperclass_emitsGetters() throws Exception {
+        File source = writeToClasses(
+            "test/BaseDto",
+            buildPlainDto("test/BaseDto"));
+        File out = new File(workDir, "BaseDto.class");
+        SyntheticClassEmitter.emit(source, out,
+            ClassTypeRefs.Mode.SUPERCLASS_OF_DTO);
+        SyntheticStructure s = readStructure(out);
+        assertTrue(s.methodNames.contains("getName"));
+    }
+
+    /**
+     * DTO with a method that has parameters (e.g.
+     * {@code toBuilder()}). DTO mode requires no-arg, so
+     * this method must be dropped.
+     */
+    @Test
+    public void dto_dropsMethodsWithParameters() throws Exception {
+        File source = writeToClasses(
+            "test/Dto",
+            buildDtoWithHelper("test/Dto"));
+        File out = new File(workDir, "Dto.class");
+        SyntheticClassEmitter.emit(source, out,
+            ClassTypeRefs.Mode.DTO);
+        SyntheticStructure s = readStructure(out);
+        assertFalse("toBuilder(int) must be dropped",
+            s.methodNames.contains("toBuilder"));
+    }
+
+    // ── enum pass-through ────────────────────────────────────
+
+    /**
+     * Enum class. The emitter must detect {@code ACC_ENUM}
+     * and copy the original bytes verbatim, NOT synthesise.
+     * The structural skeleton of an enum (the $VALUES array,
+     * the generated values()/valueOf(String) methods, the
+     * enum-constant fields) cannot be reconstructed by a
+     * general-purpose emitter.
+     */
+    @Test
+    public void enum_isCopiedVerbatim() throws Exception {
+        File source = writeToClasses(
+            "test/MyEnum",
+            buildEnumClass("test/MyEnum"));
+        File out = new File(workDir, "MyEnum.class");
+        SyntheticClassEmitter.emit(source, out,
+            ClassTypeRefs.Mode.DTO);
+        // The synthetic should be byte-for-byte identical to
+        // the source (enum pass-through).
+        assertArrayEquals(
+            "Enum class must be copied verbatim",
+            readAllBytes(source),
+            readAllBytes(out));
+    }
+
+    // ── structural-skeleton contract (all non-enum modes) ────
+
+    /**
+     * The Session 21 fix: the synthetic's {@code <init>}
+     * must call {@code super()} before returning, otherwise
+     * the JVM verifier rejects the class at load time with
+     * "Constructor must call super() or this() before
+     * return". Load the synthetic via URLClassLoader and
+     * confirm it can be reflectively loaded (which would
+     * fail with VerifyError if the super-call were missing).
+     */
+    @Test
+    public void synthetic_initIsJvmLoadable() throws Exception {
+        File source = writeToClasses(
+            "test/Ctl",
+            buildControllerClass("test/Ctl", "test/R",
+                "Lorg/springframework/web/bind/annotation/GetMapping;",
+                true));
+        File out = new File(workDir, "Ctl.class");
+        SyntheticClassEmitter.emit(source, out,
+            ClassTypeRefs.Mode.CONTROLLER_SEED);
+        // Move into a package-shaped dir so URLClassLoader
+        // can find it by FQN.
+        File pkgDir = new File(workDir, "test");
+        pkgDir.mkdirs();
+        File relocated = new File(pkgDir, "Ctl.class");
+        if (relocated.exists()) {
+            relocated.delete();
+        }
+        assertTrue(out.renameTo(relocated));
+        URLClassLoader loader = new URLClassLoader(
+            new URL[] { workDir.toURI().toURL() },
+            getClass().getClassLoader());
+        try {
+            Class<?> synth = loader.loadClass("test.Ctl");
+            assertNotNull(synth);
+            // The synthetic should have a no-arg constructor.
+            synth.getDeclaredConstructor();
+        } finally {
+            loader.close();
+        }
+    }
+
+    /**
+     * The synthetic's body for a non-void object-returning
+     * method should be a {@code return null;} (or equivalent
+     * one-instruction body). The point of this test is to
+     * guard against regressions where the body instructions
+     * reference types not on the classpath — which is the
+     * session 24 verifier bug.
+     */
+    @Test
+    public void synthetic_methodBodyIsSingleInstruction()
+            throws Exception {
+        File source = writeToClasses(
+            "test/Ctl",
+            buildControllerClass("test/Ctl", "test/R",
+                "Lorg/springframework/web/bind/annotation/GetMapping;",
+                false));
+        File out = new File(workDir, "Ctl.class");
+        SyntheticClassEmitter.emit(source, out,
+            ClassTypeRefs.Mode.CONTROLLER_SEED);
+        SyntheticStructure s = readStructure(out);
+        // The single emitted method is getThing. Its code
+        // length should be tiny (a few bytes: the
+        // instruction + maybe maxs).
+        Integer codeLen = s.codeLengths.get("getThing");
+        assertNotNull("getThing code length missing", codeLen);
+        assertTrue("getThing body should be <= 6 bytes (got " + codeLen + ")",
+            codeLen <= 6);
+    }
+
+    // ── helpers ──────────────────────────────────────────────
+
+    private static byte[] readAllBytes(File f) throws IOException {
+        try (InputStream in = new java.io.FileInputStream(f)) {
+            return readAllBytesFromStream(in);
+        }
+    }
+
+    private static byte[] readAllBytesFromStream(InputStream in)
+            throws IOException {
+        java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream();
+        byte[] buf = new byte[4096];
+        int n;
+        while ((n = in.read(buf)) > 0) {
+            out.write(buf, 0, n);
+        }
+        return out.toByteArray();
+    }
+
+    private File writeToClasses(String fqcnOrInternal, byte[] bytes)
+            throws IOException {
+        // Accept either FQCN (dots) or internal name (slashes).
+        String[] parts = fqcnOrInternal.replace('/', '.')
+            .split("\\.");
+        File pkg = classesDir;
+        for (int i = 0; i < parts.length - 1; i++) {
+            pkg = new File(pkg, parts[i]);
+        }
+        pkg.mkdirs();
+        File f = new File(pkg, parts[parts.length - 1] + ".class");
+        try (FileOutputStream fos = new FileOutputStream(f)) {
+            fos.write(bytes);
+        }
+        return f;
+    }
+
+    /** Controller class with one mapping-annotated method
+     *  and optionally one field. */
+    private static byte[] buildControllerClass(
+            String fqcn, String responseInternal,
+            String mappingAnnotation, boolean withField) {
+        ClassWriter cw = new ClassWriter(0);
+        cw.visit(Opcodes.V21,
+            Opcodes.ACC_PUBLIC | Opcodes.ACC_SUPER,
+            fqcn, null, "java/lang/Object", null);
+        if (withField) {
+            cw.visitField(Opcodes.ACC_PRIVATE,
+                "someField", "Ljava/lang/Object;",
+                null, null).visitEnd();
+        }
+        MethodVisitor ctor = cw.visitMethod(
+            Opcodes.ACC_PUBLIC, "<init>", "()V", null, null);
+        ctor.visitCode();
+        ctor.visitVarInsn(Opcodes.ALOAD, 0);
+        ctor.visitMethodInsn(Opcodes.INVOKESPECIAL,
+            "java/lang/Object", "<init>", "()V", false);
+        ctor.visitInsn(Opcodes.RETURN);
+        ctor.visitMaxs(1, 1);
+        ctor.visitEnd();
+        MethodVisitor m = cw.visitMethod(
+            Opcodes.ACC_PUBLIC, "getThing",
+            "()L" + responseInternal + ";", null, null);
+        m.visitAnnotation(mappingAnnotation, true).visitEnd();
+        m.visitCode();
+        m.visitInsn(Opcodes.ACONST_NULL);
+        m.visitInsn(Opcodes.ARETURN);
+        m.visitMaxs(1, 1);
+        m.visitEnd();
+        cw.visitEnd();
+        return cw.toByteArray();
+    }
+
+    private static byte[] buildControllerWithHelper(String fqcn) {
+        ClassWriter cw = new ClassWriter(0);
+        cw.visit(Opcodes.V21,
+            Opcodes.ACC_PUBLIC | Opcodes.ACC_SUPER,
+            fqcn, null, "java/lang/Object", null);
+        MethodVisitor ctor = cw.visitMethod(
+            Opcodes.ACC_PUBLIC, "<init>", "()V", null, null);
+        ctor.visitCode();
+        ctor.visitVarInsn(Opcodes.ALOAD, 0);
+        ctor.visitMethodInsn(Opcodes.INVOKESPECIAL,
+            "java/lang/Object", "<init>", "()V", false);
+        ctor.visitInsn(Opcodes.RETURN);
+        ctor.visitMaxs(1, 1);
+        ctor.visitEnd();
+        MethodVisitor helper = cw.visitMethod(
+            Opcodes.ACC_PUBLIC, "helper",
+            "()Ljava/lang/String;", null, null);
+        helper.visitCode();
+        helper.visitInsn(Opcodes.ACONST_NULL);
+        helper.visitInsn(Opcodes.ARETURN);
+        helper.visitMaxs(1, 1);
+        helper.visitEnd();
+        MethodVisitor mapped = cw.visitMethod(
+            Opcodes.ACC_PUBLIC, "getThing",
+            "()Ltest/Response;", null, null);
+        mapped.visitAnnotation(
+            "Lorg/springframework/web/bind/annotation/GetMapping;", true)
+            .visitEnd();
+        mapped.visitCode();
+        mapped.visitInsn(Opcodes.ACONST_NULL);
+        mapped.visitInsn(Opcodes.ARETURN);
+        mapped.visitMaxs(1, 1);
+        mapped.visitEnd();
+        cw.visitEnd();
+        return cw.toByteArray();
+    }
+
+    private static byte[] buildClassWithParamCtor(
+            String fqcn, String ctorParam) {
+        ClassWriter cw = new ClassWriter(0);
+        cw.visit(Opcodes.V21,
+            Opcodes.ACC_PUBLIC | Opcodes.ACC_SUPER,
+            fqcn, null, "java/lang/Object", null);
+        MethodVisitor ctor = cw.visitMethod(
+            Opcodes.ACC_PUBLIC, "<init>",
+            "(" + ctorParam + ")V", null, null);
+        ctor.visitCode();
+        ctor.visitVarInsn(Opcodes.ALOAD, 0);
+        ctor.visitMethodInsn(Opcodes.INVOKESPECIAL,
+            "java/lang/Object", "<init>", "()V", false);
+        ctor.visitInsn(Opcodes.RETURN);
+        ctor.visitMaxs(1, 1);
+        ctor.visitEnd();
+        cw.visitEnd();
+        return cw.toByteArray();
+    }
+
+    private static byte[] buildPlainDto(String fqcn) {
+        ClassWriter cw = new ClassWriter(0);
+        cw.visit(Opcodes.V21,
+            Opcodes.ACC_PUBLIC | Opcodes.ACC_SUPER,
+            fqcn, null, "java/lang/Object", null);
+        MethodVisitor ctor = cw.visitMethod(
+            Opcodes.ACC_PUBLIC, "<init>", "()V", null, null);
+        ctor.visitCode();
+        ctor.visitVarInsn(Opcodes.ALOAD, 0);
+        ctor.visitMethodInsn(Opcodes.INVOKESPECIAL,
+            "java/lang/Object", "<init>", "()V", false);
+        ctor.visitInsn(Opcodes.RETURN);
+        ctor.visitMaxs(1, 1);
+        ctor.visitEnd();
+        MethodVisitor get = cw.visitMethod(
+            Opcodes.ACC_PUBLIC, "getName",
+            "()Ljava/lang/String;", null, null);
+        get.visitCode();
+        get.visitInsn(Opcodes.ACONST_NULL);
+        get.visitInsn(Opcodes.ARETURN);
+        get.visitMaxs(1, 1);
+        get.visitEnd();
+        MethodVisitor helper = cw.visitMethod(
+            Opcodes.ACC_PUBLIC, "helper",
+            "()Ltest/Helper;", null, null);
+        helper.visitCode();
+        helper.visitInsn(Opcodes.ACONST_NULL);
+        helper.visitInsn(Opcodes.ARETURN);
+        helper.visitMaxs(1, 1);
+        helper.visitEnd();
+        cw.visitEnd();
+        return cw.toByteArray();
+    }
+
+    private static byte[] buildIsGetterDto(String fqcn) {
+        ClassWriter cw = new ClassWriter(0);
+        cw.visit(Opcodes.V21,
+            Opcodes.ACC_PUBLIC | Opcodes.ACC_SUPER,
+            fqcn, null, "java/lang/Object", null);
+        MethodVisitor ctor = cw.visitMethod(
+            Opcodes.ACC_PUBLIC, "<init>", "()V", null, null);
+        ctor.visitCode();
+        ctor.visitVarInsn(Opcodes.ALOAD, 0);
+        ctor.visitMethodInsn(Opcodes.INVOKESPECIAL,
+            "java/lang/Object", "<init>", "()V", false);
+        ctor.visitInsn(Opcodes.RETURN);
+        ctor.visitMaxs(1, 1);
+        ctor.visitEnd();
+        MethodVisitor is = cw.visitMethod(
+            Opcodes.ACC_PUBLIC, "isActive",
+            "()Z", null, null);
+        is.visitCode();
+        is.visitInsn(Opcodes.ICONST_0);
+        is.visitInsn(Opcodes.IRETURN);
+        is.visitMaxs(1, 1);
+        is.visitEnd();
+        cw.visitEnd();
+        return cw.toByteArray();
+    }
+
+    private static byte[] buildRecordDto(String fqcn) {
+        ClassWriter cw = new ClassWriter(0);
+        // ACC_RECORD is the key: records get a permissive
+        // pass in the DTO mode.
+        cw.visit(Opcodes.V21,
+            Opcodes.ACC_PUBLIC | Opcodes.ACC_SUPER | Opcodes.ACC_RECORD,
+            fqcn, null, "java/lang/Record", null);
+        MethodVisitor ctor = cw.visitMethod(
+            Opcodes.ACC_PUBLIC, "<init>",
+            "(Ljava/lang/String;Ljava/lang/String;)V", null, null);
+        ctor.visitCode();
+        ctor.visitVarInsn(Opcodes.ALOAD, 0);
+        ctor.visitMethodInsn(Opcodes.INVOKESPECIAL,
+            "java/lang/Record", "<init>", "()V", false);
+        ctor.visitInsn(Opcodes.RETURN);
+        ctor.visitMaxs(1, 1);
+        ctor.visitEnd();
+        // name() — record component accessor
+        MethodVisitor name = cw.visitMethod(
+            Opcodes.ACC_PUBLIC, "name",
+            "()Ljava/lang/String;", null, null);
+        name.visitCode();
+        name.visitInsn(Opcodes.ACONST_NULL);
+        name.visitInsn(Opcodes.ARETURN);
+        name.visitMaxs(1, 1);
+        name.visitEnd();
+        // species() — record component accessor
+        MethodVisitor species = cw.visitMethod(
+            Opcodes.ACC_PUBLIC, "species",
+            "()Ljava/lang/String;", null, null);
+        species.visitCode();
+        species.visitInsn(Opcodes.ACONST_NULL);
+        species.visitInsn(Opcodes.ARETURN);
+        species.visitMaxs(1, 1);
+        species.visitEnd();
+        cw.visitEnd();
+        return cw.toByteArray();
+    }
+
+    private static byte[] buildDtoWithHelper(String fqcn) {
+        ClassWriter cw = new ClassWriter(0);
+        cw.visit(Opcodes.V21,
+            Opcodes.ACC_PUBLIC | Opcodes.ACC_SUPER,
+            fqcn, null, "java/lang/Object", null);
+        MethodVisitor ctor = cw.visitMethod(
+            Opcodes.ACC_PUBLIC, "<init>", "()V", null, null);
+        ctor.visitCode();
+        ctor.visitVarInsn(Opcodes.ALOAD, 0);
+        ctor.visitMethodInsn(Opcodes.INVOKESPECIAL,
+            "java/lang/Object", "<init>", "()V", false);
+        ctor.visitInsn(Opcodes.RETURN);
+        ctor.visitMaxs(1, 1);
+        ctor.visitEnd();
+        MethodVisitor get = cw.visitMethod(
+            Opcodes.ACC_PUBLIC, "getName",
+            "()Ljava/lang/String;", null, null);
+        get.visitCode();
+        get.visitInsn(Opcodes.ACONST_NULL);
+        get.visitInsn(Opcodes.ARETURN);
+        get.visitMaxs(1, 1);
+        get.visitEnd();
+        MethodVisitor tb = cw.visitMethod(
+            Opcodes.ACC_PUBLIC, "toBuilder",
+            "(I)Ljava/lang/String;", null, null);
+        tb.visitCode();
+        tb.visitInsn(Opcodes.ACONST_NULL);
+        tb.visitInsn(Opcodes.ARETURN);
+        tb.visitMaxs(1, 1);
+        tb.visitEnd();
+        cw.visitEnd();
+        return cw.toByteArray();
+    }
+
+    private static byte[] buildEnumClass(String fqcn) {
+        ClassWriter cw = new ClassWriter(0);
+        cw.visit(Opcodes.V21,
+            Opcodes.ACC_PUBLIC | Opcodes.ACC_SUPER | Opcodes.ACC_ENUM,
+            fqcn, null, "java/lang/Enum", null);
+        // The enum needs at least one constant and the
+        // standard ctor. We don't need the methods to be
+        // well-formed because the enum pass-through test
+        // only checks byte-for-byte copy.
+        cw.visitField(Opcodes.ACC_PUBLIC | Opcodes.ACC_STATIC
+                | Opcodes.ACC_FINAL | Opcodes.ACC_ENUM,
+            "A", "L" + fqcn + ";", null, null).visitEnd();
+        MethodVisitor ctor = cw.visitMethod(
+            Opcodes.ACC_PRIVATE, "<init>",
+            "(Ljava/lang/String;I)V", null, null);
+        ctor.visitCode();
+        ctor.visitVarInsn(Opcodes.ALOAD, 0);
+        ctor.visitVarInsn(Opcodes.ALOAD, 1);
+        ctor.visitVarInsn(Opcodes.ILOAD, 2);
+        ctor.visitMethodInsn(Opcodes.INVOKESPECIAL,
+            "java/lang/Enum", "<init>", "(Ljava/lang/String;I)V", false);
+        ctor.visitInsn(Opcodes.RETURN);
+        ctor.visitMaxs(3, 3);
+        ctor.visitEnd();
+        cw.visitEnd();
+        return cw.toByteArray();
+    }
+
+    /** Re-reads a .class file's structure for assertions. */
+    private static SyntheticStructure readStructure(File f)
+            throws IOException {
+        SyntheticStructure s = new SyntheticStructure();
+        byte[] bytes = readAllBytes(f);
+        new ClassReader(bytes).accept(new ClassVisitor(Opcodes.ASM9) {
+            @Override
+            public void visit(int version, int access, String name,
+                    String signature, String superName,
+                    String[] interfaces) {
+                s.fqcn = name;
+                s.superName = superName;
+                s.interfaces = interfaces;
+            }
+            @Override
+            public FieldVisitor visitField(int access, String name,
+                    String descriptor, String signature, Object value) {
+                s.fields.add(name + ":" + descriptor);
+                return null;
+            }
+            @Override
+            public MethodVisitor visitMethod(int access, String name,
+                    String descriptor, String signature,
+                    String[] exceptions) {
+                s.methodNames.add(name);
+                if ("<init>".equals(name)) {
+                    s.initDescriptors.add(descriptor);
+                    if ("()V".equals(descriptor)) {
+                        s.noArgInitCount++;
+                    }
+                }
+                return new MethodVisitor(Opcodes.ASM9) {
+                    @Override
+                    public void visitCode() {
+                        s.codeLengths.put(name, 0);  // mark present
+                    }
+                    @Override
+                    public void visitInsn(int opcode) {
+                        s.codeLengths.merge(name, 1, Integer::sum);
+                    }
+                    @Override
+                    public void visitVarInsn(int opcode, int var) {
+                        s.codeLengths.merge(name, 2, Integer::sum);
+                    }
+                    @Override
+                    public void visitMethodInsn(int opcode, String owner,
+                            String mname, String mdesc, boolean isInterface) {
+                        s.codeLengths.merge(name, 3, Integer::sum);
+                    }
+                    @Override
+                    public void visitLdcInsn(Object value) {
+                        s.codeLengths.merge(name, 2, Integer::sum);
+                    }
+                    @Override
+                    public void visitIntInsn(int opcode, int operand) {
+                        s.codeLengths.merge(name, 2, Integer::sum);
+                    }
+                    @Override
+                    public org.objectweb.asm.AnnotationVisitor visitAnnotation(
+                            String descriptor, boolean visible) {
+                        if (SpringWebMappingAnnotations.DESCRIPTORS
+                                .contains(descriptor)) {
+                            s.mappingAnnotated.add(name);
+                        }
+                        return null;
+                    }
+                };
+            }
+        }, 0);
+        return s;
+    }
+
+    /** Holder for the synthetic's class metadata. */
+    private static final class SyntheticStructure {
+        String fqcn;
+        String superName;
+        String[] interfaces;
+        final Set<String> fields = new LinkedHashSet<>();
+        final Set<String> methodNames = new LinkedHashSet<>();
+        final List<String> initDescriptors = new ArrayList<>();
+        int noArgInitCount;
+        final java.util.Map<String, Integer> codeLengths =
+            new java.util.HashMap<>();
+        final Set<String> mappingAnnotated = new LinkedHashSet<>();
+    }
+}
