@@ -164,6 +164,18 @@ public final class SyntheticClassEmitter {
                 private final java.util.Set<String> mappingMethods =
                     precomputeMappingMethods(sourceBytes, mode);
 
+                // Session 29: only one no-arg <init>()V is
+                // emitted for the synthetic, on the first
+                // <init> visit. Classes with multiple
+                // declared constructors (e.g. Lombok-generated
+                // data classes like SortBy with a no-arg
+                // `<init>` and a parameterised `<init>`) would
+                // otherwise produce duplicate `<init>` entries
+                // and fail the JVM verifier with
+                // "Duplicate method name "<init>" with
+                // signature "()V"".
+                private boolean noArgInitEmitted = false;
+
                 @Override
                 public void visit(int version, int access, String name,
                         String signature, String superName,
@@ -200,7 +212,15 @@ public final class SyntheticClassEmitter {
                     }
                     if ("<init>".equals(name)) {
                         // Drop the original constructor;
-                        // re-emit a no-arg public <init>()V.
+                        // re-emit a no-arg public <init>()V
+                        // the first time we see an <init>, and
+                        // silently drop any subsequent <init>
+                        // (no-arg or parameterised — see the
+                        // noArgInitEmitted field above).
+                        if (noArgInitEmitted) {
+                            return null;
+                        }
+                        noArgInitEmitted = true;
                         return emitNoArgInit(cw);
                     }
                     if (!shouldEmitMethod(name, descriptor, access,
@@ -361,37 +381,53 @@ public final class SyntheticClassEmitter {
         }
         new ClassReader(sourceBytes).accept(
             new org.objectweb.asm.ClassVisitor(Opcodes.ASM9) {
-                private String currentName;
-                private String currentDesc;
-                private boolean currentHasMapping;
                 @Override
                 public org.objectweb.asm.MethodVisitor visitMethod(
-                        int access, String name, String descriptor,
+                        int access, final String name, final String descriptor,
                         String signature, String[] exceptions) {
-                    currentName = name;
-                    currentDesc = descriptor;
-                    currentHasMapping = false;
+                    // Session 29: the per-method state (name,
+                    // descriptor, hasMapping) lives in `final`
+                    // locals on the MethodVisitor, not in
+                    // ClassVisitor fields. Earlier versions
+                    // tracked the state in ClassVisitor fields
+                    // and gated emission on the ClassVisitor's
+                    // own `visitEnd` — that fires once, at
+                    // class-end, when the fields still hold the
+                    // identity of the *last* method. The result
+                    // was a precomputed set with one entry
+                    // (the last method), so the emit pass
+                    // dropped every earlier mapping-annotated
+                    // method. A regression test now lives in
+                    // SyntheticClassEmitterTest at
+                    // `controller_emitsAllMappingMethods`.
                     if ((access & Opcodes.ACC_PUBLIC) == 0) {
                         return null;
                     }
+                    final boolean[] hasMapping = { false };
                     return new org.objectweb.asm.MethodVisitor(
                             Opcodes.ASM9) {
                         @Override
                         public org.objectweb.asm.AnnotationVisitor visitAnnotation(
-                                String descriptor, boolean visible) {
+                                String annoDescriptor, boolean visible) {
                             if (SpringWebMappingAnnotations.DESCRIPTORS
-                                    .contains(descriptor)) {
-                                currentHasMapping = true;
+                                    .contains(annoDescriptor)) {
+                                hasMapping[0] = true;
                             }
                             return null;
                         }
+                        @Override
+                        public void visitEnd() {
+                            // MethodVisitor.visitEnd fires
+                            // once per method, so the closure
+                            // captures the right (name,
+                            // descriptor) pair for every
+                            // mapping-annotated method, not
+                            // just the last one.
+                            if (hasMapping[0]) {
+                                out.add(name + ":" + descriptor);
+                            }
+                        }
                     };
-                }
-                @Override
-                public void visitEnd() {
-                    if (currentName != null && currentHasMapping) {
-                        out.add(currentName + ":" + currentDesc);
-                    }
                 }
             }, ClassReader.SKIP_CODE | ClassReader.SKIP_DEBUG
                 | ClassReader.SKIP_FRAMES);

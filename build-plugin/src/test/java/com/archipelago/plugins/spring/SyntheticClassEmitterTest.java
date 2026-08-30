@@ -135,6 +135,89 @@ public class SyntheticClassEmitterTest {
     }
 
     /**
+     * Session 29 regression test. Controller with two
+     * mapping-annotated methods. The synthetic must emit
+     * BOTH (with their mapping annotations preserved), not
+     * just the last one. The session 28
+     * {@code precomputeMappingMethods} tracked per-method
+     * state on the ClassVisitor and gated emission on the
+     * ClassVisitor's own {@code visitEnd}, which fires once
+     * at class-end with the fields still holding the
+     * identity of the last method. The result was a
+     * precomputed set of size 1, and the emit pass dropped
+     * every earlier method. This is the test that would
+     * have caught the regression in session 28; the existing
+     * 12 tests all built single-method controllers, which
+     * the bug happened to handle correctly.
+     */
+    @Test
+    public void controller_emitsAllMappingMethods() throws Exception {
+        File source = writeToClasses(
+            "test/MultiCtl",
+            buildControllerWithTwoMappingMethods(
+                "test/MultiCtl",
+                "test/FirstResp",
+                "test/SecondResp",
+                "Lorg/springframework/web/bind/annotation/GetMapping;"));
+        File out = new File(workDir, "MultiCtl.class");
+        SyntheticClassEmitter.emit(source, out,
+            ClassTypeRefs.Mode.CONTROLLER_SEED);
+        SyntheticStructure s = readStructure(out);
+        // Both mapping methods must survive. Under the bug,
+        // only getSecond (the last) would be in the set.
+        assertTrue("getFirst must be present, was: " + s.methodNames,
+            s.methodNames.contains("getFirst"));
+        assertTrue("getSecond must be present, was: " + s.methodNames,
+            s.methodNames.contains("getSecond"));
+        // And both must still carry the mapping annotation.
+        assertTrue("getFirst must carry the mapping annotation",
+            s.mappingAnnotated.contains("getFirst"));
+        assertTrue("getSecond must carry the mapping annotation",
+            s.mappingAnnotated.contains("getSecond"));
+        // No other methods besides the no-arg <init> and
+        // the two mapping methods.
+        assertEquals(
+            "Synthetic should have exactly <init>, getFirst, getSecond: "
+                + s.methodNames, 3, s.methodNames.size());
+    }
+
+    /**
+     * Session 29 regression test (second leaf). A DTO
+     * class with multiple declared constructors (e.g.
+     * Lombok-generated data classes like {@code SortBy}
+     * with a no-arg {@code <init>} and a parameterised
+     * {@code <init>}) must produce a synthetic with
+     * exactly one no-arg {@code <init>()V}. The session
+     * 28 {@code emitSynthetic} called {@code emitNoArgInit}
+     * for every {@code <init>} visit — no-arg and
+     * parameterised — which generated duplicate
+     * {@code <init>()V} entries and failed the JVM
+     * verifier with "Duplicate method name
+     * \"<init>\" with signature \"()V\"". The fix gates
+     * the no-arg emit on a once-per-emit flag.
+     */
+    @Test
+    public void dto_emitsSingleNoArgInitWhenMultipleConstructors()
+            throws Exception {
+        File source = writeToClasses(
+            "test/LombokDto",
+            buildDtoWithTwoConstructors("test/LombokDto"));
+        File out = new File(workDir, "LombokDto.class");
+        SyntheticClassEmitter.emit(source, out,
+            ClassTypeRefs.Mode.DTO);
+        SyntheticStructure s = readStructure(out);
+        assertEquals(
+            "Synthetic should have exactly one no-arg <init>()V, "
+                + "initDescriptors=" + s.initDescriptors,
+            1, s.noArgInitCount);
+        // And no parameterised <init> at all.
+        for (String desc : s.initDescriptors) {
+            assertFalse("Synthetic must not have a parameterised <init>: "
+                + desc, desc.startsWith("(") && !desc.startsWith("()"));
+        }
+    }
+
+    /**
      * Controller with a constructor that takes a parameter.
      * The synthetic must replace the original constructor
      * with a no-arg one (Session 23 fix), and the
@@ -444,6 +527,109 @@ public class SyntheticClassEmitterTest {
         m.visitInsn(Opcodes.ARETURN);
         m.visitMaxs(1, 1);
         m.visitEnd();
+        cw.visitEnd();
+        return cw.toByteArray();
+    }
+
+    /**
+     * Controller class with two mapping-annotated methods
+     * (each returning a distinct response type), for the
+     * Session 29 regression test. The methods are emitted
+     * in source order; the first is the "earlier" method
+     * that the broken session 28
+     * {@code precomputeMappingMethods} would drop
+     * (it kept only the last method).
+     */
+    private static byte[] buildControllerWithTwoMappingMethods(
+            String fqcn, String firstRespInternal,
+            String secondRespInternal,
+            String mappingAnnotation) {
+        ClassWriter cw = new ClassWriter(0);
+        cw.visit(Opcodes.V21,
+            Opcodes.ACC_PUBLIC | Opcodes.ACC_SUPER,
+            fqcn, null, "java/lang/Object", null);
+        MethodVisitor ctor = cw.visitMethod(
+            Opcodes.ACC_PUBLIC, "<init>", "()V", null, null);
+        ctor.visitCode();
+        ctor.visitVarInsn(Opcodes.ALOAD, 0);
+        ctor.visitMethodInsn(Opcodes.INVOKESPECIAL,
+            "java/lang/Object", "<init>", "()V", false);
+        ctor.visitInsn(Opcodes.RETURN);
+        ctor.visitMaxs(1, 1);
+        ctor.visitEnd();
+        // First mapping method (the one the bug would drop).
+        MethodVisitor first = cw.visitMethod(
+            Opcodes.ACC_PUBLIC, "getFirst",
+            "()L" + firstRespInternal + ";", null, null);
+        first.visitAnnotation(mappingAnnotation, true).visitEnd();
+        first.visitCode();
+        first.visitInsn(Opcodes.ACONST_NULL);
+        first.visitInsn(Opcodes.ARETURN);
+        first.visitMaxs(1, 1);
+        first.visitEnd();
+        // Second mapping method (the one the bug kept).
+        MethodVisitor second = cw.visitMethod(
+            Opcodes.ACC_PUBLIC, "getSecond",
+            "()L" + secondRespInternal + ";", null, null);
+        second.visitAnnotation(mappingAnnotation, true).visitEnd();
+        second.visitCode();
+        second.visitInsn(Opcodes.ACONST_NULL);
+        second.visitInsn(Opcodes.ARETURN);
+        second.visitMaxs(1, 1);
+        second.visitEnd();
+        cw.visitEnd();
+        return cw.toByteArray();
+    }
+
+    /**
+     * DTO class with two declared constructors — a no-arg
+     * {@code <init>()V} and a parameterised
+     * {@code <init>(Ljava/lang/String;)V}. Mirrors the
+     * shape of a Lombok-generated data class
+     * (e.g. {@code SortBy}). The synthetic must emit
+     * exactly one no-arg {@code <init>()V} regardless of
+     * how many constructors the source declares; see
+     * {@code dto_emitsSingleNoArgInitWhenMultipleConstructors}.
+     */
+    private static byte[] buildDtoWithTwoConstructors(String fqcn) {
+        ClassWriter cw = new ClassWriter(0);
+        cw.visit(Opcodes.V21,
+            Opcodes.ACC_PUBLIC | Opcodes.ACC_SUPER,
+            fqcn, null, "java/lang/Object", null);
+        // No-arg ctor.
+        MethodVisitor noArg = cw.visitMethod(
+            Opcodes.ACC_PUBLIC, "<init>", "()V", null, null);
+        noArg.visitCode();
+        noArg.visitVarInsn(Opcodes.ALOAD, 0);
+        noArg.visitMethodInsn(Opcodes.INVOKESPECIAL,
+            "java/lang/Object", "<init>", "()V", false);
+        noArg.visitInsn(Opcodes.RETURN);
+        noArg.visitMaxs(1, 1);
+        noArg.visitEnd();
+        // Parameterised ctor — a single String parameter
+        // so the descriptor differs from the no-arg ctor.
+        MethodVisitor param = cw.visitMethod(
+            Opcodes.ACC_PUBLIC, "<init>",
+            "(Ljava/lang/String;)V", null, null);
+        param.visitCode();
+        param.visitVarInsn(Opcodes.ALOAD, 0);
+        param.visitMethodInsn(Opcodes.INVOKESPECIAL,
+            "java/lang/Object", "<init>", "()V", false);
+        param.visitInsn(Opcodes.RETURN);
+        param.visitMaxs(1, 2);
+        param.visitEnd();
+        // A JavaBean getter so the DTO mode has something
+        // to admit (otherwise the synthetic would be just
+        // <init>, which is still a valid case but doesn't
+        // exercise the multi-ctor path as fully).
+        MethodVisitor get = cw.visitMethod(
+            Opcodes.ACC_PUBLIC, "getName",
+            "()Ljava/lang/String;", null, null);
+        get.visitCode();
+        get.visitInsn(Opcodes.ACONST_NULL);
+        get.visitInsn(Opcodes.ARETURN);
+        get.visitMaxs(1, 1);
+        get.visitEnd();
         cw.visitEnd();
         return cw.toByteArray();
     }

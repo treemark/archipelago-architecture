@@ -138,6 +138,29 @@ rendering.
   `emitNoArgInit` parameter-annotation leak
   fixed. Schema-extraction completeness for
   record DTOs is the next item.
+- `openapi-static-gen-session-29-pickup.md` — session 29:
+  two regression fixes in `SyntheticClassEmitter`
+  that the session 28 unit tests didn't catch
+  (all 12 cases used single-method controllers and
+  single-ctor DTOs). Fix 1: `precomputeMappingMethods`
+  put its `visitEnd` on the ClassVisitor (fires once
+  at class-end with the last method's identity) instead
+  of the MethodVisitor; the precomputed mapping set
+  ended up with the last method only, so the emitter
+  dropped every earlier mapping-annotated method.
+  Affected `ShellFormController` (7 → 1 endpoint) and
+  `ShellPaginationController` (1 → 0 endpoints). Fix 2:
+  `emitSynthetic` re-emitted a no-arg `<init>()V` for
+  every declared constructor; Lombok-style data classes
+  with both a no-arg and a parameterised `<init>`
+  (e.g. `SortBy`) ended up with two identical
+  `<init>()V` methods and failed the JVM verifier
+  with `ClassFormatError: Duplicate method name
+  "<init>"`. Two new regression tests added
+  (`controller_emitsAllMappingMethods`,
+  `dto_emitsSingleNoArgInitWhenMultipleConstructors`).
+  Spec file size 90 → 459 lines; 7 consumer paths
+  now in the OpenAPI spec.
 - `openapi-static-gen-session-27-pickup.md` — session 27:
   the BFS-closure filtering changes that were reverted
   in session 24 (Attempt 2) and parked. Replaces
