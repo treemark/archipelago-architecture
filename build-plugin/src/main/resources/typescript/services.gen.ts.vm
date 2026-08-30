@@ -170,10 +170,11 @@ export class ${util.classNameForTag($tag)} {
 #end
 #set( $pathKey = $util.pathKeyFor($doc, $op) )
 #set( $resp = $util.pickFirstSchema($op.responses["200"]) )
-#set( $respType = "never" )
+#set( $respType = "void" )
 #if( $resp && $resp.refName )
 #set( $respType = $resp.refName )
 #end
+#set( $hasBody = $resp && $resp.refName )
 #set( $alias = "" )
 #foreach( $m in $aliasByOpId )
 #if( $m.containsKey($op.operationId) )
@@ -231,21 +232,21 @@ export class ${util.classNameForTag($tag)} {
 #if( !$optionalQ.isEmpty() )
                     query: {
 #foreach( $p in $optionalQ )
-                        ...(init.options !== undefined && init.options.$util.tsPropertyAccess($p.name) !== undefined ? { $util.tsIdentifierOrLiteral($p.name): init.options.$util.tsPropertyAccess($p.name) } : {}),
+                        ...(init.options?.$util.tsPropertyAccess($p.name) !== undefined ? { $util.tsIdentifierOrLiteral($p.name): init.options?.$util.tsPropertyAccess($p.name) } : {}),
 #end
                     },
 #end
 #if( !$optionalH.isEmpty() )
                     header: {
 #foreach( $p in $optionalH )
-                        ...(init.options !== undefined && init.options.$util.tsPropertyAccess($p.name) !== undefined ? { $util.tsIdentifierOrLiteral($p.name): init.options.$util.tsPropertyAccess($p.name) } : {}),
+                        ...(init.options?.$util.tsPropertyAccess($p.name) !== undefined ? { $util.tsIdentifierOrLiteral($p.name): init.options?.$util.tsPropertyAccess($p.name) } : {}),
 #end
                     },
 #end
 #if( !$optionalC.isEmpty() )
                     cookie: {
 #foreach( $p in $optionalC )
-                        ...(init.options !== undefined && init.options.$util.tsPropertyAccess($p.name) !== undefined ? { $util.tsIdentifierOrLiteral($p.name): init.options.$util.tsPropertyAccess($p.name) } : {}),
+                        ...(init.options?.$util.tsPropertyAccess($p.name) !== undefined ? { $util.tsIdentifierOrLiteral($p.name): init.options?.$util.tsPropertyAccess($p.name) } : {}),
 #end
                     },
 #end
@@ -258,8 +259,20 @@ export class ${util.classNameForTag($tag)} {
                 signal: init.options?.signal,
             }
         );
+#if( $hasBody )
         if (!response.data) throw response.error;
         return response.data as $alias;
+#else
+        // No-body response (e.g. 204 No Content). The
+        // openapi-fetch client returns `response` typed as
+        // `never` for these operations, so any property
+        // access on it is a TS2339. The openapi-fetch
+        // client already throws on non-2xx, so we just
+        // await the call. The function's return type is
+        // `Promise<void>` (set by the alias default), so a
+        // reachable end-of-function is fine.
+        await response;
+#end
     }
 #end
 }

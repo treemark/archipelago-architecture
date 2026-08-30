@@ -7,4 +7,5 @@
 // class plus its per-operation `*Init` /
 // `*Response` type aliases.
 export * from './SeaShellForm.gen';
+export * from './seashell.gen';
 export * from './hello.gen';

@@ -15,7 +15,7 @@
  */
 import type { Client } from 'openapi-fetch';
 import type { paths } from '../default';
-import type { PaginationRequest, PaginationResponseShellRow, ShellRow } from '../types.gen';
+import type { PaginationRequest, PaginationResponseShellRow } from '../types.gen';
 import type { operations } from '../default';
 
 /** Init shape for `SeashellService.postPage`. */
@@ -26,24 +26,8 @@ export interface PostPageInit {
     };
 }
 
-
-/** Init shape for `SeashellService.getShell`. */
-export interface GetShellInit {
-    path: {
-        shellId: string;
-    };
-    options?: {
-        expand?: "beach" | "none";
-        'X-Trace-Id'?: string;
-        signal?: AbortSignal;
-    };
-}
-
 /** Response body for `SeashellService.postPage`. */
 export type PostPageResponse = NonNullable<operations["postPage"]["responses"][200]>;
-
-/** Response body for `SeashellService.getShell`. */
-export type GetShellResponse = NonNullable<operations["getShell"]["responses"][200]>;
 
 /**
  * Mirrors the BFF's controllers whose operations carry tag
@@ -53,7 +37,7 @@ export class SeashellService {
     constructor(private readonly client: Client<paths>) {}
 
 
-    /** Page of sea shells joined to their parent beach, sorted and paged server-side */
+    /** Page of sea shells joined to their parent beach, sorted, paged, and filtered server-side */
     async postPage(init: PostPageInit): Promise<PaginationResponseShellRow> {
         const response = await this.client.POST(
             '/api/seashell/page',
@@ -65,27 +49,6 @@ export class SeashellService {
         );
         if (!response.data) throw response.error;
         return response.data as PostPageResponse;
-    }
-
-    /** Fetch one shell by id */
-    async getShell(init: GetShellInit): Promise<ShellRow> {
-        const response = await this.client.GET(
-            '/api/seashell/{shellId}',
-            {
-                params: {
-                    path: init.path,
-                    query: {
-                        ...(init.options !== undefined && init.options.expand !== undefined ? { expand: init.options.expand } : {}),
-                    },
-                    header: {
-                        ...(init.options !== undefined && init.options.["X-Trace-Id"] !== undefined ? { 'X-Trace-Id': init.options.["X-Trace-Id"] } : {}),
-                    },
-                },
-                signal: init.options?.signal,
-            }
-        );
-        if (!response.data) throw response.error;
-        return response.data as GetShellResponse;
     }
 }
 

@@ -76,31 +76,49 @@ class OpenApiTypescriptGeneratorGoldenTest {
         // dropping the `#foreach( $p in $locParams )`
         // block), this test catches it.
         //
-        // The getShell operation in the fixture has:
+        // Session 31: the previous home of this test was
+        // the `getShell` operation on the
+        // `/api/seashell/{shellId}` path, which carried
         //   - path  : shellId       (required, string)
         //   - query : expand        (optional, "beach" | "none")
         //   - header: X-Trace-Id    (optional, string, kebab-case)
         //   - cookie: <none>
+        // That operation was retired when the form
+        // controller became the single read surface
+        // (the old read endpoint was a straight
+        // SeaShell-by-UUID; the form's read surfaces a
+        // full form DTO with id + version). The test
+        // migrates to `putSeashellFormById`, which
+        // carries the same kind of multi-location
+        // parameter mix:
+        //   - path  : id              (required, string, uuid)
+        //   - header: X-Archipelago-Form-Intent  (optional, string, enum)
+        //   - query : <none>
+        //   - cookie: <none>
+        // The kebab-case header name still gets the
+        // single-quote test, and the path-entry-required
+        // invariant still has a check.
         //
         // Expected emitted shape (matches upstream
         // openapi-typescript v7):
-        //   path: { shellId: string; };        // required location, required entry
-        //   query?: { expand?: "beach" | "none"; };   // optional location, optional entry
-        //   header?: { 'X-Trace-Id'?: string; };  // optional location, optional entry
-        //   cookie?: never;                    // empty
+        //   path: { id: string; };                 // required location, required entry
+        //   header?: { 'X-Archipelago-Form-Intent'?: "SUBMIT_VALIDATE" | "LIVE_VALIDATE"; };
+        //                                              // optional location, optional entry
+        //   query?: never;                         // empty
+        //   cookie?: never;                        // empty
         def fixture = new File(FIXTURE_PATH)
         def tmp = File.createTempFile('pagination-bff-', '.d.ts')
         tmp.deleteOnExit()
         def generated = new OpenApiTypescriptGenerator(new SwaggerOpenApiParser())
             .generate(fixture, tmp)
 
-        // Slice out the `operations.getShell` block. The
-        // first `};` is the closing brace of the
-        // `parameters` sub-block, NOT the operation itself.
-        // Find the matching close by counting braces from
-        // the `getShell: {` open.
-        def opStart = generated.indexOf('getShell: {')
-        assertTrue "expected 'getShell: {' in generated output", opStart >= 0
+        // Slice out the `operations.putSeashellFormById`
+        // block. The first `};` is the closing brace of
+        // the `parameters` sub-block, NOT the operation
+        // itself. Find the matching close by counting
+        // braces from the `putSeashellFormById: {` open.
+        def opStart = generated.indexOf('putSeashellFormById: {')
+        assertTrue "expected 'putSeashellFormById: {' in generated output", opStart >= 0
         def depth = 0
         def opEnd = -1
         for (int i = opStart; i < generated.length() - 1; i++) {
@@ -113,33 +131,29 @@ class OpenApiTypescriptGeneratorGoldenTest {
                 }
             }
         }
-        assertTrue "could not find closing brace of getShell block", opEnd > 0
+        assertTrue "could not find closing brace of putSeashellFormById block", opEnd > 0
         def opBlock = generated.substring(opStart, opEnd)
 
         // The four parameter locations.
-        assertTrue "operations.getShell.parameters must have `path: { shellId: string; }`",
+        assertTrue "operations.putSeashellFormById.parameters must have `path: { id: string; }`",
             opBlock.contains('path: {')
-        assertTrue "operations.getShell.parameters must have required `shellId: string;`",
-            opBlock.contains('shellId: string;')
-        assertEquals "shellId must not be optional (path params are required)",
-            -1, opBlock.indexOf('shellId?:')
-
-        // query location is optional because all entries are optional.
-        assertTrue "operations.getShell.parameters must have `query?:` with expand",
-            opBlock.contains('query?: {')
-        assertTrue "operations.getShell.parameters must have `expand?:` with literal union",
-            opBlock.contains('expand?: "beach" | "none";')
+        assertTrue "operations.putSeashellFormById.parameters must have required `id: string;`",
+            opBlock.contains('id: string;')
+        assertEquals "id must not be optional (path params are required)",
+            -1, opBlock.indexOf('id?:')
 
         // header location is optional, kebab-case name is quoted.
-        assertTrue "operations.getShell.parameters must have `header?:` with X-Trace-Id",
+        assertTrue "operations.putSeashellFormById.parameters must have `header?:` with X-Archipelago-Form-Intent",
             opBlock.contains('header?: {')
-        assertTrue "operations.getShell.parameters must have quoted 'X-Trace-Id'?: string;",
-            opBlock.contains("'X-Trace-Id'?: string;")
-        assertEquals "unquoted `X-Trace-Id?:` is invalid TS",
-            -1, opBlock.indexOf('X-Trace-Id?:')
+        assertTrue "operations.putSeashellFormById.parameters must have quoted 'X-Archipelago-Form-Intent'?: ...;",
+            opBlock.contains("'X-Archipelago-Form-Intent'?:")
+        assertEquals "unquoted `X-Archipelago-Form-Intent?:` is invalid TS",
+            -1, opBlock.indexOf('X-Archipelago-Form-Intent?:')
 
-        // cookie location is empty.
-        assertTrue "operations.getShell.parameters must have `cookie?: never;`",
+        // query + cookie locations are empty for this op.
+        assertTrue "operations.putSeashellFormById.parameters must have `query?: never;`",
+            opBlock.contains('query?: never;')
+        assertTrue "operations.putSeashellFormById.parameters must have `cookie?: never;`",
             opBlock.contains('cookie?: never;')
     }
 }

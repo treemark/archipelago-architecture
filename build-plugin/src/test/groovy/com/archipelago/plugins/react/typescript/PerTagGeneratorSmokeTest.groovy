@@ -5,6 +5,7 @@ import com.archipelago.plugins.react.typescript.generator.SwaggerOpenApiParser
 import org.junit.Test
 
 import static org.junit.Assert.assertEquals
+import static org.junit.Assert.assertFalse
 import static org.junit.Assert.assertTrue
 
 /**
@@ -61,28 +62,37 @@ class PerTagGeneratorSmokeTest {
         assertTrue "SeashellService constructor takes Client<paths>",
             seashell.contains('constructor(private readonly client: Client<paths>)')
 
-        // Two operations: postPage and getShell
+        // Session 31: the `seashell` tag in the example
+        // service now has a single operation (`postPage`).
+        // The old `getShell` operation on
+        // `/api/seashell/{shellId}` was retired when the
+        // form controller became the single read surface;
+        // the new form controller's CRUD endpoints are
+        // tagged `SeaShellForm` (see
+        // services/SeaShellForm.gen.ts), not `seashell`.
+        // The single-operation smoke test is the new
+        // contract for the `seashell` tag.
         assertTrue "postPage method present",
             seashell.contains('async postPage(')
-        assertTrue "getShell method present",
+        assertFalse "getShell method must NOT be present (retired when form CRUD took over)",
             seashell.contains('async getShell(')
 
         // Init interfaces
         assertTrue "PostPageInit interface present",
             seashell.contains('export interface PostPageInit')
-        assertTrue "GetShellInit interface present",
+        assertFalse "GetShellInit interface must NOT be present",
             seashell.contains('export interface GetShellInit')
 
         // Response aliases
         assertTrue "PostPageResponse alias present",
             seashell.contains('export type PostPageResponse =')
-        assertTrue "GetShellResponse alias present",
+        assertFalse "GetShellResponse alias must NOT be present",
             seashell.contains('export type GetShellResponse =')
 
-        // Method bodies use the right HTTP method verb
+        // Method body uses the right HTTP method verb
         assertTrue "postPage uses client.POST",
             seashell.contains('this.client.POST(')
-        assertTrue "getShell uses client.GET",
+        assertFalse "getShell must NOT be present (no client.GET to assert)",
             seashell.contains('this.client.GET(')
 
         // Unwrap-throw-cast pattern, like the flat SDK
@@ -91,9 +101,10 @@ class PerTagGeneratorSmokeTest {
         assertTrue "postPage casts to PostPageResponse",
             seashell.contains('return response.data as PostPageResponse;')
 
-        // Path-param block for getShell
-        assertTrue "getShell emits path: init.path block",
-            seashell.contains('path: init.path,')
+        // No path-param block for postPage (postPage has no
+        // path params). The pre-session-31 getShell test
+        // asserted on the path-param block; it's gone now
+        // that the test only covers postPage.
     }
 
     @Test
@@ -111,6 +122,22 @@ class PerTagGeneratorSmokeTest {
             new File(fixtures, 'pagination-bff.services.index.ts.golden'))
         new File(out, 'types.gen.ts').renameTo(
             new File(fixtures, 'pagination-bff.types.gen.ts.golden'))
+        // Session 31: also regenerate the .d.ts.golden.
+        // The OpenApiTypescriptGeneratorGoldenTest
+        // (generatesByteIdenticalOutput) strips the
+        // FILE_HEADER preamble and asserts byte equality
+        // with this file. Mirror that strip here so the
+        // golden matches what the assertion compares.
+        def dtsFile = new File(out, 'default.d.ts')
+        if (dtsFile.exists()) {
+            def generated = dtsFile.text
+            def headerEnd = generated.indexOf('export interface paths {')
+            if (headerEnd > 0) {
+                def body = generated.substring(headerEnd)
+                new File(fixtures,
+                    'pagination-bff.openapi.d.ts.golden').text = body
+            }
+        }
         println "Regenerated goldens from ${out}"
     }
 }

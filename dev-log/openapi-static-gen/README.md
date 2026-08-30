@@ -219,4 +219,26 @@ rendering.
   suite is green; the example needs the
   additionalProperties follow-on to go green
   again.
+- `openapi-static-gen-session-31-additional-properties.md` — session
+  31: the `additionalProperties: {$ref: ...}` shape in
+  `FormDefinitionShellForm.fields` couldn't survive the
+  `StubbingOpenApiApplication` `OpenAPI`-POJO round-trip
+  (Jackson + swagger-models `Schema.setAdditionalProperties`
+  rejects a bare-`$ref` Object as neither `Boolean` nor
+  `Schema`). Fix: drop the round-trip; parse the
+  `openapiJson(...)` bytes to a `JsonNode` and write the tree
+  to `openapi.json` + `openapi.yaml` (the spec is
+  well-formed OpenAPI 3.1; the round-trip was only ever
+  needed for a path-count diagnostic log). Bonus fix:
+  `OpenApiTypescriptGenerator.pickFirstSchema` now returns
+  `null` for empty-content responses (Springdoc 2.x's
+  representation of `ResponseEntity<Void>.noContent()`);
+  the template's `typeForSchemaInline(null)` already emits
+  the `never` sentinel. Test data refresh: 4 React-side
+  tests + 5 golden files regenerated to match the now-7-path
+  / 13-schema spec; the retired `getShell` operation is
+  removed from the assertions. **Build status: GREEN**
+  on `:build-plugin:test` (41 tests) and
+  `:examples:pagination:spring-service:build` (including
+  `generateOpenApi` + the `ShellPaginationControllerIT`).
 

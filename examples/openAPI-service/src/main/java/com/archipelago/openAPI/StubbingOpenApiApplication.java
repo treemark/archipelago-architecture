@@ -348,56 +348,87 @@ public class StubbingOpenApiApplication {
                 mockRequest, "", Locale.getDefault());
 
 
-            // The web layer returns the JSON-serialised spec as
-            // a byte[]. To produce a YAML form and to log the
-            // populated-path count, deserialise back to an
-            // OpenAPI model via Jackson. (Could short-circuit and
-            // write the byte[] directly to openapi.json, but the
-            // model round-trip lets us log paths.size() for
-            // verification and uses the same writer shape as
-            // before for the YAML side.)
+            // Session 31: drop the readValue(specBytes,
+            // OpenAPI.class) round-trip. The POJO round-trip
+            // was added in Session 14 to enable a YAML
+            // side-output (the spec is fetched as JSON via
+            // openapiJson(...), and the YAML form needed an
+            // OpenAPI model to render through swagger-core's
+            // Yaml helper). It also exposed a path-count
+            // diagnostic log (paths.size() after build).
+            //
+            // The round-trip fails on the Session 30
+            // (now-fixed) record schemas: Springdoc emits
+            //      "additionalProperties": { "$ref": "..." }
+            // inside the FormDefinitionShellForm.fields Map
+            // value. Jackson sees the inner object as a
+            // generic Object (the Schema.additionalProperties
+            // field is typed Object), deserialises it as a
+            // LinkedHashMap, and the swagger-models
+            // Schema.setAdditionalProperties(...) setter
+            // throws "additionalProperties must be either a
+            // Boolean or a Schema instance" on the LinkedHashMap
+            // (a Map, not a Schema, not a Boolean). The
+            // emitted spec is well-formed OpenAPI 3.1; the
+            // issue is purely the POJO round-trip.
+            //
+            // Bypass the round-trip: parse the spec bytes to
+            // a JsonNode tree (untyped, so the
+            // additionalProperties field has no
+            // Schema-instance constraint), and write the
+            // tree to both openapi.json and openapi.yaml.
+            // The path-count diagnostic reads off the tree.
             ObjectMapper readMapper = new ObjectMapper();
-            OpenAPI openApi = readMapper.readValue(specBytes, OpenAPI.class);
-
-
-            if (openApi == null) {
-                throw new IllegalStateException(
-                    "openapiJson(...) returned null — no "
-                    + "@RestController or @Operation-annotated methods "
-                    + "were found.");
-            }
-            log.info("[diag] post-build OpenAPI.paths.size() = {}",
-                openApi.getPaths() == null ? "null" : openApi.getPaths().size());
-            for (String path : openApi.getPaths().keySet()) {
-                log.info("[diag]   path: {}", path);
-            }
+            com.fasterxml.jackson.databind.JsonNode specTree =
+                readMapper.readTree(specBytes);
 
             // Create the output dir if missing. The directory
             // creation is idempotent (no-op if it already exists).
             Files.createDirectories(outputDir);
 
-            // JSON output. Write the model (re-serialised via
-            // Jackson) rather than the raw byte[] from the web
-            // layer, so the file is identical in form to the
-            // YAML. NON_NULL matches the YAML writer's
-            // null-skipping (io.swagger.v3.core.util.Yaml skips
-            // nulls by design); without it, every optional field
-            // on the swagger-core OpenAPI model that lacks
-            // @JsonInclude(NON_NULL) is emitted as "foo": null.
-            // Always on — the spec is meant to match the YAML.
+            // JSON output. Write the JsonNode (not the
+            // OpenAPI POJO) so the spec is emitted verbatim
+            // from the web layer's serialised form. The
+            // Session 14 NON_NULL + INDENT_OUTPUT setup
+            // is preserved (it affects the pretty-printer
+            // and the inclusion policy for any explicit
+            // null values that snuck in).
             ObjectMapper jsonMapper = new ObjectMapper();
             jsonMapper.setSerializationInclusion(JsonInclude.Include.NON_NULL);
             jsonMapper.enable(SerializationFeature.INDENT_OUTPUT);
             Path jsonPath = outputDir.resolve("openapi.json");
-            jsonMapper.writeValue(jsonPath.toFile(), openApi);
+            jsonMapper.writeValue(jsonPath.toFile(), specTree);
 
-            // YAML output. Use swagger-core's Yaml helper — it
-            // handles the OpenAPI model's nested enums / maps
-            // more cleanly than Jackson's YAMLFactory does. Same
-            // helper the build-plugin's SpringOpenApiMain uses.
-            String yaml = Yaml.pretty().writeValueAsString(openApi);
+            // YAML output. swagger-core's Yaml.pretty() is a
+            // Jackson ObjectWriter backed by a YAML mapper
+            // (ObjectMapperFactory.createYaml()), so it can
+            // serialise any Jackson-serialisable input —
+            // including a JsonNode tree. The same
+            // "Yaml.pretty() handles the OpenAPI model's
+            // nested enums / maps more cleanly than
+            // Jackson's YAMLFactory does" rationale from
+            // Session 14 still holds; the input just
+            // changed from OpenAPI POJO to JsonNode.
+            String yaml = Yaml.pretty().writeValueAsString(specTree);
             Path yamlPath = outputDir.resolve("openapi.yaml");
             Files.writeString(yamlPath, yaml);
+
+            // Path-count diagnostic. The Session 14 log
+            // surfaced paths.size() + the path list so
+            // failures in the Spring → Spring MVC →
+            // Springdoc handler-mapping walk were visible
+            // in the build log. We compute the same
+            // numbers off the JsonNode tree (the
+            // /paths/ JsonNode is an ObjectNode whose
+            // size() is the path count).
+            com.fasterxml.jackson.databind.JsonNode pathsNode =
+                specTree.get("paths");
+            int pathCount = pathsNode == null ? 0 : pathsNode.size();
+            log.info("[diag] post-build OpenAPI.paths.size() = {}", pathCount);
+            if (pathsNode != null) {
+                pathsNode.fieldNames().forEachRemaining(
+                    name -> log.info("[diag]   path: {}", name));
+            }
 
             log.info("StubbingOpenApi: wrote {} and {}", jsonPath, yamlPath);
         } catch (RuntimeException | java.io.IOException e) {

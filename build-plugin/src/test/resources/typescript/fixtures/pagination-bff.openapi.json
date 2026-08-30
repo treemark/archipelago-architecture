@@ -12,23 +12,67 @@
     "name" : "hello",
     "description" : "Smoke-test endpoints for the example BFF"
   }, {
+    "name" : "SeaShellForm",
+    "description" : "Sea shell form (CRUD + validation + metadata + type-ahead)"
+  }, {
     "name" : "seashell",
     "description" : "Paginated sea shell lookup"
   } ],
   "paths" : {
-    "/api/seashell/page" : {
-      "post" : {
-        "tags" : [ "seashell" ],
-        "summary" : "Page of sea shells joined to their parent beach, sorted and paged server-side",
-        "operationId" : "postPage",
+    "/api/seashell/form/{id}" : {
+      "get" : {
+        "tags" : [ "SeaShellForm" ],
+        "summary" : "Read a sea shell for editing; returns the form with current id and version",
+        "operationId" : "getSeashellFormById",
+        "parameters" : [ {
+          "name" : "id",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "description" : "OK",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ShellForm"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put" : {
+        "tags" : [ "SeaShellForm" ],
+        "summary" : "Update an existing sea shell; optimistic locking via the form's version field",
+        "operationId" : "putSeashellFormById",
+        "parameters" : [ {
+          "name" : "id",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        }, {
+          "name" : "X-Archipelago-Form-Intent",
+          "in" : "header",
+          "required" : false,
+          "schema" : {
+            "type" : "string",
+            "enum" : [ "SUBMIT_VALIDATE", "LIVE_VALIDATE" ]
+          }
+        } ],
         "requestBody" : {
           "content" : {
             "application/json" : {
               "schema" : {
-                "$ref" : "#/components/schemas/PaginationRequest",
-                "exampleSetFlag" : false
-              },
-              "exampleSetFlag" : false
+                "$ref" : "#/components/schemas/ShellForm"
+              }
             }
           },
           "required" : true
@@ -39,10 +83,180 @@
             "content" : {
               "*/*" : {
                 "schema" : {
-                  "$ref" : "#/components/schemas/PaginationResponseShellRow",
-                  "exampleSetFlag" : false
-                },
-                "exampleSetFlag" : false
+                  "$ref" : "#/components/schemas/ShellForm"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete" : {
+        "tags" : [ "SeaShellForm" ],
+        "summary" : "Delete a sea shell; 204 on success, 404 on miss",
+        "operationId" : "deleteSeashellFormById",
+        "parameters" : [ {
+          "name" : "id",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "description" : "OK"
+          }
+        }
+      }
+    },
+    "/api/seashell/page" : {
+      "post" : {
+        "tags" : [ "seashell" ],
+        "summary" : "Page of sea shells joined to their parent beach, sorted, paged, and filtered server-side",
+        "operationId" : "postPage",
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/PaginationRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "description" : "OK",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/PaginationResponseShellRow"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/seashell/form" : {
+      "post" : {
+        "tags" : [ "SeaShellForm" ],
+        "summary" : "Create a new sea shell from a form submission",
+        "operationId" : "postSeashellForm",
+        "parameters" : [ {
+          "name" : "X-Archipelago-Form-Intent",
+          "in" : "header",
+          "required" : false,
+          "schema" : {
+            "type" : "string",
+            "enum" : [ "SUBMIT_VALIDATE", "LIVE_VALIDATE" ]
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/ShellForm"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "description" : "OK",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ShellForm"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/seashell/form/validate" : {
+      "post" : {
+        "tags" : [ "SeaShellForm" ],
+        "summary" : "Dry-run validation: run domain rules without saving. 204 on success, 400 on rule violation.",
+        "operationId" : "postSeashellFormValidate",
+        "parameters" : [ {
+          "name" : "X-Archipelago-Form-Intent",
+          "in" : "header",
+          "required" : false,
+          "schema" : {
+            "type" : "string",
+            "enum" : [ "SUBMIT_VALIDATE", "LIVE_VALIDATE" ]
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/ShellForm"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "description" : "OK"
+          }
+        }
+      }
+    },
+    "/api/seashell/form/type-ahead" : {
+      "get" : {
+        "tags" : [ "SeaShellForm" ],
+        "summary" : "Type-ahead search across beaches; returns the top-N matches ordered by name",
+        "operationId" : "getSeashellFormBeachTypeAhead",
+        "parameters" : [ {
+          "name" : "query",
+          "in" : "query",
+          "required" : false,
+          "schema" : {
+            "type" : "string"
+          }
+        }, {
+          "name" : "pageSize",
+          "in" : "query",
+          "required" : false,
+          "schema" : {
+            "type" : "integer",
+            "format" : "int32",
+            "default" : 10
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "description" : "OK",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/TypeAheadResponseBeachOption"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/seashell/form/meta" : {
+      "get" : {
+        "tags" : [ "SeaShellForm" ],
+        "summary" : "Per-resource form metadata: field types, constraints, type-ahead config, custom-type extensions",
+        "operationId" : "getSeashellFormMeta",
+        "responses" : {
+          "200" : {
+            "description" : "OK",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/FormDefinitionShellForm"
+                }
               }
             }
           }
@@ -60,61 +274,8 @@
             "content" : {
               "*/*" : {
                 "schema" : {
-                  "$ref" : "#/components/schemas/HelloResponse",
-                  "exampleSetFlag" : false
-                },
-                "exampleSetFlag" : false
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/seashell/{shellId}" : {
-      "get" : {
-        "tags" : [ "seashell" ],
-        "summary" : "Fetch one shell by id",
-        "operationId" : "getShell",
-        "parameters" : [ {
-          "name" : "shellId",
-          "in" : "path",
-          "required" : true,
-          "schema" : {
-            "type" : "string",
-            "format" : "uuid",
-            "exampleSetFlag" : false
-          },
-          "exampleSetFlag" : false
-        }, {
-          "name" : "expand",
-          "in" : "query",
-          "required" : false,
-          "schema" : {
-            "type" : "string",
-            "enum" : [ "beach", "none" ],
-            "exampleSetFlag" : false
-          },
-          "exampleSetFlag" : false
-        }, {
-          "name" : "X-Trace-Id",
-          "in" : "header",
-          "required" : false,
-          "schema" : {
-            "type" : "string",
-            "exampleSetFlag" : false
-          },
-          "exampleSetFlag" : false
-        } ],
-        "responses" : {
-          "200" : {
-            "description" : "OK",
-            "content" : {
-              "*/*" : {
-                "schema" : {
-                  "$ref" : "#/components/schemas/ShellRow",
-                  "exampleSetFlag" : false
-                },
-                "exampleSetFlag" : false
+                  "$ref" : "#/components/schemas/HelloResponse"
+                }
               }
             }
           }
@@ -124,130 +285,223 @@
   },
   "components" : {
     "schemas" : {
-      "FilterCriteria" : {
+      "BeachOption" : {
         "properties" : {
-          "column" : {
+          "id" : {
             "type" : "string",
-            "exampleSetFlag" : false
+            "format" : "uuid"
           },
-          "value" : {
-            "type" : "string",
-            "exampleSetFlag" : false
-          },
-          "operator" : {
-            "type" : "string",
-            "exampleSetFlag" : false,
-            "enum" : [ "GREATER_THAN", "LESS_THAN", "EQUALS", "CONTAINS", "NOT_EQUALS", "IS_NULL", "IS_NOT_NULL" ]
+          "name" : {
+            "type" : "string"
           }
-        },
-        "exampleSetFlag" : false
+        }
       },
-      "PaginationRequest" : {
+      "ShellForm" : {
         "properties" : {
-          "sortBy" : {
-            "type" : "array",
-            "exampleSetFlag" : false,
-            "items" : {
-              "$ref" : "#/components/schemas/SortBy",
-              "exampleSetFlag" : false
-            }
-          },
-          "filterCriteria" : {
-            "type" : "array",
-            "exampleSetFlag" : false,
-            "items" : {
-              "$ref" : "#/components/schemas/FilterCriteria",
-              "exampleSetFlag" : false
-            }
-          },
-          "start" : {
-            "type" : "integer",
-            "format" : "int64",
-            "exampleSetFlag" : false
-          },
-          "pageSize" : {
-            "type" : "integer",
-            "format" : "int32",
-            "exampleSetFlag" : false
-          }
-        },
-        "exampleSetFlag" : false
-      },
-      "SortBy" : {
-        "properties" : {
-          "columnName" : {
+          "id" : {
             "type" : "string",
-            "exampleSetFlag" : false
+            "format" : "uuid"
           },
-          "ascending" : {
-            "type" : "boolean",
-            "exampleSetFlag" : false
-          }
-        },
-        "exampleSetFlag" : false
-      },
-      "PaginationResponseShellRow" : {
-        "properties" : {
-          "items" : {
-            "type" : "array",
-            "exampleSetFlag" : false,
-            "items" : {
-              "$ref" : "#/components/schemas/ShellRow",
-              "exampleSetFlag" : false
-            }
-          },
-          "start" : {
-            "type" : "integer",
-            "format" : "int64",
-            "exampleSetFlag" : false
-          },
-          "totalCount" : {
-            "type" : "integer",
-            "format" : "int64",
-            "exampleSetFlag" : false
-          }
-        },
-        "exampleSetFlag" : false
-      },
-      "ShellRow" : {
-        "properties" : {
-          "beach" : {
+          "version" : {
             "type" : "string",
-            "exampleSetFlag" : false
+            "format" : "uuid"
           },
           "species" : {
-            "type" : "string",
-            "exampleSetFlag" : false
+            "type" : "string"
           },
           "color" : {
-            "type" : "string",
-            "exampleSetFlag" : false
+            "type" : "string"
           },
           "size" : {
             "type" : "string",
-            "exampleSetFlag" : false,
             "enum" : [ "SMALL", "MEDIUM", "LARGE" ]
+          },
+          "beach" : {
+            "$ref" : "#/components/schemas/BeachOption"
           },
           "discoveredOn" : {
             "type" : "string",
-            "format" : "date",
-            "exampleSetFlag" : false
+            "format" : "date"
           }
         },
-        "exampleSetFlag" : false
+        "required" : [ "beach", "color", "discoveredOn", "size", "species" ]
       },
+      "FilterCriteria" : {
+        "properties" : {
+          "value" : {
+            "type" : "string"
+          },
+          "column" : {
+            "type" : "string"
+          },
+          "operator" : {
+            "type" : "string",
+            "enum" : [ "GREATER_THAN", "LESS_THAN", "EQUALS", "CONTAINS", "NOT_EQUALS", "IS_NULL", "IS_NOT_NULL", "STARTS_WITH", "ENDS_WITH", "DOES_NOT_CONTAIN", "IS_ANY_OF", "GREATER_THAN_OR_EQUAL", "LESS_THAN_OR_EQUAL" ]
+          }
+        }
+      },
+      "PaginationRequest" : {
+        "properties" : {
+          "searchText" : {
+            "type" : "string"
+          },
+          "start" : {
+            "type" : "integer",
+            "format" : "int64"
+          },
+          "sortBy" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/SortBy"
+            }
+          },
+          "pageSize" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "filterCriteria" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/FilterCriteria"
+            }
+          }
+        }
+      },
+      "SortBy" : {
+        "properties" : {
+          "ascending" : {
+            "type" : "boolean"
+          },
+          "columnName" : {
+            "type" : "string"
+          }
+        }
+      },
+      "PaginationResponseShellRow" : {
+        "properties" : {
+          "totalCount" : {
+            "type" : "integer",
+            "format" : "int64"
+          },
+          "start" : {
+            "type" : "integer",
+            "format" : "int64"
+          },
+          "items" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/ShellRow"
+            }
+          }
+        }
+      },
+      "ShellRow" : {
+        "properties" : {
+          "id" : {
+            "type" : "string",
+            "format" : "uuid"
+          },
+          "size" : {
+            "type" : "string",
+            "enum" : [ "SMALL", "MEDIUM", "LARGE" ]
+          },
+          "beach" : {
+            "type" : "string"
+          },
+          "species" : {
+            "type" : "string"
+          },
+          "color" : {
+            "type" : "string"
+          },
+          "discoveredOn" : {
+            "type" : "string",
+            "format" : "date"
+          }
+        }
+      },
+      "TypeAheadResponseBeachOption" : {
+        "properties" : {
+          "items" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/BeachOption"
+            }
+          }
+        }
+      },
+      "Constraints" : {
+        "properties" : {
+          "maxLength" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "min" : {
+            "type" : "number",
+            "format" : "double"
+          },
+          "max" : {
+            "type" : "number",
+            "format" : "double"
+          },
+          "integer" : {
+            "type" : "boolean"
+          },
+          "pattern" : {
+            "type" : "string"
+          }
+        }
+      },
+      "FormDefinitionShellForm" : {
+        "properties" : {
+          "fields" : {
+            "type" : "object",
+            "additionalProperties" : {
+              "$ref" : "#/components/schemas/FormFieldDefinition"
+            }
+          }
+        }
+      },
+      "FormFieldDefinition" : {
+        "properties" : {
+          "dataType" : {
+            "type" : "string"
+          },
+          "valueSource" : {
+            "$ref" : "#/components/schemas/ValueSource"
+          },
+          "cardinality" : {
+            "type" : "string",
+            "enum" : [ "SINGLE", "MULTIPLE" ]
+          },
+          "required" : {
+            "type" : "boolean"
+          },
+          "label" : {
+            "type" : "string"
+          },
+          "placeholder" : {
+            "type" : "string"
+          },
+          "constraints" : {
+            "$ref" : "#/components/schemas/Constraints"
+          },
+          "ui" : {
+            "type" : "object",
+            "additionalProperties" : { }
+          }
+        }
+      },
+      "ValueSource" : { },
       "HelloResponse" : {
         "properties" : {
           "message" : {
-            "type" : "string",
-            "exampleSetFlag" : false
+            "type" : "string"
           },
           "service" : {
-            "type" : "string",
-            "exampleSetFlag" : false
+            "type" : "string"
           }
-        },
-        "exampleSetFlag" : false
+        }
       }
     }
   }

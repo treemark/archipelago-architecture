@@ -7,15 +7,29 @@
  * types live alongside the class that uses them, in
  * `services/<tag>.gen.ts`.
  */
-export type FilterCriteria = { column?: string; value?: string; operator?: "GREATER_THAN" | "LESS_THAN" | "EQUALS" | "CONTAINS" | "NOT_EQUALS" | "IS_NULL" | "IS_NOT_NULL"; };
+export type BeachOption = { id?: string; name?: string; };
 
-export type PaginationRequest = { sortBy?: SortBy[]; filterCriteria?: FilterCriteria[]; start?: number; pageSize?: number; };
+export type ShellForm = { id?: string; version?: string; species: string; color: string; size: "SMALL" | "MEDIUM" | "LARGE"; beach: BeachOption; discoveredOn: string; };
 
-export type SortBy = { columnName?: string; ascending?: boolean; };
+export type FilterCriteria = { value?: string; column?: string; operator?: "GREATER_THAN" | "LESS_THAN" | "EQUALS" | "CONTAINS" | "NOT_EQUALS" | "IS_NULL" | "IS_NOT_NULL" | "STARTS_WITH" | "ENDS_WITH" | "DOES_NOT_CONTAIN" | "IS_ANY_OF" | "GREATER_THAN_OR_EQUAL" | "LESS_THAN_OR_EQUAL"; };
 
-export type PaginationResponseShellRow = { items?: ShellRow[]; start?: number; totalCount?: number; };
+export type PaginationRequest = { searchText?: string; start?: number; sortBy?: SortBy[]; pageSize?: number; filterCriteria?: FilterCriteria[]; };
 
-export type ShellRow = { beach?: string; species?: string; color?: string; size?: "SMALL" | "MEDIUM" | "LARGE"; discoveredOn?: string; };
+export type SortBy = { ascending?: boolean; columnName?: string; };
+
+export type PaginationResponseShellRow = { totalCount?: number; start?: number; items?: ShellRow[]; };
+
+export type ShellRow = { id?: string; size?: "SMALL" | "MEDIUM" | "LARGE"; beach?: string; species?: string; color?: string; discoveredOn?: string; };
+
+export type TypeAheadResponseBeachOption = { items?: BeachOption[]; };
+
+export type Constraints = { maxLength?: number; min?: number; max?: number; integer?: boolean; pattern?: string; };
+
+export type FormDefinitionShellForm = { fields?: Record<string, never>; };
+
+export type FormFieldDefinition = { dataType?: string; valueSource?: ValueSource; cardinality?: "SINGLE" | "MULTIPLE"; required?: boolean; label?: string; placeholder?: string; constraints?: Constraints; ui?: Record<string, never>; };
+
+export type ValueSource = Record<string, never>;
 
 export type HelloResponse = { message?: string; service?: string; };
 

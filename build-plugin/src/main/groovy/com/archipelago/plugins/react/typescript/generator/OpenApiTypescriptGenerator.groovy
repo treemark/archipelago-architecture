@@ -339,6 +339,21 @@ class OpenApiTypescriptGenerator {
 
         OpenApiModel.Schema pickFirstSchema(OpenApiModel.Response resp) {
             if (resp == null) return null
+            if (resp.content == null || resp.content.isEmpty()) {
+                // Springdoc 2.x quirk: a controller method
+                // returning ResponseEntity<Void>.noContent()
+                // (or any method whose @ApiResponse has no
+                // content) emits a response entry with no
+                // `content` field. Return null and let the
+                // template's typeForSchemaInline(null) emit
+                // `never` (the openapi-typescript v7 sentinel
+                // for "no body"). The NoSuchElementException
+                // that the previous .values().iterator().next()
+                // would throw on an empty content map surfaced
+                // in session 31 once the form controller's
+                // deleteSeashellFormById(...) was in the spec.
+                return null
+            }
             if (resp.content.containsKey('application/json')) {
                 return resp.content['application/json']
             }
@@ -555,15 +570,29 @@ class OpenApiTypescriptGenerator {
         }
 
         /**
-         * Return a TypeScript property-access expression for
-         * the given {@code name}, meant to be appended after
-         * a {@code .} (e.g. {@code options.<returned>}). If
-         * {@code name} is a valid bare identifier, returns
-         * just the name ({@code expand}). Otherwise returns
-         * a bracketed double-quoted string literal
-         * ({@code ["X-Trace-Id"]}) which when appended after
-         * a dot yields {@code options.["X-Trace-Id"]} — a
-         * valid TS computed-property access.
+         * Return a TypeScript property-access expression
+         * for the given {@code name}, meant to be appended
+         * directly after the receiver (e.g. {@code options
+         * <returned>}; NO leading dot — the caller does not
+         * add one). If {@code name} is a valid bare
+         * identifier, returns just the name ({@code
+         * expand}), yielding {@code options.expand}. Otherwise
+         * returns a bracketed double-quoted string literal
+         * ({@code ["X-Trace-Id"]}), yielding {@code
+         * options["X-Trace-Id"]} — a valid TS bracket
+         * access.
+         *
+         * <p><b>Why no leading dot.</b> A prepended dot
+         * ({@code options.[...]}) is invalid TypeScript: the
+         * parser interprets the dot as a member-access with a
+         * computed name and rejects the literal as a parse
+         * error. Session 31 surfaced this bug once the form
+         * controller's {@code X-Archipelago-Form-Intent}
+         * header joined the spec (the previous
+         * kebab-case-header tests only asserted on the
+         * .d.ts golden, not the .gen.ts output, so the
+         * bracket-access form in {@code init.options} was
+         * never type-checked end-to-end).
          */
         String tsPropertyAccess(String name) {
             if (name == null) return '[""]'
