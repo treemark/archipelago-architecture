@@ -10,6 +10,7 @@ import org.objectweb.asm.ClassWriter;
 import org.objectweb.asm.FieldVisitor;
 import org.objectweb.asm.MethodVisitor;
 import org.objectweb.asm.Opcodes;
+import org.objectweb.asm.RecordComponentVisitor;
 
 import java.io.File;
 import java.io.FileOutputStream;
@@ -325,6 +326,191 @@ public class SyntheticClassEmitterTest {
             s.methodNames.contains("name"));
         assertTrue("Record component accessor 'species' must be present",
             s.methodNames.contains("species"));
+    }
+
+    /**
+     * Session 30: a record's {@code Record} attribute
+     * (its components) must survive the synthetic rewrite.
+     * Before the fix, the emitter's {@code visit(...)}
+     * override hard-coded the synthetic's
+     * {@code superName = java/lang/Object}, which caused
+     * ASM's {@code ClassWriter} to silently drop
+     * {@code visitRecordComponent} callbacks (the writer
+     * enforces a record-specific invariant: a class with
+     * a {@code Record} attribute must extend
+     * {@code java.lang.Record}). With the fix, the
+     * synthetic for a record source extends
+     * {@code java/lang/Record} and the components are
+     * forwarded. This is the test the session 28
+     * {@code dto_record_emitsAllAccessors} regression
+     * guard should have caught but didn't — it only
+     * checked method-name presence, not the
+     * {@code Record} attribute itself.
+     */
+    @Test
+    public void dto_record_preservesRecordAttribute()
+            throws Exception {
+        File source = writeToClasses(
+            "test/RDtoReal",
+            buildRealRecordDto("test/RDtoReal",
+                "name", "Ljava/lang/String;",
+                "count", "I"));
+        File out = new File(workDir, "RDtoReal.class");
+        SyntheticClassEmitter.emit(source, out,
+            ClassTypeRefs.Mode.DTO);
+        SyntheticStructure s = readStructure(out);
+        assertTrue("Synthetic must carry ACC_RECORD",
+            s.isRecord);
+        assertEquals("Synthetic superName must be Record "
+            + "(ClassWriter record-superclass invariant)",
+            "java/lang/Record", s.superName);
+        assertEquals("Record attribute must carry both "
+            + "components in declaration order",
+            java.util.Arrays.asList("name", "count"),
+            s.recordComponentNames);
+        assertEquals("Component descriptors must match the "
+            + "source's",
+            java.util.Arrays.asList(
+                "Ljava/lang/String;", "I"),
+            s.recordComponentDescriptors);
+        // Accessor methods still present (existing
+        // dto_record_emitsAllAccessors contract).
+        assertTrue("name() accessor must be present",
+            s.methodNames.contains("name"));
+        assertTrue("count() accessor must be present",
+            s.methodNames.contains("count"));
+        // For records, the synthetic emits the
+        // canonical <init>(<comp-types>)V (so Jackson /
+        // JDK14Util can find it — see emitCanonicalInit).
+        // The source's record has exactly one <init>
+        // (the canonical), so the synthetic also has
+        // exactly one. A no-arg <init>()V is emitted
+        // only when the source has multiple <init>
+        // methods (Lombok-style data classes); records
+        // never do.
+        assertEquals(
+            "Synthetic record must have exactly one <init>",
+            1, s.initDescriptors.size());
+        assertTrue(
+            "Synthetic <init> must be the canonical one",
+            s.initDescriptors.contains(
+                "(Ljava/lang/String;I)V"));
+        // Relocate the synthetic into a package-shaped
+        // subdir so URLClassLoader can find it by FQN
+        // (mirror the synthetic_initIsJvmLoadable
+        // pattern).
+        File pkgDir = new File(workDir, "test");
+        pkgDir.mkdirs();
+        File relocated = new File(pkgDir, "RDtoReal.class");
+        if (relocated.exists()) {
+            relocated.delete();
+        }
+        assertTrue(out.renameTo(relocated));
+        // Strongest assertion: the synthetic is reflectively
+        // loadable and Class.getRecordComponents() returns
+        // the same components. Catches a synthetic that's
+        // structurally right (Record attribute present)
+        // but JVM-verifier-rejected (wrong super-call in
+        // <init>).
+        java.net.URLClassLoader cl = new java.net.URLClassLoader(
+            new java.net.URL[] { workDir.toURI().toURL() },
+            getClass().getClassLoader());
+        try {
+            Class<?> loaded = Class.forName(
+                "test.RDtoReal", true, cl);
+            assertNotNull(loaded);
+            java.lang.reflect.RecordComponent[] comps =
+                loaded.getRecordComponents();
+            assertNotNull("getRecordComponents() must not "
+                + "return null on a record", comps);
+            assertEquals("Loaded record must expose 2 "
+                + "components", 2, comps.length);
+            assertEquals("name", comps[0].getName());
+            assertEquals("count", comps[1].getName());
+            assertEquals(String.class, comps[0].getType());
+            assertEquals(int.class, comps[1].getType());
+        } finally {
+            try { cl.close(); } catch (Exception ignored) {}
+        }
+    }
+
+    /**
+     * Session 30: component-level annotations on a
+     * record's source {@code RecordComponent} attribute
+     * must survive the synthetic rewrite. The synthetic
+     * has a fresh {@code <init>} and the accessors are
+     * re-emitted from the source's methods, so the
+     * annotations are not on the synthetic's
+     * <em>methods</em> — they're on the
+     * <em>components</em> in the synthetic's
+     * {@code Record} attribute, where reflection
+     * ({@code RecordComponent.getAnnotation(...)})
+     * finds them. This is the second half of the session
+     * 28 next-step #1.
+     */
+    @Test
+    public void dto_record_preservesComponentAnnotations()
+            throws Exception {
+        // Write the @Marker annotation class into the
+        // work dir (same dir as the synthetic, in a
+        // package-shaped subdir) so URLClassLoader can
+        // resolve it via Class.forName. Avoid using
+        // classesDir for the Marker because the
+        // URLClassLoader's parent (the JUnit system
+        // classloader) takes precedence over the URL
+        // list for non-existent classes and would throw
+        // ClassNotFoundException before URLClassLoader
+        // walks its URLs.
+        File markerDir = new File(workDir, "test/anno");
+        markerDir.mkdirs();
+        File markerFile = new File(markerDir, "Marker.class");
+        try (FileOutputStream fos =
+                new FileOutputStream(markerFile)) {
+            fos.write(buildMarkerAnnotationClass());
+        }
+        File source = writeToClasses(
+            "test/RDtoAnnotated",
+            buildAnnotatedRecordDto(
+                "test/RDtoAnnotated",
+                "Ltest/anno/Marker;"));
+        File out = new File(workDir, "RDtoAnnotated.class");
+        SyntheticClassEmitter.emit(source, out,
+            ClassTypeRefs.Mode.DTO);
+        // Relocate the synthetic into a package-shaped
+        // subdir so URLClassLoader can find it by FQN.
+        File pkgDir = new File(workDir, "test");
+        pkgDir.mkdirs();
+        File relocated = new File(pkgDir,
+            "RDtoAnnotated.class");
+        if (relocated.exists()) {
+            relocated.delete();
+        }
+        assertTrue(out.renameTo(relocated));
+        // Strongest assertion: load and read back via
+        // reflection. RecordComponent.getAnnotation(...)
+        // is the API Springdoc would use.
+        java.net.URLClassLoader cl = new java.net.URLClassLoader(
+            new java.net.URL[] { workDir.toURI().toURL() },
+            getClass().getClassLoader());
+        try {
+            Class<?> loaded = Class.forName(
+                "test.RDtoAnnotated", true, cl);
+            assertNotNull(loaded);
+            java.lang.reflect.RecordComponent[] comps =
+                loaded.getRecordComponents();
+            assertNotNull(comps);
+            assertEquals(1, comps.length);
+            @SuppressWarnings("unchecked")
+            Class<? extends java.lang.annotation.Annotation>
+                markerClass = (Class<? extends java.lang.annotation.Annotation>)
+                    Class.forName("test.anno.Marker", true, cl);
+            java.lang.annotation.Annotation anno =
+                comps[0].getAnnotation(markerClass);
+            assertNotNull("Component annotation must survive "
+                + "the synthetic rewrite", anno);
+        } finally {
+            try { cl.close(); } catch (Exception ignored) {}
+        }
     }
 
     /**
@@ -753,10 +939,19 @@ public class SyntheticClassEmitterTest {
 
     private static byte[] buildRecordDto(String fqcn) {
         ClassWriter cw = new ClassWriter(0);
-        // ACC_RECORD is the key: records get a permissive
-        // pass in the DTO mode.
+        // ACC_FINAL is implicit for records. The
+        // legacy fixture didn't set it because the
+        // session 28 test (dto_record_emitsAllAccessors)
+        // only checks method names and never loads the
+        // class; the JVM doesn't reject the class for
+        // missing ACC_FINAL — it just degrades the
+        // record-ness to false on load. Setting it here
+        // makes the legacy fixture match real record
+        // classes (ShellForm, etc.) and is harmless for
+        // the existing test.
         cw.visit(Opcodes.V21,
-            Opcodes.ACC_PUBLIC | Opcodes.ACC_SUPER | Opcodes.ACC_RECORD,
+            Opcodes.ACC_PUBLIC | Opcodes.ACC_SUPER
+                | Opcodes.ACC_FINAL | Opcodes.ACC_RECORD,
             fqcn, null, "java/lang/Record", null);
         MethodVisitor ctor = cw.visitMethod(
             Opcodes.ACC_PUBLIC, "<init>",
@@ -789,6 +984,198 @@ public class SyntheticClassEmitterTest {
         cw.visitEnd();
         return cw.toByteArray();
     }
+
+
+    /**
+     * Session 30: build a real Java record with a real
+     * {@code Record} attribute. Unlike the legacy
+     * {@link #buildRecordDto} (which sets {@code ACC_RECORD}
+     * but never calls {@code cw.visitRecordComponent(...)}),
+     * this fixture emits the components via
+     * {@link RecordComponentVisitor}. The resulting class
+     * is structurally a valid record —
+     * {@code Class.getRecordComponents()} returns the
+     * components if the synthetic can be loaded by the JVM.
+     *
+     * <p>Components are passed as alternating
+     * {@code (name, descriptor)} pairs, e.g.
+     * {@code buildRealRecordDto("test/R", "name", "Ljava/lang/String;", "count", "I")}.
+     * Each component gets a public no-arg accessor that
+     * returns the default value for its type.
+     */
+    private static byte[] buildRealRecordDto(String fqcn,
+            String... componentPairs) {
+        if (componentPairs.length % 2 != 0) {
+            throw new IllegalArgumentException(
+                "components must be (name, descriptor) pairs");
+        }
+        // COMPUTE_MAXS: record canonical constructors have
+        // JVM-verifier-enforced maxs/locals (the verifier
+        // checks that the constructor's locals match the
+        // record's component shape). Hand-computing them
+        // is error-prone; let the writer compute them.
+        ClassWriter cw = new ClassWriter(
+            ClassWriter.COMPUTE_MAXS);
+        cw.visit(Opcodes.V21,
+            Opcodes.ACC_PUBLIC | Opcodes.ACC_SUPER
+                | Opcodes.ACC_FINAL | Opcodes.ACC_RECORD,
+            fqcn, null, "java/lang/Record", null);
+        // Canonical constructor descriptor: each
+        // component's descriptor concatenated.
+        StringBuilder ctorDesc = new StringBuilder("(");
+        for (int i = 0; i < componentPairs.length; i += 2) {
+            ctorDesc.append(componentPairs[i + 1]);
+        }
+        ctorDesc.append(")V");
+        // Canonical constructor: just calls Record.<init>
+        // (real records would assign to fields, but the
+        // emitter drops fields, so the canonical
+        // constructor's body is irrelevant).
+        MethodVisitor ctor = cw.visitMethod(
+            Opcodes.ACC_PUBLIC, "<init>",
+            ctorDesc.toString(), null, null);
+        ctor.visitCode();
+        ctor.visitVarInsn(Opcodes.ALOAD, 0);
+        ctor.visitMethodInsn(Opcodes.INVOKESPECIAL,
+            "java/lang/Record", "<init>", "()V", false);
+        ctor.visitInsn(Opcodes.RETURN);
+        ctor.visitMaxs(0, 0);  // ignored: COMPUTE_MAXS
+        ctor.visitEnd();
+        // Emit each component's Record attribute entry
+        // and its public no-arg accessor.
+        for (int i = 0; i < componentPairs.length; i += 2) {
+            String compName = componentPairs[i];
+            String compDesc = componentPairs[i + 1];
+            cw.visitRecordComponent(
+                compName, compDesc, null).visitEnd();
+            MethodVisitor acc = cw.visitMethod(
+                Opcodes.ACC_PUBLIC, compName,
+                "()" + compDesc, null, null);
+            acc.visitCode();
+            // Default value: null for objects, 0 for int, etc.
+            if (compDesc.startsWith("L")
+                    || compDesc.startsWith("[")) {
+                acc.visitInsn(Opcodes.ACONST_NULL);
+                acc.visitInsn(Opcodes.ARETURN);
+            } else if ("I".equals(compDesc)
+                    || "Z".equals(compDesc)
+                    || "B".equals(compDesc)
+                    || "C".equals(compDesc)
+                    || "S".equals(compDesc)) {
+                acc.visitInsn(Opcodes.ICONST_0);
+                acc.visitInsn(Opcodes.IRETURN);
+            } else if ("J".equals(compDesc)) {
+                acc.visitInsn(Opcodes.LCONST_0);
+                acc.visitInsn(Opcodes.LRETURN);
+            } else if ("F".equals(compDesc)) {
+                acc.visitInsn(Opcodes.FCONST_0);
+                acc.visitInsn(Opcodes.FRETURN);
+            } else if ("D".equals(compDesc)) {
+                acc.visitInsn(Opcodes.DCONST_0);
+                acc.visitInsn(Opcodes.DRETURN);
+            } else {
+                acc.visitInsn(Opcodes.ACONST_NULL);
+                acc.visitInsn(Opcodes.ARETURN);
+            }
+            acc.visitMaxs(0, 0);  // ignored: COMPUTE_MAXS
+            acc.visitEnd();
+        }
+        cw.visitEnd();
+        return cw.toByteArray();
+    }
+
+    /**
+     * Session 30: build a single-component record whose
+     * component carries a {@code @Marker} annotation. Used
+     * by {@code dto_record_preservesComponentAnnotations}
+     * to assert the annotation round-trips through the
+     * synthetic. The {@code Marker} annotation is
+     * hand-rolled via ASM (no Java source).
+     */
+    private static byte[] buildAnnotatedRecordDto(String fqcn,
+            String markerAnnoDesc) {
+        // COMPUTE_MAXS: see buildRealRecordDto above.
+        ClassWriter cw = new ClassWriter(
+            ClassWriter.COMPUTE_MAXS);
+        cw.visit(Opcodes.V21,
+            Opcodes.ACC_PUBLIC | Opcodes.ACC_SUPER
+                | Opcodes.ACC_FINAL | Opcodes.ACC_RECORD,
+            fqcn, null, "java/lang/Record", null);
+        // Canonical ctor: (Ljava/lang/String;)V
+        MethodVisitor ctor = cw.visitMethod(
+            Opcodes.ACC_PUBLIC, "<init>",
+            "(Ljava/lang/String;)V", null, null);
+        ctor.visitCode();
+        ctor.visitVarInsn(Opcodes.ALOAD, 0);
+        ctor.visitMethodInsn(Opcodes.INVOKESPECIAL,
+            "java/lang/Record", "<init>", "()V", false);
+        ctor.visitInsn(Opcodes.RETURN);
+        ctor.visitMaxs(0, 0);  // ignored: COMPUTE_MAXS
+        ctor.visitEnd();
+        // Single component "value" with a
+        // RecordComponentVisitor that adds the @Marker
+        // annotation. The annotation shows up on the
+        // synthetic's Record attribute (not on the
+        // accessor method), which is what
+        // RecordComponent.getAnnotation(...) reads.
+        RecordComponentVisitor rcv = cw.visitRecordComponent(
+            "value", "Ljava/lang/String;", null);
+        rcv.visitAnnotation(markerAnnoDesc, true).visitEnd();
+        rcv.visitEnd();
+        // Accessor.
+        MethodVisitor valueAcc = cw.visitMethod(
+            Opcodes.ACC_PUBLIC, "value",
+            "()Ljava/lang/String;", null, null);
+        valueAcc.visitCode();
+        valueAcc.visitInsn(Opcodes.ACONST_NULL);
+        valueAcc.visitInsn(Opcodes.ARETURN);
+        valueAcc.visitMaxs(0, 0);  // ignored: COMPUTE_MAXS
+        valueAcc.visitEnd();
+        cw.visitEnd();
+        return cw.toByteArray();
+    }
+
+    /**
+     * Session 30: hand-roll a {@code @Marker} annotation
+     * class (Java runtime annotations). Used by the
+     * {@code dto_record_preservesComponentAnnotations} test
+     * to load and inspect the synthetic's record-component
+     * annotation via reflection. Source-free because the
+     * build-plugin's test classpath is not a real Java
+     * source root.
+     */
+    static byte[] buildMarkerAnnotationClass() {
+        ClassWriter cw = new ClassWriter(0);
+        // Real Java annotation types carry ACC_ABSTRACT
+        // (implicitly abstract) and explicitly do NOT
+        // carry ACC_SUPER. The JVM rejects annotation
+        // types with "Illegal class modifiers" if
+        // ACC_SUPER is set. The flags here match
+        // `javac`'s output for a hand-written
+        // `@interface Marker` (verified via javap -v).
+        //
+        // Also: add @Retention(RetentionPolicy.RUNTIME)
+        // so the annotation is visible at runtime via
+        // RecordComponent.getAnnotation(...). Without
+        // RUNTIME retention, getAnnotation returns null
+        // (the annotation defaults to CLASS retention
+        // and is dropped from the runtime-visible set).
+        cw.visit(Opcodes.V21,
+            Opcodes.ACC_PUBLIC
+                | Opcodes.ACC_ABSTRACT
+                | Opcodes.ACC_ANNOTATION
+                | Opcodes.ACC_INTERFACE,
+            "test/anno/Marker", null,
+            "java/lang/Object",
+            new String[] { "java/lang/annotation/Annotation" });
+        org.objectweb.asm.AnnotationVisitor anno = cw.visitAnnotation(
+            "Ljava/lang/annotation/Retention;", true);
+        anno.visitEnum("value", "Ljava/lang/annotation/RetentionPolicy;", "RUNTIME");
+        anno.visitEnd();
+        cw.visitEnd();
+        return cw.toByteArray();
+    }
+
 
     private static byte[] buildDtoWithHelper(String fqcn) {
         ClassWriter cw = new ClassWriter(0);
@@ -865,12 +1252,28 @@ public class SyntheticClassEmitterTest {
                 s.fqcn = name;
                 s.superName = superName;
                 s.interfaces = interfaces;
+                s.isRecord = (access & Opcodes.ACC_RECORD) != 0;
             }
             @Override
             public FieldVisitor visitField(int access, String name,
                     String descriptor, String signature, Object value) {
                 s.fields.add(name + ":" + descriptor);
                 return null;
+            }
+            @Override
+            public RecordComponentVisitor visitRecordComponent(
+                    String name, String descriptor, String signature) {
+                s.recordComponentNames.add(name);
+                s.recordComponentDescriptors.add(descriptor);
+                // Return a default visitor that forwards
+                // annotation callbacks to the underlying
+                // RecordComponentVisitor (so the writer
+                // accepts them and they show up on the
+                // emitted Record attribute). The test
+                // doesn't currently assert on the
+                // annotations; this is future-proofing for
+                // dto_record_preservesComponentAnnotations.
+                return new RecordComponentVisitor(Opcodes.ASM9) {};
             }
             @Override
             public MethodVisitor visitMethod(int access, String name,
@@ -929,6 +1332,7 @@ public class SyntheticClassEmitterTest {
         String fqcn;
         String superName;
         String[] interfaces;
+        boolean isRecord;
         final Set<String> fields = new LinkedHashSet<>();
         final Set<String> methodNames = new LinkedHashSet<>();
         final List<String> initDescriptors = new ArrayList<>();
@@ -936,5 +1340,13 @@ public class SyntheticClassEmitterTest {
         final java.util.Map<String, Integer> codeLengths =
             new java.util.HashMap<>();
         final Set<String> mappingAnnotated = new LinkedHashSet<>();
+        // Session 30: capture the Record attribute's
+        // component metadata. Names and descriptors are
+        // stored in declaration order (the
+        // RecordComponentVisitor callback order).
+        final List<String> recordComponentNames =
+            new ArrayList<>();
+        final List<String> recordComponentDescriptors =
+            new ArrayList<>();
     }
 }

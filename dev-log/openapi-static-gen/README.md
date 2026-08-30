@@ -191,4 +191,32 @@ rendering.
   26 `URLClassLoader` work is still on the list
   (now session 28+), but is now defence-in-depth,
   not a requirement.
+- `openapi-static-gen-session-30-record-attribute.md` — session 30:
+  the `Record` attribute was being silently dropped
+  from the synthetic (the emitter hard-coded
+  `superName = java/lang/Object`, which violates
+  `ClassWriter`'s record-superclass invariant).
+  Override `visitRecordComponent` in
+  `emitSynthetic`; when `isRecord`, set the
+  synthetic's `superName` to `java/lang/Record` and
+  update the no-arg `<init>` to call
+  `Record.<init>:()V`. Also emit the canonical
+  record constructor via new `emitCanonicalInit`
+  (Jackson's `JDK14Util.findCanonicalRecordConstructor`
+  looks it up by descriptor; without it Springdoc
+  swallows the schema). Two new regression
+  tests: `dto_record_preservesRecordAttribute`
+  and `dto_record_preservesComponentAnnotations`.
+  Test count 14 → 16. Side effect: the now-full
+  record schemas expose a latent
+  `additionalProperties` deserialization error
+  (Jackson rejects the Springdoc-emitted JSON for
+  the `FormDefinition<F>.fields` Map value);
+  parked from session 28, now a hard build
+  failure. **Build status on the example
+  pagination OpenAPI task: RED** (was GREEN
+  pre-session-30). The session 30 test
+  suite is green; the example needs the
+  additionalProperties follow-on to go green
+  again.
 

@@ -176,23 +176,54 @@ public final class SyntheticClassEmitter {
                 // signature "()V"".
                 private boolean noArgInitEmitted = false;
 
+                // Session 30: capture the record's
+                // component descriptors as
+                // visitRecordComponent fires (ASM fires
+                // record-components BEFORE methods, so
+                // the list is fully populated by the
+                // time visitMethod sees the canonical
+                // <init>). Used to emit a canonical
+                // record constructor on the synthetic
+                // so Jackson / JDK14Util can find it
+                // (without it, Jackson throws
+                // "Failed to find the canonical Record
+                // constructor" and Springdoc omits the
+                // schema entirely).
+                private final java.util.List<String>
+                    recordComponentDescriptors =
+                        new java.util.ArrayList<>();
+                private boolean canonicalInitEmitted = false;
+
                 @Override
                 public void visit(int version, int access, String name,
                         String signature, String superName,
                         String[] interfaces) {
-                    // Drop the superclass chain (hard-code
-                    // Object) and the interfaces. Keep the
-                    // source-class access flags minus
-                    // ACC_ABSTRACT (we don't re-emit abstract
-                    // methods) and minus ACC_INTERFACE /
-                    // ACC_ANNOTATION (we shouldn't see those
-                    // in this path, but be defensive).
+                    // Drop the superclass chain. For non-record
+                    // classes, hard-code Object (session 28
+                    // design: dropping the framework supertype
+                    // chain — e.g. JpaRepository — is the whole
+                    // point of the synthetic). For records,
+                    // hard-code Record instead: ASM's
+                    // ClassWriter enforces a record-specific
+                    // invariant that a class with a Record
+                    // attribute must extend java.lang.Record,
+                    // and silently drops visitRecordComponent
+                    // callbacks when the superclass is anything
+                    // else (session 30). Keep the source-class
+                    // access flags minus ACC_ABSTRACT (we don't
+                    // re-emit abstract methods) and minus
+                    // ACC_INTERFACE / ACC_ANNOTATION (we
+                    // shouldn't see those in this path, but be
+                    // defensive).
                     int newAccess = access
                         & ~(Opcodes.ACC_ABSTRACT
                             | Opcodes.ACC_INTERFACE
                             | Opcodes.ACC_ANNOTATION);
+                    String newSuperName = isRecord
+                        ? "java/lang/Record"
+                        : "java/lang/Object";
                     super.visit(version, newAccess, name, signature,
-                        "java/lang/Object", null);
+                        newSuperName, null);
                 }
 
                 // Drop all fields.
@@ -203,6 +234,32 @@ public final class SyntheticClassEmitter {
                     return null;
                 }
 
+                // Session 30: forward the Record attribute so
+                // Class.getRecordComponents() on the synthetic
+                // returns the source's components. Without this
+                // override, ASM's default forwarder would call
+                // super.visitRecordComponent(...) on the writer,
+                // but the writer's record-superclass invariant
+                // (enforced in the class-level visit(...) call
+                // above) silently drops those callbacks when
+                // the superclass is java/lang/Object. With the
+                // superName reset to java/lang/Record for record
+                // sources, the writer accepts the forwarded
+                // components and emits a Record attribute on
+                // the synthetic. The component descriptor is
+                // also captured so the canonical record
+                // constructor can be emitted in visitMethod.
+                @Override
+                public org.objectweb.asm.RecordComponentVisitor visitRecordComponent(
+                        String name, String descriptor, String signature) {
+                    if (!isRecord) {
+                        return null;
+                    }
+                    recordComponentDescriptors.add(descriptor);
+                    return super.visitRecordComponent(
+                        name, descriptor, signature);
+                }
+
                 @Override
                 public MethodVisitor visitMethod(
                         int access, String name, String descriptor,
@@ -211,17 +268,30 @@ public final class SyntheticClassEmitter {
                         return null;
                     }
                     if ("<init>".equals(name)) {
-                        // Drop the original constructor;
-                        // re-emit a no-arg public <init>()V
-                        // the first time we see an <init>, and
-                        // silently drop any subsequent <init>
-                        // (no-arg or parameterised — see the
-                        // noArgInitEmitted field above).
+                        if (isRecord
+                                && !canonicalInitEmitted
+                                && !recordComponentDescriptors.isEmpty()) {
+                            // Session 30: for records, emit
+                            // the canonical <init>(<comp-types>)V
+                            // FIRST (before the no-arg fallback).
+                            // Jackson's JDK14Util looks up
+                            // the canonical constructor by
+                            // descriptor; without it the
+                            // schema is omitted from the spec.
+                            // The body just calls
+                            // Record.<init>:()V and returns
+                            // (the synthetic drops fields,
+                            // so there's no field to assign
+                            // to).
+                            canonicalInitEmitted = true;
+                            return emitCanonicalInit(
+                                cw, recordComponentDescriptors);
+                        }
                         if (noArgInitEmitted) {
                             return null;
                         }
                         noArgInitEmitted = true;
-                        return emitNoArgInit(cw);
+                        return emitNoArgInit(cw, isRecord);
                     }
                     if (!shouldEmitMethod(name, descriptor, access,
                             mode, isRecord, mappingMethods)) {
@@ -309,14 +379,28 @@ public final class SyntheticClassEmitter {
      * method-level annotations (if any) on the original
      * {@code <init>} are also dropped (the new
      * {@code <init>} is a fresh method with no annotations).
+     *
+     * <p><b>Session 30:</b> when {@code isRecord} is true,
+     * the no-arg {@code <init>} calls
+     * {@code java.lang.Record.<init>:()V} as its super-call
+     * (instead of {@code java.lang.Object.<init>:()V}), to
+     * match the synthetic's {@code superName = java/lang/Record}
+     * (set in the class-level {@code visit(...)} override).
+     * Without this, the JVM verifier rejects the class at
+     * load time with
+     * "Constructor must call super() or this()".
      */
-    private static MethodVisitor emitNoArgInit(ClassWriter cw) {
+    private static MethodVisitor emitNoArgInit(ClassWriter cw,
+            boolean isRecord) {
+        String superInternalName = isRecord
+            ? "java/lang/Record"
+            : "java/lang/Object";
         MethodVisitor mv = cw.visitMethod(
             Opcodes.ACC_PUBLIC, "<init>", "()V", null, null);
         mv.visitCode();
         mv.visitVarInsn(Opcodes.ALOAD, 0);
         mv.visitMethodInsn(Opcodes.INVOKESPECIAL,
-            "java/lang/Object", "<init>", "()V", false);
+            superInternalName, "<init>", "()V", false);
         mv.visitInsn(Opcodes.RETURN);
         mv.visitMaxs(1, 1);
         return new MethodVisitor(Opcodes.ASM9, mv) {
@@ -359,6 +443,72 @@ public final class SyntheticClassEmitter {
                 }
                 return super.visitTypeAnnotation(
                     typeRef, typePath, descriptor, visible);
+            }
+        };
+    }
+
+    /**
+     * Session 30: emit the canonical record constructor
+     * {@code <init>(<comp-types>)V} on the synthetic. The
+     * descriptor is built from the record's component
+     * descriptors (captured in {@code visitRecordComponent}).
+     * The body is {@code aload_0; invokespecial
+     * java/lang/Record.<init>:()V; return} — the
+     * synthetic drops the component backing fields, so
+     * there's nothing to assign; the JVM only requires
+     * the canonical constructor's <em>shape</em>
+     * (descriptor) to match the components.
+     *
+     * <p>Without this, Jackson's {@code JDK14Util.findCanonicalRecordConstructor}
+     * throws {@code "Failed to find the canonical
+     * Record constructor"}, Springdoc catches it as a
+     * "graceful exception", and the schema is omitted
+     * from the spec entirely. The no-arg {@code <init>()V}
+     * (still emitted by {@link #emitNoArgInit}) is for
+     * Spring's bean factory; both constructors coexist
+     * on the synthetic.
+     */
+    private static MethodVisitor emitCanonicalInit(
+            ClassWriter cw,
+            java.util.List<String> componentDescriptors) {
+        StringBuilder desc = new StringBuilder("(");
+        for (String d : componentDescriptors) {
+            desc.append(d);
+        }
+        desc.append(")V");
+        MethodVisitor mv = cw.visitMethod(
+            Opcodes.ACC_PUBLIC, "<init>", desc.toString(),
+            null, null);
+        mv.visitCode();
+        mv.visitVarInsn(Opcodes.ALOAD, 0);
+        mv.visitMethodInsn(Opcodes.INVOKESPECIAL,
+            "java/lang/Record", "<init>", "()V", false);
+        mv.visitInsn(Opcodes.RETURN);
+        mv.visitMaxs(1, 1);
+        return new MethodVisitor(Opcodes.ASM9, mv) {
+            // Drop parameter-annotation-related callbacks:
+            // the source's canonical constructor may have
+            // component annotations (e.g. Jakarta
+            // @NotBlank on a record component), and the
+            // synthetic's canonical constructor has the
+            // same parameters, so we forward them. The
+            // annotations go on the synthetic's method
+            // parameters (NOT the components — those are
+            // in the Record attribute, emitted via
+            // visitRecordComponent). This is intentional
+            // (mirrors the source).
+            @Override
+            public void visitAnnotableParameterCount(
+                    int parameterCount, boolean visible) {
+                // Forward the parameter count.
+                super.visitAnnotableParameterCount(
+                    parameterCount, visible);
+            }
+            @Override
+            public org.objectweb.asm.AnnotationVisitor visitParameterAnnotation(
+                    int parameter, String descriptor, boolean visible) {
+                return super.visitParameterAnnotation(
+                    parameter, descriptor, visible);
             }
         };
     }
