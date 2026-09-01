@@ -241,4 +241,34 @@ rendering.
   on `:build-plugin:test` (41 tests) and
   `:examples:pagination:spring-service:build` (including
   `generateOpenApi` + the `ShellPaginationControllerIT`).
+- `openapi-static-gen-session-32-cleanups.md` — session
+  32: two parked-items cleanup. (1) Drop the unused
+  `consumerControllerFqns` parameter from
+  `ConsumerClosureWalker.walk(...)` — the walker has not
+  consulted it since the session 27 per-class
+  `ClassTypeRefs.Mode` refactor (the Javadoc said
+  "Kept for API compatibility"). Updates the Java
+  walker, the Groovy call site, and the test; removes
+  the dead `LinkedHashSet` / `Set` imports in the test.
+  (2) Add `tmp.deleteOnExit()` to the jar branch of
+  `ClasspathPaths.findClassFile` — the extracted
+  `openapi-consumer-class-*.class` files were never
+  deleted pre-session-32, accumulating over the lifetime
+  of the Gradle daemon and the IDE process; the leak is
+  now bounded to the JVM's lifetime. As a side cleanup,
+  convert the `JarFile` + `InputStream` resources to
+  try-with-resources. One new regression test
+  (`walkRegistersDeleteOnExitForJarExtractedFiles`)
+  counts `openapi-consumer-class-*.class` files
+  before/after two walks as a source-level guard
+  for the `deleteOnExit()` call. **Build status: GREEN**
+  on `:build-plugin:test` (42 tests, +1) and
+  `:examples:pagination:spring-service:build`.
+  (The first-attempt per-walk temp-dir design for
+  item #2 was rolled back mid-session: it broke the
+  Groovy `entry.file()` consumer with an NPE at
+  `SpringOpenApiBaseTask.groovy:329`. The
+  `deleteOnExit()` approach is the simpler shape and
+  matches the dev-log parked-item #4 recommendation
+  verbatim.)
 

@@ -142,6 +142,13 @@ public final class ClasspathPaths {
      * Linux. The simple-name-to-path conversion (everything after
      * the last {@code .} in the FQN) is exactly the file's simple
      * name, including the {@code $Inner} suffix.
+     *
+     * <p>Jar entries are extracted to a per-call temp file
+     * under the system temp dir and registered for
+     * {@code deleteOnExit()} so the JVM cleans them up
+     * on shutdown. Pre-session-32 the files leaked forever
+     * (one per jar-resolved FQCN per build); the leak is
+     * now bounded to the JVM's lifetime.
      */
     public static File findClassFile(String fqcn, Iterable<File> classpathRoots) {
         int dot = fqcn.lastIndexOf('.');
@@ -174,27 +181,24 @@ public final class ClasspathPaths {
                 // jar lookup for robustness, but the
                 // controller-package filter means the result
                 // is usually null.
-                JarFile jarFile = null;
-                try {
-                    jarFile = new JarFile(root);
+                try (JarFile jarFile = new JarFile(root)) {
                     String entryName = relPath.replace(File.separatorChar, '/').replace('\\', '/');
                     JarEntry entry = jarFile.getJarEntry(entryName);
                     if (entry != null) {
-                        File tmp = File.createTempFile("openapi-consumer-class-", ".class");
-                        InputStream is = jarFile.getInputStream(entry);
-                        try {
-                            Files.copy(is, tmp.toPath(), StandardCopyOption.REPLACE_EXISTING);
-                        } finally {
-                            is.close();
+                        File tmp = File.createTempFile(
+                            "openapi-consumer-class-", ".class");
+                        // Session 32: deleteOnExit() bounds
+                        // the previously-unbounded temp-file
+                        // leak to the JVM's lifetime.
+                        tmp.deleteOnExit();
+                        try (InputStream is = jarFile.getInputStream(entry)) {
+                            Files.copy(is, tmp.toPath(),
+                                StandardCopyOption.REPLACE_EXISTING);
                         }
                         return tmp;
                     }
                 } catch (IOException ignored) {
                     // Skip this jar; try the next root.
-                } finally {
-                    if (jarFile != null) {
-                        try { jarFile.close(); } catch (IOException ignored) {}
-                    }
                 }
             }
         }

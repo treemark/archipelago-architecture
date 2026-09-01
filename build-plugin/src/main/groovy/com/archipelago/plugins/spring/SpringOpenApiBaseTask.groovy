@@ -293,10 +293,12 @@ class SpringOpenApiBaseTask extends DefaultTask {
                     if (!consumerControllerFqns.isEmpty()) {
                         // (2b) Transitive closure: delegates to
                         // the Java ConsumerClosureWalker.
+                        // Session 32: the second argument
+                        // (consumerControllerFqns) was dropped;
+                        // the walker no longer consults it.
                         List<ConsumerClosureWalker.ClosureEntry> consumerClassFiles =
                             ConsumerClosureWalker.walk(
                                 consumerControllerFqns,
-                                new LinkedHashSet(consumerControllerFqns),
                                 consumerClasspath,
                                 { String format, Object... args ->
                                     logger.warn(format, args)

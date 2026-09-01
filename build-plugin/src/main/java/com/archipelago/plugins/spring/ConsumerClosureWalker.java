@@ -118,17 +118,15 @@ public final class ConsumerClosureWalker {
     /**
      * @param controllerFqns the seeds (typically the
      *        output of
-     *        {@link ConsumerClasspathScanner#scanForRestControllers}).
-     * @param consumerControllerFqns the same set, used
-     *        to classify enqueued classes (a class in
-     *        this set is walked in
-     *        {@link ClassTypeRefs.Mode#CONTROLLER_SEED}
-     *        mode if it is a seed, otherwise the
-     *        recorded enqueue mode applies). Kept for
-     *        API compatibility with the Session 27
-     *        caller signature; the walker no longer
-     *        uses it (the worklist carries the role
-     *        information per FQCN).
+     *        {@link ConsumerClasspathScanner#scanForRestControllers}),
+     *        each enqueued in
+     *        {@link ClassTypeRefs.Mode#CONTROLLER_SEED}.
+     *        The per-FQCN mode is decided at enqueue
+     *        time from the worklist; a previous
+     *        signature also took a second
+     *        {@code Set<String> consumerControllerFqns}
+     *        argument that the walker never consulted
+     *        (dropped in session 32).
      * @param consumerClasspath the consumer's
      *        classpath (used both to resolve the
      *        {@code .class} file for a FQCN and to
@@ -141,12 +139,14 @@ public final class ConsumerClosureWalker {
      */
     public static List<ClosureEntry> walk(
             List<String> controllerFqns,
-            Set<String> consumerControllerFqns,
             FileCollection consumerClasspath,
             WarnLog warn) {
+        // Session 32: findClassFile now registers
+        // deleteOnExit() on each jar-extracted file;
+        // pre-session-32 the files leaked forever. See
+        // dev-log/openapi-static-gen-session-32.
         Set<String> visited = new LinkedHashSet<>();
         Map<String, ClassTypeRefs.Mode> modeByFqcn = new HashMap<>();
-        // DFS worklist. Each entry is (fqcn, mode).
         Deque<FqcnMode> worklist = new ArrayDeque<>();
         for (String fqcn : controllerFqns) {
             worklist.push(new FqcnMode(fqcn,
