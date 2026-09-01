@@ -243,6 +243,14 @@ class SpringOpenApiBaseTask extends DefaultTask {
     void generate() {
         File tempJarFile = null
         File tempClassesDir = null
+        // Session 34: probe for "is this FQCN already on the
+        // child JVM's classpath?" so the per-entry emission
+        // loop can skip synthetic-stub generation for types
+        // the bundled fat jar already supplies (e.g. Spring
+        // framework types the BFS visits as DTO / superclass
+        // refs). Constructed right after tempJarFile is
+        // populated; closed in the finally block.
+        ChildJvmClasspath tempChildJvmClasspath = null
         try {
             // (1) Extract the bundled jar resource to a temp file.
             // The JVM's -cp flag needs a real file path; a
@@ -265,6 +273,35 @@ class SpringOpenApiBaseTask extends DefaultTask {
             logger.lifecycle(
                 "SpringOpenApiBaseTask: extracted bundled jar ({} bytes) to {}",
                 tempJarFile.length(), tempJarFile.absolutePath)
+
+            // Session 34: open the bundled fat jar as a
+            // Spring Boot Archive and build a
+            // LaunchedClassLoader over its
+            // BOOT-INF/lib/*.jar + BOOT-INF/classes/ entries.
+            // The probe answers "is this FQCN on the child
+            // JVM's classpath?" with the literal same
+            // classloader shape the child JVM's JarLauncher
+            // constructs. The probe is constructed here
+            // (after the bundled fat jar is on disk as a real
+            // file) so the per-entry emission loop below can
+            // consult it. Construction failure is logged
+            // and the probe is left null; the loop then
+            // falls through to today's "always emit" path
+            // (defence-in-depth: the build still succeeds
+            // even if the bundled jar can't be opened as an
+            // Archive for some reason).
+            try {
+                tempChildJvmClasspath = new ChildJvmClasspath(tempJarFile)
+            } catch (Exception e) {
+                logger.warn(
+                    "SpringOpenApiBaseTask: failed to open bundled fat jar "
+                    + "as a Spring Boot Archive for the child-JVM "
+                    + "classpath probe ({}). Synthetic-stub generation "
+                    + "will fall back to today's 'always emit' path for "
+                    + "every closure entry.",
+                    e.toString())
+                tempChildJvmClasspath = null
+            }
 
             // (2) Build the child JVM's classpath. Base shape is
             // ALWAYS the bundled fat jar temp file. When the
@@ -322,9 +359,30 @@ class SpringOpenApiBaseTask extends DefaultTask {
                         // parameter references it (e.g. Size).
                         tempClassesDir = Files.createTempDirectory(
                             'openapi-service-classes-').toFile()
+                        int skippedCount = 0
                         for (ConsumerClosureWalker.ClosureEntry entry : consumerClassFiles) {
                             File classFile = entry.file()
                             ClassTypeRefs.Mode mode = entry.mode()
+                            String fqcn = entry.fqcn()
+                            // Session 34: skip synthetic-stub
+                            // generation for types the child
+                            // JVM already has on its
+                            // classpath. The probe is the
+                            // ChildJvmClasspath constructed
+                            // right after the bundled fat jar
+                            // was extracted. When the probe is
+                            // null (Archive open failed) or
+                            // returns false, fall through to
+                            // today's emit path.
+                            if (tempChildJvmClasspath != null
+                                    && tempChildJvmClasspath
+                                        .isOnClasspath(fqcn)) {
+                                logger.lifecycle(
+                                    "SpringOpenApiBaseTask: skipped synthetic stub for {} [{}] — already on child JVM classpath ({})",
+                                    ClasspathPaths.fqcnToInternalName(classFile), mode, fqcn)
+                                skippedCount++
+                                continue
+                            }
                             String relPath = ClasspathPaths.fqcnToRelativePath(classFile)
                             File outFile = new File(tempClassesDir, relPath)
                             outFile.parentFile.mkdirs()
@@ -338,16 +396,17 @@ class SpringOpenApiBaseTask extends DefaultTask {
                         // --controller-classes-dir arg, and the
                         // bundled base's main calls
                         // LaunchedClassLoader.addURL(tempDir)
-                        // via reflection to add it to the
-                        // LaunchedClassLoader's URL list
+                        // via reflection to add the temp dir to
+                        // the LaunchedClassLoader's URL list
                         // (after the JVM has started, since
                         // we can't get the dir into the
                         // LaunchedClassLoader at JVM start
                         // time).
                         controllerClassesDirPath = tempClassesDir.absolutePath
+                        int emittedCount = consumerClassFiles.size() - skippedCount
                         logger.lifecycle(
-                            "SpringOpenApiBaseTask: wrote {} .class file(s) to {}",
-                            consumerClassFiles.size(), controllerClassesDirPath)
+                            "SpringOpenApiBaseTask: wrote {} .class file(s) to {} ({} emitted, {} skipped — already on child JVM classpath)",
+                            emittedCount, controllerClassesDirPath, emittedCount, skippedCount)
                     }
                 } else {
                     logger.warn(
@@ -387,6 +446,23 @@ class SpringOpenApiBaseTask extends DefaultTask {
             }
             if (tempClassesDir != null && tempClassesDir.exists()) {
                 deleteRecursively(tempClassesDir)
+            }
+            // Session 34: close the child-JVM classpath
+            // probe (releases the bundled fat jar's
+            // JarFile handle the Spring Boot Archive
+            // wraps). Mirrors the tempJarFile +
+            // tempClassesDir cleanup above; safe to call
+            // when the probe is null.
+            if (tempChildJvmClasspath != null) {
+                try {
+                    tempChildJvmClasspath.close()
+                } catch (Exception ignored) {
+                    // Best-effort cleanup. The Archive is
+                    // only held by this method's local; if
+                    // close fails, the JarFile becomes
+                    // eligible for finalisation when the
+                    // Gradle daemon exits.
+                }
             }
         }
     }

@@ -311,4 +311,49 @@ rendering.
   `type: object + additionalProperties: $ref(X)`
   generator follow-up (Session A §2) is still
   parked; session 34+ candidate.
+- `openapi-static-gen-session-34-child-jvm-skip.md` —
+  session 34: skip synthetic-stub emission for types
+  the child JVM already has on its classpath. The
+  user reported noisy `omitted fields, dropped
+  superclass chain` log lines for framework types like
+  `org.springframework.http.ResponseEntity` that the
+  BFS visits as DTO / superclass refs. The session 24
+  parked `URLClassLoader` filter was a BFS-side
+  variant; the session 34 design is the
+  **emitter-side** variant the user described. New
+  `ChildJvmClasspath` Java helper opens the bundled
+  fat jar with a standard `JarFile`, extracts every
+  `BOOT-INF/lib/*.jar` entry to a per-instance temp
+  file (with `deleteOnExit()`, mirroring the session 32
+  `findClassFile` jar-branch pattern), and builds a
+  plain `URLClassLoader` over the extracted file URLs.
+  The per-entry emission loop in
+  `SpringOpenApiBaseTask.groovy` consults the helper
+  and skips the synthetic-stub write for types the
+  helper recognises. **First attempt (using Spring
+  Boot's public `LaunchedClassLoader` + `Archive` API
+  per the user's Q6) failed in production** with
+  `java.net.MalformedURLException: unknown protocol:
+  nested` from `JarUrlConnection.<clinit>` — the
+  `Handlers.register()` call doesn't actually clear the
+  JVM's URL stream handler cache in the long-lived
+  Gradle daemon worker, and `JarUrlConnection.<clinit>`
+  constructs a sentinel `URL("jar:", null, 0, "nested:!/",
+  ...)` that requires the `nested:` protocol handler.
+  The plain `URLClassLoader` approach (this dev-log's
+  second attempt) avoids the whole `LaunchedClassLoader`
+  chain by consuming standard `file:` URLs with the
+  JVM's built-in `jar:` handler. **Build status:
+  GREEN** on `:build-plugin:test` (125 tests, +6) and
+  `:examples:pagination:spring-service:build`
+  (including `generateOpenApi` + the
+  `ShellPaginationControllerIT` integration test).
+  The generated `openapi.json` is **byte-identical** to
+  the session 33 output (517 lines, `ValueSource`
+  discriminated union intact, all 7 paths populated).
+  The change is observable only in the lifecycle log
+  (26 synthetic stubs emitted, 26 framework types
+  skipped) and the temp-dir contents (smaller).
+  BFS-side `URLClassLoader` filter remains parked
+  (defence-in-depth).
 
