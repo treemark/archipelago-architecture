@@ -19,27 +19,48 @@ import java.util.Map;
  * <pre>{@code
  * {
  *   "fields": {
- *     "species": { "type": "TEXT", "required": true, "maxLength": 80 },
- *     "size":    { "type": "ENUM", "required": true, "enumValues": [
- *                   { "value": "SMALL",  "label": "Small",  "order": 10 },
- *                   { "value": "MEDIUM", "label": "Medium", "order": 20 },
- *                   { "value": "LARGE",  "label": "Large",  "order": 30 }
- *                 ]},
- *     "beach":   { "type": "TYPE_AHEAD", "required": true, "typeAhead": {
- *                   "endpoint": "/api/beach/type-ahead",
- *                   "valueField": "id",
- *                   "labelField": "name",
- *                   "minQueryLength": 2,
- *                   "debounceMs": 250
- *                 }}
+ *     "species": {
+ *       "dataType": "string",
+ *       "valueSource": { "kind": "free" },
+ *       "cardinality": "single",
+ *       "required": true,
+ *       "label": "Species",
+ *       "placeholder": "e.g. Conus magus",
+ *       "constraints": { "maxLength": 80 }
+ *     },
+ *     "size": {
+ *       "dataType": "string",
+ *       "valueSource": {
+ *         "kind": "fixed",
+ *         "values": [
+ *           { "value": "SMALL",  "label": "Small",  "order": 10 },
+ *           { "value": "MEDIUM", "label": "Medium", "order": 20 },
+ *           { "value": "LARGE",  "label": "Large",  "order": 30 }
+ *         ]
+ *       },
+ *       "cardinality": "single",
+ *       "required": true,
+ *       "label": "Size"
+ *     },
+ *     "beach": {
+ *       "dataType": "reference",
+ *       "valueSource": {
+ *         "kind": "endpoint",
+ *         "endpoint": "/api/seashell/form/type-ahead",
+ *         "valueField": "id",
+ *         "labelField": "name",
+ *         "minQueryLength": 2,
+ *         "debounceMs": 250
+ *       },
+ *       "cardinality": "single",
+ *       "required": true,
+ *       "label": "Beach"
+ *     }
  *   }
  * }
  * }</pre>
  *
- * <p>The wire format drops null properties (Jackson's default),
- * so a {@code TEXT} field's metadata is just
- * {@code {"type": "TEXT", "required": true}} — no
- * {@code "enumValues": null} clutter.
+ * <p>The wire format drops null properties (Jackson's default).
  *
  * @param <F> the form DTO type. The framework never reflects on
  *            {@code F}; the type parameter is purely for

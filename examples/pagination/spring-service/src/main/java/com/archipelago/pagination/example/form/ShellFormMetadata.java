@@ -58,11 +58,11 @@ public final class ShellFormMetadata {
         // the library doesn't render a required-asterisk on
         // a field the user never edits. Single free string.
         fields.put("id", new FormFieldDefinition(
-            DataTypes.STRING, new ValueSource.FreeValue(),
+            DataTypes.STRING, new ValueSource.FreeValue("free"),
             Cardinality.SINGLE, false, "ID", null,
             null, null));
         fields.put("version", new FormFieldDefinition(
-            DataTypes.STRING, new ValueSource.FreeValue(),
+            DataTypes.STRING, new ValueSource.FreeValue("free"),
             Cardinality.SINGLE, false, "Version", null,
             null, null));
 
@@ -73,7 +73,7 @@ public final class ShellFormMetadata {
         // biology-aware input, and without one the
         // framework's default text renderer applies.
         fields.put("species", new FormFieldDefinition(
-            DataTypes.STRING, new ValueSource.FreeValue(),
+            DataTypes.STRING, new ValueSource.FreeValue("free"),
             Cardinality.SINGLE, true, "Species",
             "e.g. Conus magus",
             new Constraints(80, null, null, null, null),
@@ -81,7 +81,7 @@ public final class ShellFormMetadata {
 
         // color — free string, max 40 chars.
         fields.put("color", new FormFieldDefinition(
-            DataTypes.STRING, new ValueSource.FreeValue(),
+            DataTypes.STRING, new ValueSource.FreeValue("free"),
             Cardinality.SINGLE, true, "Color", null,
             new Constraints(40, null, null, null, null),
             null));
@@ -97,7 +97,7 @@ public final class ShellFormMetadata {
         // the ui key.
         fields.put("size", new FormFieldDefinition(
             DataTypes.STRING,
-            new ValueSource.FixedValueList(List.of(
+            new ValueSource.FixedValueList("fixed", List.of(
                 new NamedValue(Size.SMALL.name(),  "Small",  Size.SMALL.displayOrder()),
                 new NamedValue(Size.MEDIUM.name(), "Medium", Size.MEDIUM.displayOrder()),
                 new NamedValue(Size.LARGE.name(),  "Large",  Size.LARGE.displayOrder()))),
@@ -112,6 +112,7 @@ public final class ShellFormMetadata {
         fields.put("beach", new FormFieldDefinition(
             DataTypes.REFERENCE,
             new ValueSource.EndpointValue(
+                "endpoint",
                 "/api/seashell/form/type-ahead",
                 "id", "name", 2, 250),
             Cardinality.SINGLE, true, "Beach",
@@ -123,7 +124,7 @@ public final class ShellFormMetadata {
         // is enforced by FormExceptionHandler, not by the
         // metadata.
         fields.put("discoveredOn", new FormFieldDefinition(
-            DataTypes.DATE, new ValueSource.FreeValue(),
+            DataTypes.DATE, new ValueSource.FreeValue("free"),
             Cardinality.SINGLE, true, "Discovered on", null,
             null, null));
 

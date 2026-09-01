@@ -22,7 +22,7 @@ example.
 | `FormFieldDefinition` | Per-field metadata. Carries the four orthogonal axes (`dataType`, `valueSource`, `cardinality`, `ui`) plus the framework-validated `required` / `label` / `placeholder` / `constraints` fields. See [The four-axes model](#the-four-axes-model) below. |
 | `DataTypes` | Constants class for the five framework-recognised `dataType` values (`string`, `number`, `boolean`, `date`, `reference`). |
 | `Cardinality` | Enum (`SINGLE` / `MULTIPLE`). Uniform across all `dataType` values. |
-| `ValueSource` | Sealed interface (closed `permits` clause). Four framework-owned shapes: `FreeValue`, `FixedValueList`, `ServerValueList`, `EndpointValue`. |
+| `ValueSource` | Sealed interface (closed `permits` clause). Four framework-owned shapes: `FreeValue`, `FixedValueList`, `ServerValueList`, `EndpointValue`. Annotated with `@JsonTypeInfo(property = "kind", visible = true)` + `@JsonSubTypes` so Jackson writes a `"kind"` discriminator on the wire; the OpenAPI generator emits a `ValueSource` schema with a real `properties` block and the React SDK gets a discriminated union rather than `Record<string, never>`. The `kind` is a record component on each subtype, with a compact-constructor assertion that the value matches the subtype (`"free"`, `"fixed"`, `"list"`, `"endpoint"`). |
 | `NamedValue` | `record NamedValue(String value, String label, Integer order)` — the framework-agnostic option triple. |
 | `Constraints` | `record Constraints(Integer maxLength, Double min, Double max, Boolean integer, String pattern)` — the framework's type-appropriate validation subset. |
 | `TypeAheadResponse<T>` | Wire envelope for the type-ahead endpoint. Generic on the option type; intentionally non-paginated (the type-ahead is open-ended). |
@@ -348,7 +348,7 @@ consumer's renderer reads:
 // description field writes a (string, free, single)
 // field with a ui hint the consumer's renderer reads.
 new FormFieldDefinition(
-    DataTypes.STRING, new ValueSource.FreeValue(),
+    DataTypes.STRING, new ValueSource.FreeValue("free"),
     Cardinality.SINGLE,
     false,                          // required
     "Description",                  // label
