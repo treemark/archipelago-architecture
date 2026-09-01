@@ -12,3 +12,11 @@ refactor, and the React renderer registry.
   renderer registry (12 default renderers, the
   `ui["control"]` extension path, the `fetchTypeAheadFor`
   contract, the per-field dispatcher)
+- `2026-09-01-sdk-shape-fix.md` — Session A: `ValueSource`
+  wire discriminator (`@JsonTypeInfo` + `@JsonSubTypes`,
+  `kind` record component on each subtype). Paused for
+  an openapi-static-gen pickup session to teach the BFS
+  to expand inner-class refs. **Resolved 2026-09-01 by
+  `dev-log/openapi-static-gen/openapi-static-gen-session-33-inner-class-closure.md`**
+  (Phase 1b in `ClassTypeRefs.walk(...)` +
+  `ClosureEntry.fqcn()`).

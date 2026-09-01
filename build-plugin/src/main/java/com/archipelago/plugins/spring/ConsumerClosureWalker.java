@@ -73,18 +73,26 @@ import java.util.Set;
  * {@link ClassTypeRefs.Mode#SUPERCLASS_OF_CONTROLLER}.
  *
  * <p>The return type is a list of {@link ClosureEntry}
- * \u2014 one per visited FQCN, in stable DFS-visit order.
- * Each entry carries both the {@code .class} file and
- * the {@link ClassTypeRefs.Mode} the BFS assigned to
- * it. The caller (the Groovy task) uses the mode to
- * pick the right synthetic-class generator.
+ * — one per visited FQCN, in stable DFS-visit order.
+ * Each entry carries the FQCN, the {@code .class}
+ * file, and the {@link ClassTypeRefs.Mode} the BFS
+ * assigned to it. The caller (the Groovy task) uses
+ * the mode to pick the right synthetic-class
+ * generator. The FQCN (session 33) is the
+ * self-describing identifier; the file path is
+ * opaque when the resolution went through
+ * {@link ClasspathPaths#findClassFile}'s jar branch.
  *
  * <p>Split out of
  * {@code SpringOpenApiBaseTask.groovy} in session 25.
  * The stateful visitor + per-class mode landed in
  * session 27. The recursive
  * {@code Map<String, Mode>}-driven walk is the session
- * 28 redesign.
+ * 28 redesign. Session 33 added the FQCN to each
+ * {@link ClosureEntry} and taught the BFS to expand
+ * inner-class refs via {@code PermittedSubclasses},
+ * {@code NestMembers}, and {@code @JsonSubTypes}
+ * (see {@link ClassTypeRefs}).
  */
 public final class ConsumerClosureWalker {
 
@@ -94,22 +102,46 @@ public final class ConsumerClosureWalker {
      * {@link ClassTypeRefs.Mode} the BFS assigned to
      * it. The synthetic-class generator uses the mode
      * to decide which methods to emit.
+     *
+     * <p>Session 33: adds the FQCN the BFS used to find
+     * the file. The file path is opaque when the
+     * resolution went through
+     * {@link ClasspathPaths#findClassFile}'s jar branch
+     * (the entry was extracted to
+     * {@code /var/folders/.../T/openapi-consumer-class-<random>.class})
+     * — only the FQCN identifies which class the bytes
+     * actually carry. Tests, logs, and the dev-log
+     * diagnostic for this session all read the FQCN,
+     * not the path. The 2-arg constructor delegates
+     * to the 3-arg form with a {@code null} FQCN for
+     * callers that pre-date the field; the walker
+     * itself always passes the real FQCN.
      */
     public static final class ClosureEntry {
         private final File file;
         private final ClassTypeRefs.Mode mode;
+        private final String fqcn;
 
         public ClosureEntry(File file, ClassTypeRefs.Mode mode) {
+            this(file, mode, null);
+        }
+
+        public ClosureEntry(File file, ClassTypeRefs.Mode mode,
+                String fqcn) {
             this.file = file;
             this.mode = mode;
+            this.fqcn = fqcn;
         }
 
         public File file() { return file; }
         public ClassTypeRefs.Mode mode() { return mode; }
+        public String fqcn() { return fqcn; }
 
         @Override
         public String toString() {
-            return "ClosureEntry[mode=" + mode + ", file=" + file + "]";
+            return "ClosureEntry[mode=" + mode
+                + ", fqcn=" + fqcn
+                + ", file=" + file + "]";
         }
     }
 
@@ -209,7 +241,11 @@ public final class ConsumerClosureWalker {
             if (f != null) {
                 ClassTypeRefs.Mode m = modeByFqcn.getOrDefault(
                     fqcn, ClassTypeRefs.Mode.DTO);
-                out.add(new ClosureEntry(f, m));
+                // Session 33: pass the FQCN so the
+                // entry is self-describing. The file
+                // path is opaque when the resolution
+                // went through the jar-extract branch.
+                out.add(new ClosureEntry(f, m, fqcn));
             }
         }
         return Collections.unmodifiableList(out);

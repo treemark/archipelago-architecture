@@ -72,7 +72,15 @@ import java.util.Map;
  * in session 25. The stateful visitor + per-class
  * mode landed in session 27. The recursive
  * {@code Map<String, Mode>} return type is the session
- * 28 redesign.
+ * 28 redesign. Session 33 added a fourth phase (1b)
+ * that discovers inner-class refs from
+ * {@code PermittedSubclasses}, {@code NestMembers},
+ * and the class-level {@code @JsonSubTypes}
+ * annotation; this fixes the
+ * {@code ClassNotFoundException: ValueSource$FreeValue}
+ * failure that surfaced after the Session A
+ * {@code core.spring.form.model.ValueSource} sealed
+ * interface picked up its discriminator annotations.
  */
 public final class ClassTypeRefs {
 
@@ -223,6 +231,109 @@ public final class ClassTypeRefs {
                 if (signature != null && !signature.isEmpty()) {
                     addSignatureRefs(signature, refs, supertypeMode);
                 }
+            }
+
+            // Phase 1b: inner-class refs (session 33).
+            // A sealed type's permitted subclasses, a
+            // nest's nest members, and a class-level
+            // @JsonSubTypes annotation's value array
+            // all name inner classes the BFS must
+            // expand. Without this phase, a sealed
+            // interface like
+            // {@code core.spring.form.model.ValueSource}
+            // is reached as a DTO field type, but its
+            // four inner records
+            // ({@code ValueSource$FreeValue} etc.)
+            // are never visited, and the child JVM's
+            // classloader fails to load them when
+            // Springdoc's reflective extractor tries
+            // to read the discriminator
+            // annotations — the
+            // {@code ClassNotFoundException:
+            // ValueSource$FreeValue} failure that
+            // motivated this session.
+            //
+            // Priority order: {@code PermittedSubclasses}
+            // first (mandatory for sealed types — the
+            // compiler is required to emit it;
+            // {@code Class.getPermittedSubclasses()}
+            // reads it), {@code NestMembers} second
+            // (broader, lists all nest members),
+            // {@code @JsonSubTypes} third
+            // (Jackson-specific fallback for non-sealed
+            // types that still use Jackson's
+            // discriminator). All three sources
+            // contribute to the same
+            // {@code Map<String, Mode>} and dedupe on
+            // FQCN, so the priority only affects BFS
+            // visit order, not the closure shape.
+            //
+            // The refs are added at
+            // {@code signatureRefMode = Mode.DTO}: an
+            // inner record is a sibling of a DTO, not
+            // a controller. The DTO getter rule then
+            // walks its record components on the
+            // next BFS step.
+            @Override
+            public void visitPermittedSubclass(String permittedSubclass) {
+                if (permittedSubclass != null
+                        && !permittedSubclass.isEmpty()) {
+                    refs.put(permittedSubclass, signatureRefMode);
+                }
+            }
+
+            @Override
+            public void visitNestMember(String nestMember) {
+                if (nestMember != null
+                        && !nestMember.isEmpty()) {
+                    refs.put(nestMember, signatureRefMode);
+                }
+            }
+
+            @Override
+            public org.objectweb.asm.AnnotationVisitor visitAnnotation(
+                    String annoDescriptor, boolean visible) {
+                if (!"Lcom/fasterxml/jackson/annotation/JsonSubTypes;"
+                        .equals(annoDescriptor)) {
+                    return null;
+                }
+                // Walk the @JsonSubTypes.value array.
+                // Each element is a
+                // @JsonSubTypes$Type annotation with a
+                // {@code value} class ref and a
+                // {@code name} discriminator string. We
+                // add the class refs; the discriminator
+                // strings are runtime data, not type
+                // refs, and are dropped on the floor.
+                return new org.objectweb.asm.AnnotationVisitor(
+                        Opcodes.ASM9) {
+                    @Override
+                    public org.objectweb.asm.AnnotationVisitor visitAnnotation(
+                            String name, String descriptor) {
+                        if (!"Lcom/fasterxml/jackson/annotation/JsonSubTypes$Type;"
+                                .equals(descriptor)) {
+                            return null;
+                        }
+                        return new org.objectweb.asm.AnnotationVisitor(
+                                Opcodes.ASM9) {
+                            @Override
+                            public void visit(String key, Object value) {
+                                if ("value".equals(key)
+                                        && value instanceof Type) {
+                                    Type t = (Type) value;
+                                    if (t.getSort() == Type.OBJECT) {
+                                        String internal =
+                                            t.getInternalName();
+                                        if (internal != null) {
+                                            refs.put(internal,
+                                                signatureRefMode);
+                                        }
+                                    }
+                                }
+                            }
+                        };
+                    }
+                };
             }
 
             // Phase 2: method-signature walk. The

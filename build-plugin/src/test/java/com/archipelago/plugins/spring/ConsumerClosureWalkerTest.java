@@ -122,11 +122,28 @@ public class ConsumerClosureWalkerTest {
 
         // ── Print the full closure to stdout. This is the
         //    primary value of this test: a deterministic
-        //    baseline the next session can diff against. ──
+        //    baseline the next session can diff against.
+        //
+        //    Session 33: print the FQCN alongside the
+        //    file path. The file path is opaque when
+        //    the resolution went through
+        //    ClasspathPaths.findClassFile's jar branch
+        //    (the entry is extracted to
+        //    /var/folders/.../T/openapi-consumer-class-<random>.class)
+        //    — only the FQCN identifies which class the
+        //    bytes actually carry. The 5 jar-extracted
+        //    temp files in the post-session-32 output are
+        //    the 5 pagination-library DTOs (PaginationRequest,
+        //    PaginationResponse, SortBy, Operator,
+        //    FilterCriteria) that the BFS visits via the
+        //    ShellPaginationController -> ShellRow ->
+        //    Size -> ... field/method chain. ──
         System.out.println(
             "ConsumerClosureWalkerTest: walker returned " + closure.size() + " file(s):");
         for (ConsumerClosureWalker.ClosureEntry entry : closure) {
-            System.out.println("  [" + entry.mode() + "] " + entry.file().getAbsolutePath());
+            System.out.println("  [" + entry.mode() + "] "
+                + entry.fqcn() + "  ->  "
+                + entry.file().getAbsolutePath());
         }
 
         // The 3 controllers must always be in the closure.
@@ -173,6 +190,24 @@ public class ConsumerClosureWalkerTest {
         for (ConsumerClosureWalker.ClosureEntry entry : closure) {
             String abs = entry.file().getAbsolutePath();
             if (abs.endsWith(suffix) || abs.endsWith(alt)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * Session 33: returns true if any element of
+     * {@code closure} has the given FQCN. The FQCN is the
+     * self-describing identifier that survives the
+     * jar-extract branch's random
+     * {@code /var/folders/.../T/openapi-consumer-class-<random>.class}
+     * filename. This helper is the FQCN-equivalent of
+     * {@link #containsSuffix}.
+     */
+    private static boolean containsFqcn(List<ConsumerClosureWalker.ClosureEntry> closure, String fqcn) {
+        for (ConsumerClosureWalker.ClosureEntry entry : closure) {
+            if (fqcn.equals(entry.fqcn())) {
                 return true;
             }
         }
@@ -283,6 +318,70 @@ public class ConsumerClosureWalkerTest {
     }
 
     /**
+     * Session 33 regression guard: the BFS must expand
+     * inner-class refs declared in a class's
+     * {@code PermittedSubclasses} attribute (sealed
+     * types), {@code NestMembers} attribute (Java 11+
+     * nest members), and class-level
+     * {@code @JsonSubTypes} annotation. Without this
+     * expansion, a sealed interface like the Session A
+     * {@code core.spring.form.model.ValueSource} is
+     * reached as a DTO field type, but its four inner
+     * records ({@code ValueSource$FreeValue} etc.)
+     * are never visited, and the child JVM's
+     * classloader fails to load them when Springdoc's
+     * reflective extractor tries to read the
+     * discriminator annotations — the
+     * {@code ClassNotFoundException: ValueSource$FreeValue}
+     * failure this session fixes.
+     *
+     * <p>This test hand-rolls a sealed interface + an
+     * inner record (parallel to the existing
+     * {@code dtoSkipsNonGetterMethods} and
+     * {@code controllerSkipsNonMappingMethods} tests),
+     * drives {@link ConsumerClosureWalker#walk} with
+     * the sealed interface as the seed, and asserts
+     * the inner record's FQCN is in the closure. The
+     * test is decoupled from the real
+     * {@code core.spring.form.model.ValueSource}
+     * class — no form jar is on the test classpath —
+     * so a regression in either the BFS or the
+     * {@code ClassTypeRefs} visitor surfaces here
+     * before it surfaces in the example's
+     * {@code generateOpenApi} integration test.
+     */
+    @Test
+    public void walk_includesInnerRecordsFromSealedInterface() throws IOException {
+        File tmp = new File(System.getProperty("java.io.tmpdir"),
+            "openapi-closure-walker-fixtures");
+        tmp.mkdirs();
+        // Write the sealed interface.
+        File sealedFile = new File(tmp, "test/Sealed.class");
+        sealedFile.getParentFile().mkdirs();
+        try (FileOutputStream fos = new FileOutputStream(sealedFile)) {
+            fos.write(buildSealedInterfaceWithPermittedSubclass());
+        }
+        // Write the inner record (a top-level class file
+        // on disk with the inner-class FQCN — the JVM
+        // doesn't care about the directory layout, only
+        // the class file's internal name).
+        File implFile = new File(tmp, "test/Sealed$Impl.class");
+        try (FileOutputStream fos = new FileOutputStream(implFile)) {
+            fos.write(buildInnerRecordImplementingSealed());
+        }
+        Project project = ProjectBuilder.builder().build();
+        FileCollection classpath = project.files(tmp);
+        List<ConsumerClosureWalker.ClosureEntry> closure = ConsumerClosureWalker.walk(
+            Collections.singletonList("test.Sealed"), classpath,
+            (format, args) -> { /* no-op */ });
+        assertTrue("Closure must include the sealed interface FQCN: " + closure,
+            containsFqcn(closure, "test.Sealed"));
+        assertTrue("Closure must include the inner record FQCN (PermittedSubclasses expansion): "
+                + closure,
+            containsFqcn(closure, "test.Sealed$Impl"));
+    }
+
+    /**
      * Session 27 regression guard. Hand-rolls a fake controller
      * with one mapping-annotated method and one public
      * non-mapping method, then asserts only the mapping
@@ -372,6 +471,83 @@ public class ConsumerClosureWalkerTest {
         mapped.visitInsn(Opcodes.ARETURN);
         mapped.visitMaxs(1, 1);
         mapped.visitEnd();
+        cw.visitEnd();
+        return cw.toByteArray();
+    }
+
+    /**
+     * Sealed interface with one
+     * {@code PermittedSubclasses} entry pointing at
+     * {@code test/Sealed$Impl}. Built with ASM 9.x's
+     * {@code visitPermittedSubclass} callback which
+     * writes the {@code PermittedSubclasses}
+     * attribute on the class file. The session 33 BFS
+     * reads this attribute in
+     * {@code ClassTypeRefs#visitPermittedSubclass}
+     * and enqueues the FQCN as a DTO-mode ref.
+     */
+    private static byte[] buildSealedInterfaceWithPermittedSubclass() {
+        ClassWriter cw = new ClassWriter(0);
+        cw.visit(Opcodes.V21,
+            Opcodes.ACC_PUBLIC | Opcodes.ACC_INTERFACE
+                | Opcodes.ACC_ABSTRACT,
+            "test/Sealed", null, "java/lang/Object", null);
+        // PermittedSubclasses attribute.
+        cw.visitPermittedSubclass("test/Sealed$Impl");
+        cw.visitEnd();
+        return cw.toByteArray();
+    }
+
+    /**
+     * Record implementing the sealed interface above.
+     * Has one component (a {@code String}) so the
+     * BFS's DTO mode walks its record-component
+     * accessor on the next BFS step. (The closure
+     * assertion is on the FQCN being present, not
+     * on the walker's downstream behaviour, so the
+     * component's type doesn't matter for this test.)
+     */
+    private static byte[] buildInnerRecordImplementingSealed() {
+        ClassWriter cw = new ClassWriter(0);
+        cw.visit(Opcodes.V21,
+            Opcodes.ACC_PUBLIC | Opcodes.ACC_RECORD
+                | Opcodes.ACC_FINAL,
+            "test/Sealed$Impl", null, "java/lang/Object",
+            new String[] { "test/Sealed" });
+        // Canonical constructor: (String)V.
+        MethodVisitor ctor = cw.visitMethod(
+            Opcodes.ACC_PUBLIC, "<init>",
+            "(Ljava/lang/String;)V", null, null);
+        ctor.visitVarInsn(Opcodes.ALOAD, 0);
+        ctor.visitMethodInsn(Opcodes.INVOKESPECIAL,
+            "java/lang/Object", "<init>", "()V", false);
+        ctor.visitVarInsn(Opcodes.ALOAD, 0);
+        ctor.visitVarInsn(Opcodes.ALOAD, 1);
+        ctor.visitFieldInsn(Opcodes.PUTFIELD,
+            "test/Sealed$Impl", "value", "Ljava/lang/String;");
+        ctor.visitInsn(Opcodes.RETURN);
+        ctor.visitMaxs(2, 2);
+        ctor.visitEnd();
+        // value component field.
+        org.objectweb.asm.FieldVisitor fv = cw.visitField(
+            Opcodes.ACC_PRIVATE | Opcodes.ACC_FINAL,
+            "value", "Ljava/lang/String;", null, null);
+        fv.visitEnd();
+        // Record component.
+        RecordComponentVisitor rcv = cw.visitRecordComponent(
+            "value", "Ljava/lang/String;", null);
+        rcv.visitEnd();
+        // value() accessor.
+        MethodVisitor get = cw.visitMethod(
+            Opcodes.ACC_PUBLIC, "value",
+            "()Ljava/lang/String;", null, null);
+        get.visitCode();
+        get.visitVarInsn(Opcodes.ALOAD, 0);
+        get.visitFieldInsn(Opcodes.GETFIELD,
+            "test/Sealed$Impl", "value", "Ljava/lang/String;");
+        get.visitInsn(Opcodes.ARETURN);
+        get.visitMaxs(1, 1);
+        get.visitEnd();
         cw.visitEnd();
         return cw.toByteArray();
     }

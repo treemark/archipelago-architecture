@@ -271,4 +271,44 @@ rendering.
   `deleteOnExit()` approach is the simpler shape and
   matches the dev-log parked-item #4 recommendation
   verbatim.)
+- `openapi-static-gen-session-33-inner-class-closure.md` — session
+  33: pickup from the forms Session A
+  (`dev-log/forms/2026-09-01-sdk-shape-fix.md`) that
+  added `@JsonTypeInfo` + `@JsonSubTypes` to the
+  sealed `core.spring.form.model.ValueSource`. The
+  BFS was not expanding inner-class refs (sealed
+  `PermittedSubclasses`, nest `NestMembers`, or
+  class-level `@JsonSubTypes`), so the four
+  `ValueSource$*` inner records never made it into
+  the closure, and the example `generateOpenApi`
+  task regenerated a broken spec (six schemas
+  dropped, including the new
+  `ValueSource` discriminated union). Fix: teach
+  `ClassTypeRefs.walk(...)` a new Phase 1b that
+  reads the three class-attribute sources in
+  priority order and adds the inner-class refs at
+  `Mode.DTO`. As a side improvement, add `fqcn` +
+  `fqcn()` to `ConsumerClosureWalker.ClosureEntry`
+  so the test output and the dev-log can identify
+  the previously-mysterious
+  `/var/folders/.../T/openapi-consumer-class-<random>.class`
+  jar-extract temp files by their FQCN. One new
+  unit test
+  (`walk_includesInnerRecordsFromSealedInterface`)
+  that hand-rolls a sealed interface + an inner
+  record in
+  `tmp/openapi-closure-walker-fixtures/` — decoupled
+  from the real `core.spring.form.model.ValueSource`
+  class so a BFS regression surfaces here before
+  it surfaces in the example's `generateOpenApi`
+  integration test. **Build status: GREEN** on
+  `:build-plugin:test` (43 tests, +1) and
+  `:examples:pagination:spring-service:build`
+  (including the now-correct `ValueSource`
+  discriminated union in the spec — 517 lines,
+  up from 438 in the broken spec, vs. 507 in the
+  pre-Session-A baseline). The
+  `type: object + additionalProperties: $ref(X)`
+  generator follow-up (Session A §2) is still
+  parked; session 34+ candidate.
 

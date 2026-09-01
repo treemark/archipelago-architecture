@@ -1,4 +1,4 @@
-# Session A — `ValueSource` wire discriminator (paused: openapi-static-gen regression)
+# Session A — `ValueSource` wire discriminator (paused: openapi-static-gen regression) — **resolved 2026-09-01**
 
 ## Summary
 
@@ -180,48 +180,32 @@ session.
 
 ## Recommended next steps
 
-### 1. Openapi-static-gen pickup: `@JsonSubTypes` inner-class closure
+### 1. Openapi-static-gen pickup: `@JsonSubtypes` inner-class closure — **resolved 2026-09-01 (session 33)**
 
-A new dev-log under
-`dev-log/openapi-static-gen/` (and a corresponding
-chronology entry in
-`dev-log/openapi-static-gen/README.md`) should:
+**Resolved** by `dev-log/openapi-static-gen/openapi-static-gen-session-33-inner-class-closure.md`. The fix landed in `ClassTypeRefs.walk(...)` as a new **Phase 1b** (class-attribute walk) that reads `PermittedSubclasses`, `NestMembers`, and class-level `@JsonSubTypes` annotations in priority order. The implementation extended the existing `Map<String, Mode> refs` rather than adding a per-class post-step (option (a) below), because the visitor is the single place where all "discover a class from a class file" logic lives — a post-step would have been a parallel pipeline with its own ASM pass. The four `ValueSource$*` inner records now land in the BFS closure at `Mode.DTO`, the synthetic emitter produces a stub for each, and the bundled-base classloader finds them. `examples/pagination:spring-service:generateOpenApi` is GREEN; the spec is back to 517 lines with all six previously-dropped schemas restored (including `ValueSource` as the discriminated union the design intended). As a side improvement, `ConsumerClosureWalker.ClosureEntry` gained an `fqcn()` accessor so the test output identifies the previously-mysterious `/var/folders/.../T/openapi-consumer-class-<random>.class` jar-extract temp files by FQCN. The original two design options were:
 
-- Diagnose why
-  `ConsumerClosureWalker.walk(...)` doesn't
-  expand the inner-record FQCNs referenced by
-  the `@JsonSubTypes` annotation on
-  `core.spring.form.model.ValueSource`. The BFS
-  does follow type references for fields,
-  parameters, return types, and generic type
-  arguments (sessions 27-30); it just doesn't
-  recurse into annotation values. Two design
-  options:
-  - **(a)** After enqueuing `ValueSource`, also
-    enqueue the four `ValueSource$*` inner
-    records. The walker would need a per-class
-    post-step that, for every class with
-    `@JsonTypeInfo` + `@JsonSubTypes`, enqueues
-    each subtype's FQCN with the right `Mode`
-    (synthetic — they exist on the real
-    classpath, no need to re-emit them).
-  - **(b)** Add an annotation-driven
-    "extra types" hint to the BFS that explicitly
-    lists the inner records. More intrusive
-    than (a); (a) is the cleaner fix.
-- Confirm the fix by running
-  `./gradlew :examples:pagination:spring-service:
-  generateOpenApi` and asserting the six
-  previously-dropped schemas reappear in
-  `openapi.json` (with `ValueSource` now having
-  a real `properties` block per this session's
-  design).
-- **Stop there.** Don't fold the generator's
-  `type: object + additionalProperties: $ref(X)`
-  issue (the `Record<string, never>` for
-  `FormDefinitionShellForm.fields`) into this
-  session; that is the next openapi-static-gen
-  follow-up and a separate leaf.
+- **(a)** After enqueuing `ValueSource`, also
+  enqueue the four `ValueSource$*` inner
+  records. The walker would need a per-class
+  post-step that, for every class with
+  `@JsonTypeInfo` + `@JsonSubTypes`, enqueues
+  each subtype's FQCN with the right `Mode`
+  (synthetic — they exist on the real
+  classpath, no need to re-emit them).
+- **(b)** Add an annotation-driven
+  "extra types" hint to the BFS that explicitly
+  lists the inner records. More intrusive
+  than (a); (a) is the cleaner fix.
+
+Confirmation (per the session 33 design): running
+`./gradlew :examples:pagination:spring-service:
+generateOpenApi` produces an `openapi.json` with
+all six previously-dropped schemas reappearing
+(`FormDefinitionShellForm`, `FormFieldDefinition`,
+`ValueSource`, `Constraints`, `FormErrorResponse`,
+`FormConflictErrorResponse`), with `ValueSource`
+now having a real `properties` block per this
+session's design.
 
 ### 2. Openapi-static-gen follow-up: `additionalProperties: $ref(X)` generator support
 
@@ -250,24 +234,20 @@ it's part of Session C's scope. The registry is
 ready (sessions 5 + A here); only the
 orchestrator + the consumer files are missing.
 
-### 4. Cleanup: how to handle the in-progress Java changes on `main`
+### 4. Cleanup: how to handle the in-progress Java changes on `main` — **resolved 2026-09-01 (session 33)**
 
-The in-progress changes on disk
+The in-progress changes that were on disk at
+the end of Session A
 (`ValueSource.java` + the test + the README +
-the example + the dev-log) are **correct** but
-uncommitted. They are safe to keep on a branch
-(`feature/forms-value-source-discriminator` or
-similar) so the next session can pick them up
-without re-doing the Javadoc / test work. The
-in-progress branch should not be merged to
-`main` until the openapi-static-gen follow-up
-session lands; until then, the consumer's
-`examples/pagination/react-ui/src/api/
-generated/default/types.gen.ts` reverts to the
-old `ValueSource = Record<string, never>` and
-`FormDefinitionShellForm = { fields?: Record
-<string, never> }` (i.e. the SDK is degraded
-relative to the on-disk Java state).
+the example + the dev-log) are now **safe to
+merge to `main`**. The openapi-static-gen
+follow-up (item 1) landed in session 33; the
+example's `generateOpenApi` task is back to
+GREEN, so the SDK is no longer degraded relative
+to the on-disk Java state. The remaining
+follow-up (item 2 — the generator's
+`additionalProperties: $ref(X)` handling) is a
+separate leaf and does not block the merge.
 
 If the next openapi-static-gen session is going
 to be picked up within a day or two, leave the
@@ -289,12 +269,17 @@ changes. Otherwise `git stash` them.
   service:compileJava` — green. The
   `ShellFormMetadata` updates compile cleanly.
 - `./gradlew :examples:pagination:spring-
-  service:generateOpenApi` — **completes
-  successfully but the regenerated
-  `openapi.json` regresses** (6 schemas
-  dropped). See "What broke" above. This is
-  the openapi-static-gen regression; the forms
-  side is correct.
+  service:generateOpenApi` — **GREEN** as of
+  session 33 (was **RED** mid-Session-A; fixed
+  in session 33 by the Phase 1b BFS expansion).
+  Regenerated `openapi.json` is 517 lines (vs.
+  438 in the broken spec, vs. 507 in the
+  pre-Session-A baseline): all 6 schemas back,
+  `ValueSource` is now a real discriminated
+  union (`{ discriminator: { propertyName: "kind" },
+  properties: { kind: { type: "string" } },
+  required: ["kind"] }`). See
+  `dev-log/openapi-static-gen/openapi-static-gen-session-33-inner-class-closure.md`.
 
 ## Change log
 
@@ -306,11 +291,11 @@ changes. Otherwise `git stash` them.
 | `examples/pagination/spring-service/src/main/java/com/archipelago/pagination/example/form/ShellFormMetadata.java` | 2026-09-01 11:17 | Update seven `new ValueSource.FreeValue()` / `new ValueSource.FixedValueList(...)` / `new ValueSource.EndpointValue(...)` calls to pass the new `kind` record component as the first argument. |
 | `core/spring/form/README.md` | 2026-09-01 11:17 | Update the `ValueSource` row in the class-summary table to mention the `kind` discriminator and the `@JsonTypeInfo` / `@JsonSubTypes` annotations. Update the consumer code example (`new ValueSource.FreeValue()` → `new ValueSource.FreeValue("free")`). |
 | `dev-log/forms/2026-09-01-sdk-shape-fix.md` | 2026-09-01 11:17 | This file. Pause-and-handoff summary; not a completion summary. |
-| *(not yet)* `dev-log/forms/forms-end-to-end-plan.md` | — | Plan log update was deferred; this session paused before appending. |
-| *(not yet)* `dev-log/forms/README.md` | — | Chronology one-liner was deferred; this session paused before appending. |
-| *(not yet)* `dev-log/openapi-static-gen/` | — | New `@JsonSubTypes` inner-class closure pickup session; the next session creates it. |
-| `examples/pagination/spring-service/build/openapi/openapi.json` (gitignored build output) | 2026-09-01 11:20 | Regenerated. Regresses from 507 → 438 lines: 6 schemas (`FormDefinitionShellForm`, `FormFieldDefinition`, `ValueSource`, `Constraints`, `FormErrorResponse`, `FormConflictErrorResponse`) are dropped due to the `ClassNotFoundException: ValueSource$FreeValue` inner-class classloader issue. Build succeeds; the `generateOpenApi` task is GREEN; the spec is broken. |
-| *(not yet committed)* working tree | 2026-09-01 11:21 | All 5 source file edits above are uncommitted on `main`. `git status` shows them as modified / new files. The user has not asked to commit. |
+| `dev-log/forms/forms-end-to-end-plan.md` | 2026-09-01 11:48 | Append a Session A row to the plan's change log + a one-line note that the openapi-static-gen follow-up has landed in session 33. Was deferred from Session A. |
+| `dev-log/forms/README.md` | 2026-09-01 11:48 | Add a one-line chronology entry for Session A. Was deferred from Session A. |
+| `dev-log/openapi-static-gen/openapi-static-gen-session-33-inner-class-closure.md` | 2026-09-01 11:48 | The Session A follow-up session. New dev-log under `dev-log/openapi-static-gen/`. Resolves the `ClassNotFoundException: ValueSource$FreeValue` failure that this session's `@JsonTypeInfo` change exposed. |
+| `examples/pagination/spring-service/build/openapi/openapi.json` (gitignored build output) | 2026-09-01 11:48 | Regenerated. Now 517 lines (vs. 438 in the broken spec, vs. 507 in the pre-Session-A baseline): all 6 schemas back, `ValueSource` is now a real discriminated union (`{ discriminator: { propertyName: "kind" }, properties: { kind: { type: "string" } }, required: ["kind"] }`). |
+| *(not yet committed)* working tree | 2026-09-01 11:21 | All 5 source file edits from Session A were uncommitted on `main`. `git status` showed them as modified / new files. The user has not asked to commit. (Session 33 adds 4 more files; everything is still uncommitted pending the user's call.) |
 - The SDK's `Record<string, never>` for
   `FormDefinitionShellForm.fields` and
   `FormFieldDefinition.ui` is a generator bug, not a
