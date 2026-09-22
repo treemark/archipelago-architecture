@@ -38,6 +38,25 @@
 // will reuse the same id for row selection and
 // optimistic-update keys; per the user's note "we'll
 // need it soon enough when we implement forms."
+//
+// Toolbar + tri-state dialog (added 2026-09-22):
+//   * A top-of-table toolbar holds a single
+//     "Create seashell" `<Button>` that opens the same
+//     modal dialog used for the per-row "Edit" button,
+//     but in `mode: 'create'` — the dialog fetches
+//     `GET /api/seashell/form/meta` only (skipping the
+//     per-row GET), seeds RHF with create-mode defaults,
+//     and POSTs to `POST /api/seashell/form`.
+//   * The dialog's open/close + mode + row id are
+//     represented by a single tri-state `dialogState`
+//     discriminant union (see below). One dialog element
+//     handles both flows; the dialog's own `mode` prop
+//     branches the load, submit, and conflict UI. See
+//     `EditSeashellDialog.tsx` (export now renamed to
+//     `SeashellDialog`; file path kept for diff churn)
+//     for the dialog-side handling and
+//     `dev-log/forms/2026-09-22-create-row-form-dialog.md`
+//     for the session narrative.
 
 import { useCallback, useMemo, useState } from 'react';
 import {
@@ -48,11 +67,11 @@ import {
     type PaginationResponse,
 } from 'archipelago-architecture-core-react-pagination';
 import type { GridColDef, GridRenderCellParams } from '@mui/x-data-grid';
-import { Button } from '@mui/material';
+import { Button, Stack } from '@mui/material';
 import { client } from './api/client';
 import { SeashellService } from './api/generated/default';
 import type { ShellRow } from './api/generated/default/types.gen';
-import { EditSeashellDialog } from './EditSeashellDialog';
+import { SeashellDialog } from './EditSeashellDialog';
 
 const seashellService = new SeashellService(client);
 
@@ -154,24 +173,46 @@ export function PaginationTableDemo() {
     const [searchText, setSearchText] = useState('');
 
     /**
-     * The row currently being edited. `null` means the dialog
-     * is closed; a UUID string means the dialog is open with
-     * that row's `ShellForm` loaded. The dialog's `onClose`
-     * sets this back to `null`; the dialog's `onSaved` sets
-     * this to `null` AND bumps `refreshTick` so the grid
-     * re-fetches the current page.
+     * Tri-state discriminant for the modal dialog. Modeled
+     * as a tagged union so the dialog's `mode` + `shellId`
+     * props can be derived without a separate "is the
+     * dialog open" flag:
+     *
+     *   * `{ kind: 'closed' }` — dialog is closed.
+     *   * `{ kind: 'edit', id }` — editing row `id` (PUT
+     *     to `/api/seashell/form/{id}`).
+     *   * `{ kind: 'create' }` — creating a new shell
+     *     (POST to `/api/seashell/form`); `id` will be
+     *     server-assigned on success.
+     *
+     * Two affordances set this:
+     *
+     *   * The "Edit" per-row `<Button>` calls
+     *     `onEditRow(id)` which sets
+     *     `{ kind: 'edit', id }`.
+     *   * The toolbar "Create seashell" `<Button>` calls
+     *     `onCreateRow()` which sets `{ kind: 'create' }`.
+     *
+     * The dialog's own `onSaved` callback sets
+     * `{ kind: 'closed' }` AND bumps `refreshTick` so the
+     * grid re-fetches the current page (the dialog bumps
+     * the same way in both modes).
      */
-    const [editingRowId, setEditingRowId] = useState<string | null>(null);
+    const [dialogState, setDialogState] = useState<
+        | { kind: 'closed' }
+        | { kind: 'edit'; id: string }
+        | { kind: 'create' }
+    >({ kind: 'closed' });
 
     /**
-     * Bumped after every successful PUT. The `fetchPage`
-     * callback below has `refreshTick` in its `useCallback`
-     * dep list, so the callback identity changes; the
-     * library's internal `useEffect` in
-     * `core/react/pagination/src/PaginatedTable.tsx` line 244
-     * has `fetchPage` in its dep list, so the effect
-     * re-fires and re-fetches the current page. No
-     * library changes required.
+     * Bumped after every successful save (edit or create).
+     * The `fetchPage` callback below has `refreshTick` in
+     * its `useCallback` dep list, so the callback identity
+     * changes; the library's internal `useEffect` in
+     * `core/react/pagination/src/PaginatedTable.tsx` line
+     * 244 has `fetchPage` in its dep list, so the effect
+     * re-fires and re-fetches the current page. No library
+     * changes required.
      */
     const [refreshTick, setRefreshTick] = useState(0);
 
@@ -182,8 +223,8 @@ export function PaginationTableDemo() {
      * grid's `paginationModel` + `sortModel` by the
      * library's internal adapter) and expects a
      * `PaginationResponse<ShellRow>` back. `refreshTick` is
-     * in the dep list so a successful PUT re-fetches the
-     * current page (see the comment on `refreshTick`).
+     * in the dep list so a successful PUT/POST re-fetches
+     * the current page (see the comment on `refreshTick`).
      */
     const fetchPage = useCallback(
         async (
@@ -202,16 +243,28 @@ export function PaginationTableDemo() {
      * wrapper.
      */
     const onEditRow = useCallback((id: string) => {
-        setEditingRowId(id);
+        setDialogState({ kind: 'edit', id });
+    }, []);
+
+    /**
+     * Toolbar "Create seashell" button handler. Opens the
+     * dialog in create mode; the dialog does the rest
+     * (skip the per-row GET, seed RHF, POST to
+     * `/api/seashell/form`). Stable identity for symmetry
+     * with `onEditRow`; not currently needed by the
+     * toolbar, but worth keeping consistent.
+     */
+    const onCreateRow = useCallback(() => {
+        setDialogState({ kind: 'create' });
     }, []);
 
     const onDialogSaved = useCallback(() => {
-        setEditingRowId(null);
+        setDialogState({ kind: 'closed' });
         setRefreshTick((t) => t + 1);
     }, []);
 
     const onDialogClose = useCallback(() => {
-        setEditingRowId(null);
+        setDialogState({ kind: 'closed' });
     }, []);
 
     /**
@@ -281,13 +334,30 @@ export function PaginationTableDemo() {
                 column-filter cells to filter server-side, or type
                 in the search box above the grid to OR-fan the
                 value across the species / color / beach columns.
-                Click <strong>Edit</strong> on any row to open the
-                form-validation modal (rendered via{' '}
+                Click <strong>Create seashell</strong> above the
+                grid to add a new row (renders via{' '}
                 <code>core/react/form</code>'s{' '}
-                <code>&lt;FormField&gt;</code> dispatcher) and save
-                the row's edits through the BFF's validated{' '}
-                <code>PUT /api/seashell/form/{'{id}'}</code> endpoint.
+                <code>&lt;FormField&gt;</code> dispatcher and saves
+                through the BFF's validated{' '}
+                <code>POST /api/seashell/form</code> endpoint);
+                click <strong>Edit</strong> on any row to open the
+                same modal in edit mode (saves through{' '}
+                <code>PUT /api/seashell/form/{'{id}'}</code> with
+                optimistic locking).
             </p>
+            <Stack
+                direction="row"
+                justifyContent="flex-end"
+                sx={{ mb: 1 }}
+            >
+                <Button
+                    variant="contained"
+                    onClick={onCreateRow}
+                    aria-label="Create a new seashell"
+                >
+                    Create seashell
+                </Button>
+            </Stack>
             <PaginatedTable<ShellRow>
                 columns={columns as unknown as Parameters<typeof PaginatedTable<ShellRow>>[0]['columns']}
                 fetchPage={fetchPage}
@@ -296,9 +366,10 @@ export function PaginationTableDemo() {
                 searchText={searchText}
                 onSearchTextChange={setSearchText}
             />
-            <EditSeashellDialog
-                open={editingRowId !== null}
-                shellId={editingRowId}
+            <SeashellDialog
+                open={dialogState.kind !== 'closed'}
+                mode={dialogState.kind === 'create' ? 'create' : 'edit'}
+                shellId={dialogState.kind === 'edit' ? dialogState.id : undefined}
                 onClose={onDialogClose}
                 onSaved={onDialogSaved}
             />

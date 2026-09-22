@@ -27,3 +27,16 @@ refactor, and the React renderer registry.
   the unit tests, the example consumer, and the
   READMEs. Generated SDK regeneration deferred to a
   follow-up openapi-static-gen session.
+- `2026-09-22-extend-datatypes-integer-time-datetime.md` —
+  widen the framework's `dataType` constants (`integer`,
+  `time`, `datetime`); ten → thirteen default registry
+  entries; thirteen `TextField` cases pin the three new
+  wire shapes (no timezone on `time` / `datetime`).
+- `2026-09-22-create-row-form-dialog.md` — Create seashell
+  toolbar above the paginated DataGrid; parameterise
+  `EditSeashellDialog` (renamed export `SeashellDialog`,
+  file path unchanged) for both `edit` and `create` modes
+  sharing the same RHF / `<FormField>` / metadata / error
+  pipeline; create-mode skips the GET and POSTs to
+  `POST /api/seashell/form` with `id`/`version` both
+  `null`.

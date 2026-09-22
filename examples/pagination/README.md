@@ -61,31 +61,37 @@ wires `core:spring:form`'s six form endpoints plus a type-ahead
 endpoint under `/api/seashell/form/...` on the `SeaShellForm`
 OpenAPI tag. See "Form endpoints" below.
 
-### Edit-row modal (pagination ↔ forms wire-up)
+### Edit + Create modals (pagination ↔ forms wire-up)
 
-The MUI X DataGrid in `<PaginationTableDemo />` renders an
-"Edit" button per row. Clicking it opens
-`<EditSeashellDialog />`, which:
+The MUI X DataGrid in `<PaginationTableDemo />` is bracketed
+by two affordances that open the same modal dialog
+(`<SeashellDialog />` — file path
+`EditSeashellDialog.tsx`; export renamed to reflect the
+dual-mode shape):
 
-- Loads the row's full `ShellForm` (including `id` +
-  `version` for optimistic locking) via
-  `GET /api/seashell/form/{id}`.
-- Fetches `FormDefinition` metadata from
-  `GET /api/seashell/form/meta` and renders the fields via
-  `core/react/form`'s `<FormField>` dispatcher + default
-  registry. The `beach` field appears as an MUI
-  `<Autocomplete>` type-ahead (no new UI component was
-  needed; `TypeAheadField` is already shipped in
-  `core/react/form`).
-- Submits via `PUT /api/seashell/form/{id}`. Server-side
-  validation errors (`FormErrorResponse.fieldErrors`) map to
-  RHF per-field errors; optimistic-locking conflicts
-  (`FormConflictErrorResponse`) prompt the user to reload.
-- After a successful PUT, the parent bumps a `refreshTick`
-  so the grid re-fetches the current page (the
-  `useCallback`-wrapped `fetchPage` identity change
-  re-fires the library's internal effect — no library
-  changes required).
+- **Per-row "Edit" button.** Loads the row's full
+  `ShellForm` (including `id` + `version` for optimistic
+  locking) via `GET /api/seashell/form/{id}`; renders via
+  the `<FormField>` dispatcher + default registry; submits
+  via `PUT /api/seashell/form/{id}`. Optimistic-locking
+  conflicts (`FormConflictErrorResponse`) prompt the user
+  to reload.
+- **Top-of-table "Create seashell" toolbar button.**
+  Skips the per-row GET; seeds RHF with create-mode
+  defaults (empty strings, `null` for `size` / `beach`,
+  today's date for `discoveredOn`); submits via
+  `POST /api/seashell/form` with `id` and `version`
+  omitted (server-assigned). The conflict `<Alert>` is
+  suppressed in this mode (no version, no 409 possible).
+
+The dialog parameterises both modes via a `mode: 'edit' |
+'create'` prop and an optional `shellId`; the parent's
+tri-state `dialogState` discriminated union drives both.
+After a successful save in either mode, the parent bumps
+a `refreshTick` so the grid re-fetches the current page
+(the `useCallback`-wrapped `fetchPage` identity change
+re-fires the library's internal effect — no library
+changes required).
 
 The dialog uses an inline RHF `FormProvider` + `useForm`.
 The framework's `<Form>` RHF wrapper is deliberately
@@ -95,8 +101,10 @@ and replace this boilerplate. The beach FK expansion is
 also deferred per the user's "leave it out for now" note;
 the existing `(reference, endpoint, single)` tuple is
 rendered as-is. See
+`dev-log/forms/2026-09-22-create-row-form-dialog.md` for
+the create-mode session narrative and
 `dev-log/pagination/pagination-edit-row-form-dialog.md`
-for the full design rationale.
+for the edit-mode design rationale.
 
 Remaining work for the example: the `core/react/pagination` shared
 library (Session 3) and the consumer page that renders the data
