@@ -13,6 +13,7 @@ End-to-end pagination example spanning BFF, JPA, generator, and React UI.
 - `pagination-server-mui-datagrid-validation.md` — DataGrid validation
 - `pagination-consumer-react-ui.md` — React consumer
 - `pagination-react-ui-dev-task.md` — `dev` / `pnpmDev` Gradle tasks for the example
+- `pagination-edit-row-form-dialog.md` — edit-row modal: MUI `<Dialog>` + `core/react/form`'s `<FormField>` dispatcher + RHF `FormProvider`, wire-up between the DataGrid's per-row "Edit" button and the BFF's `PUT /api/seashell/form/{id}` + `FormErrorResponse` / `FormConflictErrorResponse` mapping. Continuation entries cover the cardinality wire-format fix (`@JsonValue` + `@JsonCreator` on `Cardinality.java`) and the NamedValue argument-order fix (reversed `(Size.X.name(), "Display")` calls in `ShellFormMetadata.size`).
 - `pagination-core-react-pagination.md` — `useSeashellPage` hook
 - `pagination-local-postgres.md` — local Postgres setup
 - `pagination-react-ui-bff-dep-fix.md` — BFF dep fix

@@ -61,6 +61,43 @@ wires `core:spring:form`'s six form endpoints plus a type-ahead
 endpoint under `/api/seashell/form/...` on the `SeaShellForm`
 OpenAPI tag. See "Form endpoints" below.
 
+### Edit-row modal (pagination ↔ forms wire-up)
+
+The MUI X DataGrid in `<PaginationTableDemo />` renders an
+"Edit" button per row. Clicking it opens
+`<EditSeashellDialog />`, which:
+
+- Loads the row's full `ShellForm` (including `id` +
+  `version` for optimistic locking) via
+  `GET /api/seashell/form/{id}`.
+- Fetches `FormDefinition` metadata from
+  `GET /api/seashell/form/meta` and renders the fields via
+  `core/react/form`'s `<FormField>` dispatcher + default
+  registry. The `beach` field appears as an MUI
+  `<Autocomplete>` type-ahead (no new UI component was
+  needed; `TypeAheadField` is already shipped in
+  `core/react/form`).
+- Submits via `PUT /api/seashell/form/{id}`. Server-side
+  validation errors (`FormErrorResponse.fieldErrors`) map to
+  RHF per-field errors; optimistic-locking conflicts
+  (`FormConflictErrorResponse`) prompt the user to reload.
+- After a successful PUT, the parent bumps a `refreshTick`
+  so the grid re-fetches the current page (the
+  `useCallback`-wrapped `fetchPage` identity change
+  re-fires the library's internal effect — no library
+  changes required).
+
+The dialog uses an inline RHF `FormProvider` + `useForm`.
+The framework's `<Form>` RHF wrapper is deliberately
+deferred (see `core/react/form/README.md` "Why no `<Form>`
+wrapper (yet)"); a follow-up session can land the wrapper
+and replace this boilerplate. The beach FK expansion is
+also deferred per the user's "leave it out for now" note;
+the existing `(reference, endpoint, single)` tuple is
+rendered as-is. See
+`dev-log/pagination/pagination-edit-row-form-dialog.md`
+for the full design rationale.
+
 Remaining work for the example: the `core/react/pagination` shared
 library (Session 3) and the consumer page that renders the data
 in an MUI X DataGrid (Session 4). See

@@ -90,3 +90,18 @@ tasks.register('pnpmDev') {
     description = "Alias for 'dev'. Symmetric with 'pnpmBuild'."
     dependsOn devTask
 }
+
+// Treat the benign `[ERR_PNPM_IGNORED_BUILDS]` warning
+// from pnpm 9.5 as exit-0. Without this override,
+// `pnpm install` exits non-zero on every fresh checkout
+// because pnpm refuses to run the `esbuild` and `vite`
+// postinstall scripts by default (a supply-chain
+// hardening measure added in pnpm 9.4). The allow-list
+// lives in `pnpm-workspace.yaml`'s `onlyBuiltDependencies`
+// block, but pnpm 9.5 still exits 1 when the list is
+// present and a dep needs the allow-list; only pnpm 10+
+// honors it as exit-0. Same rationale as
+// `core/react/form/build.gradle` lines 28-32.
+pnpmInstall {
+    ignoreExitValue = true
+}

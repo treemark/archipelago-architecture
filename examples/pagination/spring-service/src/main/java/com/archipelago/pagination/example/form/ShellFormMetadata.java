@@ -97,12 +97,27 @@ public final class ShellFormMetadata {
         // that prefers radio buttons would add ui: {"control":
         // "radio"} and register a RadioRenderer; the framework
         // itself never reads the ui key.
+        //
+        // NamedValue's positional constructor is
+        // (String label, T value) — `label` is what the UI
+        // displays, `value` is what the form submits. For an
+        // enum-backed list the natural mapping is
+        // `label = human-readable`, `value = enum.name()`:
+        // the React <SelectField> renders `label` as the
+        // menu item text and submits `value` (see
+        // core/react/form/src/renderers/SelectField.tsx
+        // lines 58-62). The reverse mapping
+        // (`label = enum.name()`, `value = human-readable`)
+        // would put the enum constant in the dropdown and
+        // the human string in the submit payload — the BFF
+        // would then reject the submit because the Size
+        // enum only accepts "SMALL" / "MEDIUM" / "LARGE".
         fields.put("size", new FormFieldDefinition(
             DataTypes.STRING,
             new ValueSource.ServerValueList("list", List.of(
-                new NamedValue(Size.SMALL.name(),  "Small"),
-                new NamedValue(Size.MEDIUM.name(), "Medium"),
-                new NamedValue(Size.LARGE.name(),  "Large"))),
+                new NamedValue<>("Small",  Size.SMALL.name()),
+                new NamedValue<>("Medium", Size.MEDIUM.name()),
+                new NamedValue<>("Large",  Size.LARGE.name()))),
             Cardinality.SINGLE, true, "Size", null,
             null, null));
 

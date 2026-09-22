@@ -12,3 +12,4 @@ export { HomePage } from './HomePage';
 export { HelloPanel } from './HelloPanel';
 export { PaginationPanel } from './PaginationPanel';
 export { PaginationTableDemo } from './PaginationTableDemo';
+export { EditSeashellDialog } from './EditSeashellDialog';

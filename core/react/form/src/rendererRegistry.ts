@@ -140,6 +140,14 @@ export function readControl(definition: FormFieldDefinition): string | undefined
  * Compute the lookup `RendererKey` for a `FormFieldDefinition`.
  * The dispatcher calls this once per render; the result drives
  * the `getRenderer` lookup.
+ *
+ * <p>The {@code cardinality} value is expected to be lowercase
+ * ({@code "single"} / {@code "multiple"}) on the wire — the
+ * Java `Cardinality` enum's `@JsonValue` method emits lowercase
+ * and `@JsonCreator` accepts both lowercase and legacy
+ * uppercase input. If a consumer's BFF serialises a non-lowercase
+ * cardinality the lookup misses the default registry; the
+ * dispatcher surfaces a "no renderer registered" diagnostic.
  */
 export function rendererKeyFor(definition: FormFieldDefinition): RendererKey {
     const valueSourceKind: ValueSourceKind = definition.valueSource.kind;

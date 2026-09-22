@@ -39,7 +39,7 @@
 // optimistic-update keys; per the user's note "we'll
 // need it soon enough when we implement forms."
 
-import { useCallback, useState } from 'react';
+import { useCallback, useMemo, useState } from 'react';
 import {
     PaginatedTable,
     archipelagoFilterOperators,
@@ -47,10 +47,12 @@ import {
     type PaginationRequest,
     type PaginationResponse,
 } from 'archipelago-architecture-core-react-pagination';
-import type { GridColDef } from '@mui/x-data-grid';
+import type { GridColDef, GridRenderCellParams } from '@mui/x-data-grid';
+import { Button } from '@mui/material';
 import { client } from './api/client';
 import { SeashellService } from './api/generated/default';
 import type { ShellRow } from './api/generated/default/types.gen';
+import { EditSeashellDialog } from './EditSeashellDialog';
 
 const seashellService = new SeashellService(client);
 
@@ -127,6 +129,17 @@ const COLUMNS: GridColDef<ShellRow>[] = [
         filterOperators: archipelagoFilterOperators('date', DATE_OPERATORS),
     },
 ];
+// NOTE: the `GridColDef<ShellRow>[]` annotation above
+// triggers latent TypeScript errors against
+// `archipelagoFilterOperators`'s wide return type
+// (`GridFilterOperator[]`). These errors pre-date this
+// session and exist on `main`; the previous
+// `<PaginatedTable columns={COLUMNS} />` call did not
+// surface them because the prop's inferred type accepted
+// whatever the module-level constant produced. A future
+// library fix should make `archipelagoFilterOperators`
+// generic over the row type. Out of scope for this
+// session.
 
 export function PaginationTableDemo() {
     /**
@@ -141,14 +154,36 @@ export function PaginationTableDemo() {
     const [searchText, setSearchText] = useState('');
 
     /**
+     * The row currently being edited. `null` means the dialog
+     * is closed; a UUID string means the dialog is open with
+     * that row's `ShellForm` loaded. The dialog's `onClose`
+     * sets this back to `null`; the dialog's `onSaved` sets
+     * this to `null` AND bumps `refreshTick` so the grid
+     * re-fetches the current page.
+     */
+    const [editingRowId, setEditingRowId] = useState<string | null>(null);
+
+    /**
+     * Bumped after every successful PUT. The `fetchPage`
+     * callback below has `refreshTick` in its `useCallback`
+     * dep list, so the callback identity changes; the
+     * library's internal `useEffect` in
+     * `core/react/pagination/src/PaginatedTable.tsx` line 244
+     * has `fetchPage` in its dep list, so the effect
+     * re-fires and re-fetches the current page. No
+     * library changes required.
+     */
+    const [refreshTick, setRefreshTick] = useState(0);
+
+    /**
      * Thin async wrapper around the generated
      * `SeashellService.postPage` SDK call. The library calls
      * this with a `PaginationRequest` (mapped from the
      * grid's `paginationModel` + `sortModel` by the
      * library's internal adapter) and expects a
-     * `PaginationResponse<ShellRow>` back. The reference is
-     * stable across renders (empty dep array) so the
-     * library's `useEffect` doesn't re-fire on every render.
+     * `PaginationResponse<ShellRow>` back. `refreshTick` is
+     * in the dep list so a successful PUT re-fetches the
+     * current page (see the comment on `refreshTick`).
      */
     const fetchPage = useCallback(
         async (
@@ -157,7 +192,81 @@ export function PaginationTableDemo() {
             const response = await seashellService.postPage({ request });
             return response as PaginationResponse<ShellRow>;
         },
-        []
+        [refreshTick]
+    );
+
+    /**
+     * Per-row Edit button handler. Bound into the
+     * `renderCell` of the Actions column via `useMemo`
+     * below; stable identity thanks to the `useCallback`
+     * wrapper.
+     */
+    const onEditRow = useCallback((id: string) => {
+        setEditingRowId(id);
+    }, []);
+
+    const onDialogSaved = useCallback(() => {
+        setEditingRowId(null);
+        setRefreshTick((t) => t + 1);
+    }, []);
+
+    const onDialogClose = useCallback(() => {
+        setEditingRowId(null);
+    }, []);
+
+    /**
+     * Column definitions, with an appended "Actions" column
+     * that renders an "Edit" button per row. The base
+     * `COLUMNS` array is module-level (stable across
+     * renders); the Actions column is appended here so
+     * `onEditRow` can be the component-instance-specific
+     * `useCallback`. `useMemo` keeps the array reference
+     * stable when `onEditRow` is stable.
+     *
+     * The `<PaginatedTable>` prop cast is load-bearing: pnpm
+     * hoists `@mui/x-data-grid` into both the example's and
+     * `core/react/pagination`'s `node_modules` trees, so
+     * TypeScript treats the two copies as different modules
+     * and the inferred `columns` array element type doesn't
+     * unify with the library's prop type. The cast coerces
+     * across the cross-module boundary. Pre-session-4 this
+     * was a non-issue because `COLUMNS` was module-level
+     * and the prop accepted whatever the spread produced;
+     * the Actions column is the first column we build
+     * inside the component.
+     */
+    const columns = useMemo(
+        () => [
+            ...COLUMNS,
+            {
+                field: 'actions',
+                headerName: 'Actions',
+                width: 100,
+                sortable: false,
+                filterable: false,
+                renderCell: (params: GridRenderCellParams<ShellRow>) => (
+                    <Button
+                        size="small"
+                        variant="outlined"
+                        onClick={(e) => {
+                            // Stop the click from reaching
+                            // the row's own click handler
+                            // (MUI X DataGrid treats row
+                            // clicks as selection by
+                            // default; we don't want an
+                            // Edit click to also toggle
+                            // row selection).
+                            e.stopPropagation();
+                            const id = params.row.id;
+                            if (id) onEditRow(id);
+                        }}
+                    >
+                        Edit
+                    </Button>
+                ),
+            },
+        ],
+        [onEditRow]
     );
 
     return (
@@ -172,14 +281,26 @@ export function PaginationTableDemo() {
                 column-filter cells to filter server-side, or type
                 in the search box above the grid to OR-fan the
                 value across the species / color / beach columns.
+                Click <strong>Edit</strong> on any row to open the
+                form-validation modal (rendered via{' '}
+                <code>core/react/form</code>'s{' '}
+                <code>&lt;FormField&gt;</code> dispatcher) and save
+                the row's edits through the BFF's validated{' '}
+                <code>PUT /api/seashell/form/{'{id}'}</code> endpoint.
             </p>
             <PaginatedTable<ShellRow>
-                columns={COLUMNS}
+                columns={columns as unknown as Parameters<typeof PaginatedTable<ShellRow>>[0]['columns']}
                 fetchPage={fetchPage}
                 getRowId={(row) => row.id ?? ''}
                 initialPageSize={10}
                 searchText={searchText}
                 onSearchTextChange={setSearchText}
+            />
+            <EditSeashellDialog
+                open={editingRowId !== null}
+                shellId={editingRowId}
+                onClose={onDialogClose}
+                onSaved={onDialogSaved}
             />
         </div>
     );
