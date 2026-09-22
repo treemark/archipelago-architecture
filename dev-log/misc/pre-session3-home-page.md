@@ -31,11 +31,17 @@ Decisions, in-session:
   `main.tsx` (the home page imports it instead). The
   `QueryClientProvider` stays at the root, where the eventual
   `<PaginationPanel />` will need it.
-- **CSS: kebab-case classNames, no new file.** Same convention
-  as `HelloPanel.tsx` (`hello-panel`, `hello-panel__error`).
-  `<HomePage />` adds `home-page`, `home-page__nav`,
-  `home-page__link`, `home-page__link--active`,
-  `pagination-panel`.
+- **CSS: kebab-case classNames, one project-wide stylesheet
+  imported from `main.tsx`.** The pre-Session-3 note originally
+  said "no new file"; the follow-up session
+  (`dev-log/misc/tabs-cosmetic-polish.md`) introduced
+  `src/styles.css` because the home page's nav was rendering
+  as raw inline anchors with no padding — see that file for
+  the rationale. The current vocabulary: `home-page`,
+  `home-page__nav`, `home-page__tab`,
+  `home-page__tab--active`, `home-page__main`,
+  `home-page__landing`. The BEM-ish modifier names are kept
+  tight to the element they modify.
 
 ## Recommended next steps
 

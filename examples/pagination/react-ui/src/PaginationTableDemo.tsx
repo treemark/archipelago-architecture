@@ -57,6 +57,27 @@
 //     for the dialog-side handling and
 //     `dev-log/forms/2026-09-22-create-row-form-dialog.md`
 //     for the session narrative.
+//
+// Per-row Delete (added 2026-09-22):
+//   * The Actions column now carries two `<Button>`s:
+//     Edit (existing) and Delete (new). The Delete button
+//     opens a focused confirm dialog
+//     (`DeleteSeashellDialog.tsx`) — deliberately a
+//     separate component rather than a new `mode` on
+//     `<SeashellDialog />` because the delete UX has no
+//     RHF / metadata / type-ahead / conflict surface; see
+//     the file's own docstring for the full rationale.
+//   * `confirmDelete` is a sibling discriminant union to
+//     `dialogState` so the two dialogs cannot open at the
+//     same time (only one cell row, only one click at a
+//     time). On confirm, the dialog calls
+//     `DELETE /api/seashell/form/{id}` via the generated
+//     `SeaShellFormService.deleteSeashellFormById` and the
+//     parent's `refreshTick` bumps so the row disappears
+//     from the grid on the next page fetch.
+//   * The endpoint already existed from the forms session
+//     (`dev-log/forms/forms-end-to-end-plan.md`); this is
+//     purely consumer-side.
 
 import { useCallback, useMemo, useState } from 'react';
 import {
@@ -72,6 +93,7 @@ import { client } from './api/client';
 import { SeashellService } from './api/generated/default';
 import type { ShellRow } from './api/generated/default/types.gen';
 import { SeashellDialog } from './EditSeashellDialog';
+import { DeleteSeashellDialog } from './DeleteSeashellDialog';
 
 const seashellService = new SeashellService(client);
 
@@ -205,6 +227,21 @@ export function PaginationTableDemo() {
     >({ kind: 'closed' });
 
     /**
+     * Sibling discriminant union for the delete confirm
+     * dialog. Separate from `dialogState` so the two dialogs
+     * cannot open at the same time (the row has only one
+     * Actions cell; one click at a time). The `label`
+     * carries a human-readable identifier (the row's
+     * `species`, falling back to the id) so the confirm body
+     * reads "Delete Species-042?" rather than "Delete
+     * 4f0a…?".
+     */
+    const [confirmDelete, setConfirmDelete] = useState<
+        | { kind: 'closed' }
+        | { kind: 'open'; id: string; label: string }
+    >({ kind: 'closed' });
+
+    /**
      * Bumped after every successful save (edit or create).
      * The `fetchPage` callback below has `refreshTick` in
      * its `useCallback` dep list, so the callback identity
@@ -268,13 +305,53 @@ export function PaginationTableDemo() {
     }, []);
 
     /**
+     * Per-row Delete button handler. Opens the confirm
+     * dialog with a human-readable label (the row's
+     * `species`; falls back to the id when absent). Stable
+     * identity for parity with `onEditRow` / `onCreateRow`.
+     */
+    const onConfirmDeleteRow = useCallback((id: string, label: string) => {
+        setConfirmDelete({ kind: 'open', id, label });
+    }, []);
+
+    const onDeleteDialogClose = useCallback(() => {
+        // Close the dialog AND bump `refreshTick` so any
+        // rows that were evicted server-side (e.g. a
+        // concurrent delete that surfaced as a 404)
+        // disappear from the grid. `setRefreshTick` is
+        // idempotent when the dialog closed cleanly without
+        // a server hit; the cost is one extra re-fetch of
+        // the current page, which is acceptable.
+        setConfirmDelete({ kind: 'closed' });
+        setRefreshTick((t) => t + 1);
+    }, []);
+
+    const onDeleteDialogDeleted = useCallback(() => {
+        // Successful DELETE — close the dialog and bump
+        // `refreshTick` so the row disappears from the grid
+        // on the next page fetch. The dialog itself also
+        // calls `onClose` on success, but we don't rely on
+        // the order: `setConfirmDelete` and `setRefreshTick`
+        // are both idempotent under React's batching.
+        setConfirmDelete({ kind: 'closed' });
+        setRefreshTick((t) => t + 1);
+    }, []);
+
+    /**
      * Column definitions, with an appended "Actions" column
-     * that renders an "Edit" button per row. The base
-     * `COLUMNS` array is module-level (stable across
+     * that renders an "Edit" and a "Delete" button per row.
+     * The base `COLUMNS` array is module-level (stable across
      * renders); the Actions column is appended here so
-     * `onEditRow` can be the component-instance-specific
-     * `useCallback`. `useMemo` keeps the array reference
-     * stable when `onEditRow` is stable.
+     * `onEditRow` and `onConfirmDeleteRow` can be the
+     * component-instance-specific `useCallback`s. `useMemo`
+     * keeps the array reference stable when both handlers
+     * are stable.
+     *
+     * The Actions column is `width: 180` so the two buttons
+     * ("Edit" + "Delete", both `size="small" variant="outlined"`)
+     * fit on one line without truncation at the default MUI
+     * font size. The Delete button uses `color="error"` per
+     * MUI's documented destructive-action affordance.
      *
      * The `<PaginatedTable>` prop cast is load-bearing: pnpm
      * hoists `@mui/x-data-grid` into both the example's and
@@ -294,32 +371,60 @@ export function PaginationTableDemo() {
             {
                 field: 'actions',
                 headerName: 'Actions',
-                width: 100,
+                width: 180,
                 sortable: false,
                 filterable: false,
-                renderCell: (params: GridRenderCellParams<ShellRow>) => (
-                    <Button
-                        size="small"
-                        variant="outlined"
-                        onClick={(e) => {
-                            // Stop the click from reaching
-                            // the row's own click handler
-                            // (MUI X DataGrid treats row
-                            // clicks as selection by
-                            // default; we don't want an
-                            // Edit click to also toggle
-                            // row selection).
-                            e.stopPropagation();
-                            const id = params.row.id;
-                            if (id) onEditRow(id);
-                        }}
-                    >
-                        Edit
-                    </Button>
-                ),
+                renderCell: (params: GridRenderCellParams<ShellRow>) => {
+                    const id = params.row.id;
+                    // Human-readable label for the confirm
+                    // dialog body. Prefer the row's
+                    // `species`; fall back to the id when
+                    // the row hasn't loaded yet (defensive
+                    // — the grid only renders loaded
+                    // rows, but the type is `string |
+                    // undefined`).
+                    const label =
+                        params.row.species ?? params.row.id ?? '';
+                    if (!id) return null;
+                    return (
+                        <Stack direction="row" spacing={0.5}>
+                            <Button
+                                size="small"
+                                variant="outlined"
+                                onClick={(e) => {
+                                    // Stop the click from
+                                    // reaching the row's
+                                    // own click handler
+                                    // (MUI X DataGrid
+                                    // treats row clicks
+                                    // as selection by
+                                    // default; we don't
+                                    // want an Edit click
+                                    // to also toggle row
+                                    // selection).
+                                    e.stopPropagation();
+                                    onEditRow(id);
+                                }}
+                            >
+                                Edit
+                            </Button>
+                            <Button
+                                size="small"
+                                variant="outlined"
+                                color="error"
+                                onClick={(e) => {
+                                    e.stopPropagation();
+                                    onConfirmDeleteRow(id, label);
+                                }}
+                            >
+                                Delete
+                            </Button>
+                        </Stack>
+                    );
+                },
             },
         ],
-        [onEditRow]
+        [onEditRow, onConfirmDeleteRow]
     );
 
     return (
@@ -343,7 +448,10 @@ export function PaginationTableDemo() {
                 click <strong>Edit</strong> on any row to open the
                 same modal in edit mode (saves through{' '}
                 <code>PUT /api/seashell/form/{'{id}'}</code> with
-                optimistic locking).
+                optimistic locking); click <strong>Delete</strong> on
+                any row to open a confirm dialog that calls{' '}
+                <code>DELETE /api/seashell/form/{'{id}'}</code> and
+                refreshes the grid.
             </p>
             <Stack
                 direction="row"
@@ -372,6 +480,13 @@ export function PaginationTableDemo() {
                 shellId={dialogState.kind === 'edit' ? dialogState.id : undefined}
                 onClose={onDialogClose}
                 onSaved={onDialogSaved}
+            />
+            <DeleteSeashellDialog
+                open={confirmDelete.kind === 'open'}
+                shellId={confirmDelete.kind === 'open' ? confirmDelete.id : undefined}
+                shellLabel={confirmDelete.kind === 'open' ? confirmDelete.label : ''}
+                onClose={onDeleteDialogClose}
+                onDeleted={onDeleteDialogDeleted}
             />
         </div>
     );

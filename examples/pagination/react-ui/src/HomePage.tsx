@@ -83,8 +83,8 @@ function NavLink({
 }) {
     const isActive = route === currentRoute;
     const className = isActive
-        ? 'home-page__link home-page__link--active'
-        : 'home-page__link';
+        ? 'home-page__tab home-page__tab--active'
+        : 'home-page__tab';
     return (
         <a className={className} href={`#/${route || ''}`}>
             {label}

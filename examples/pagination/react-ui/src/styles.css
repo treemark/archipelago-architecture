@@ -1,0 +1,141 @@
+/*
+ * styles.css — single shared stylesheet for the pagination
+ * example's react-ui dev shell.
+ *
+ * Originally there were no CSS files in the project: the
+ * pre-Session-3 home page rendered its nav as three
+ * inline anchors with the browser's default styling (no
+ * padding, links running into each other). That was
+ * intentional — see the "no new file" note in
+ * dev-log/misc/pre-session3-home-page.md — but it produced
+ * a layout that looked unfinished once the rest of the
+ * UI (DataGrid, Dialog, MUI buttons) came online.
+ *
+ * The dev-log entry that superseded that decision is
+ * dev-log/misc/tabs-cosmetic-polish.md. The rule of thumb
+ * from this point on: kebab-case BEM-ish class names live
+ * here, not inline, and this file is imported exactly
+ * once from src/main.tsx so a Vite prod build inlines it
+ * into the CSS bundle.
+ *
+ * What this file styles right now:
+ *   - .home-page                — root wrapper (just a
+ *                                 sensible max-width).
+ *   - .home-page__nav           — the 3-item tab row.
+ *   - .home-page__tab           — a single tab anchor.
+ *   - .home-page__tab--active   — the selected tab.
+ *   - .home-page__main          — the panel area below
+ *                                 the tabs.
+ *   - .home-page__landing       — the landing section
+ *                                 copy.
+ *
+ * Palette is deliberately restrained: a neutral grey
+ * row, a single accent colour that is reused for the
+ * active border-bottom and the active text, plus
+ * soft hover and focus-visible cues. Nothing in here
+ * assumes a particular theme — it should read sensibly
+ * against MUI's default light theme.
+ */
+
+.home-page {
+    max-width: 960px;
+    margin: 0 auto;
+    padding: 24px 16px 48px;
+    font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI',
+        Roboto, Oxygen, Ubuntu, Cantarell, 'Helvetica Neue',
+        sans-serif;
+    color: #1f2933;
+}
+
+/* Row container. Just a flex line; the visual styling
+ * lives on each .home-page__tab so the row itself stays
+ * minimal and predictable. */
+.home-page__nav {
+    display: flex;
+    gap: 2px;          /* hairline gap so the borders blend */
+    align-items: stretch;
+    border-bottom: 1px solid #d6dce5;
+    margin-bottom: 24px;
+}
+
+/* A single tab — looks like a button with a flat bottom
+ * and rounded top. The 2px transparent bottom border is
+ * reserved so the active state can flip it to the accent
+ * colour without the row shifting height. */
+.home-page__tab {
+    display: inline-flex;
+    align-items: center;
+    padding: 10px 18px;
+    border: 1px solid transparent;
+    border-bottom: 2px solid transparent;
+    border-top-left-radius: 6px;
+    border-top-right-radius: 6px;
+    background: transparent;
+    color: #52606d;
+    text-decoration: none;
+    font-size: 0.95rem;
+    font-weight: 500;
+    line-height: 1.2;
+    cursor: pointer;
+    transition:
+        background-color 120ms ease,
+        color 120ms ease,
+        border-color 120ms ease;
+}
+
+.home-page__tab:hover {
+    background: #eef1f6;
+    color: #1f2933;
+}
+
+/* Keyboard focus — match the accent used by the active
+ * tab so the cue and the highlight come from the same
+ * source. */
+.home-page__tab:focus-visible {
+    outline: 2px solid #2563eb;
+    outline-offset: 2px;
+}
+
+/* The selected tab. Same height/shape as inactive tabs,
+ * but flips the bottom border to the accent colour and
+ * gets a slightly stronger background so the highlight
+ * reads at a glance. */
+.home-page__tab--active {
+    background: #ffffff;
+    color: #2563eb;
+    border-color: #d6dce5 #d6dce5 transparent;
+    border-bottom-color: #2563eb;
+    font-weight: 600;
+}
+
+/* Anchor visited/active overrides — without these,
+ * the user's browser would render an active or visited
+ * tab in the OS default (typically purple) and fight
+ * with the accent colour above. */
+.home-page__tab,
+.home-page__tab:hover,
+.home-page__tab:focus,
+.home-page__tab:visited {
+    text-decoration: none;
+}
+
+/* Panel area. No border, no background — the tabs
+ * carry the chrome; this is just a content slot. */
+.home-page__main {
+    padding: 8px 4px;
+}
+
+/* Landing copy. Keeps the same vertical rhythm as the
+ * other panels so switching views doesn't shift the
+ * page. */
+.home-page__landing h1 {
+    margin: 0 0 12px;
+    font-size: 1.5rem;
+    font-weight: 600;
+}
+
+.home-page__landing p {
+    margin: 0;
+    line-height: 1.55;
+    color: #3e4c59;
+}
