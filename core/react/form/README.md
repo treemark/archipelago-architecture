@@ -12,14 +12,14 @@ contract): it does not import from any consumer's generated SDK.
 |------|------|
 | `src/types.ts` | The wire types (`FormDefinition`, `FormFieldDefinition`, `ValueSource` discriminated union, `Cardinality`, `Constraints`, `NamedValue`, `FieldError`, `FormErrorResponse`, `FormConflictErrorResponse`). Mirrors the Java record shapes in `core/spring/form/src/main/java/.../model/` verbatim. |
 | `src/rendererRegistry.ts` | The lookup key (`RendererKey`), the registry (`RendererRegistry` = `Map<string, FieldRenderer>`), the `getRenderer` / `registerRenderer` / `rendererKeyFor` / `readControl` helpers. |
-| `src/renderers/TextField.tsx` | Default renderer for `(string\|number\|date, free, single)` — an MUI `<TextField>` with `type` driven by `dataType`. |
+| `src/renderers/TextField.tsx` | Default renderer for `(string\|number\|integer\|date\|time\|datetime, free, single)` — an MUI `<TextField>` with `type` driven by `dataType`. |
 | `src/renderers/BooleanField.tsx` | Default renderer for `(boolean, free, single)` — an MUI `<Switch>`. |
 | `src/renderers/SelectField.tsx` | Default renderer for `(string, list, single)` — an MUI `<TextField select>` with options from the `NamedValue` list. |
 | `src/renderers/MultiSelectField.tsx` | Default renderer for `(string, list, multiple)` — an MUI `<TextField select multiple>`. |
 | `src/renderers/TypeAheadField.tsx` | Default renderer for `(reference, endpoint, single\|multiple)` — an MUI `<Autocomplete>` that debounces and fetches through the consumer-supplied `fetchTypeAheadFor` prop. |
 | `src/FormField.tsx` | The per-field dispatcher. Wires the registry lookup, the RHF `Controller`, the label, the required-asterisk, the placeholder, and the server-side error plumbing. |
 | `src/index.ts` | The public surface. Re-exports the types, the registry helpers, the renderer primitives, the dispatcher, and the `createDefaultRegistry` builder. |
-| `src/test/registry.test.ts` | Vitest unit tests for the registry: the ten-tuple coverage, the `ui["control"]` extension path, the fallthrough safety net, the unmapped-tuple error. |
+| `src/test/registry.test.ts` | Vitest unit tests for the registry: the thirteen-tuple coverage, the `ui["control"]` extension path, the fallthrough safety net, the unmapped-tuple error. |
 | `src/test/renderers/TextField.test.tsx` | RTL + jsdom tests for the `<TextField>` renderer: label, required-asterisk, placeholder, error, maxLength, dataType-driven type, number parsing. |
 
 ## The renderer registry
@@ -29,7 +29,7 @@ that describe a field:
 
 ```ts
 interface RendererKey {
-    dataType: string;          // string / number / boolean / date / reference / consumer-defined
+    dataType: string;          // string / number / integer / boolean / date / time / datetime / reference / consumer-defined
     valueSourceKind: 'free' | 'list' | 'endpoint';
     cardinality: 'single' | 'multiple';
     control?: string;          // read from ui["control"] — optional discriminator
@@ -41,7 +41,7 @@ first, then `(dataType, valueSourceKind, cardinality)` for the
 default. A miss on both is a programming error and the dispatcher
 renders a `role="alert"` diagnostic with the missing tuple.
 
-## The ten framework-rendered tuples
+## The thirteen framework-rendered tuples
 
 `createDefaultRegistry()` ships renderers for:
 
@@ -49,14 +49,17 @@ renders a `role="alert"` diagnostic with the missing tuple.
 |---|----------|-----------------|-------------|----------|
 | 1 | `string` | `free` | `single` | `<TextField>` |
 | 2 | `number` | `free` | `single` | `<TextField>` |
-| 3 | `date` | `free` | `single` | `<TextField type="date">` |
-| 4 | `boolean` | `free` | `single` | `<BooleanField>` (MUI Switch) |
-| 5 | `string` | `list` | `single` | `<SelectField>` (MUI TextField select) |
-| 6 | `string` | `list` | `multiple` | `<MultiSelectField>` (MUI TextField select multiple) |
-| 7 | `number` | `free` | `multiple` | `<TextField>` (delegated; future chip-group variant) |
-| 8 | `boolean` | `free` | `multiple` | `<BooleanField>` (delegated; future checkbox-group) |
-| 9 | `reference` | `endpoint` | `single` | `<TypeAheadField>` (MUI Autocomplete) |
-| 10 | `reference` | `endpoint` | `multiple` | `<TypeAheadField>` (delegated; future chip-X variant) |
+| 3 | `integer` | `free` | `single` | `<TextField type="number" step={1}>` |
+| 4 | `date` | `free` | `single` | `<TextField type="date">` |
+| 5 | `time` | `free` | `single` | `<TextField type="time">` (no timezone) |
+| 6 | `datetime` | `free` | `single` | `<TextField type="datetime-local">` (no timezone) |
+| 7 | `boolean` | `free` | `single` | `<BooleanField>` (MUI Switch) |
+| 8 | `string` | `list` | `single` | `<SelectField>` (MUI TextField select) |
+| 9 | `string` | `list` | `multiple` | `<MultiSelectField>` (MUI TextField select multiple) |
+| 10 | `number` | `free` | `multiple` | `<TextField>` (delegated; future chip-group variant) |
+| 11 | `boolean` | `free` | `multiple` | `<BooleanField>` (delegated; future checkbox-group) |
+| 12 | `reference` | `endpoint` | `single` | `<TypeAheadField>` (MUI Autocomplete) |
+| 13 | `reference` | `endpoint` | `multiple` | `<TypeAheadField>` (delegated; future chip-X variant) |
 
 Note: prior to the `FixedValueList`-removal session, the
 framework also shipped entries for `(string, fixed, single)`
@@ -256,4 +259,9 @@ constraint.
   `valueSource` / `cardinality` / `ui` model.
 - `dev-log/forms/2026-08-29-react-renderer-registry.md` — the
   session progress file for this library's first landing.
+- `dev-log/forms/2026-09-22-extend-datatypes-integer-time-datetime.md` —
+  the session that added `integer`, `time`, and `datetime` to
+  the framework's `DataType` set (this library's
+  `DataType` union, the `createDefaultRegistry` default
+  renderers, and the `<TextField>` type + parse dispatch).
 

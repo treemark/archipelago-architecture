@@ -13,7 +13,13 @@ import com.fasterxml.jackson.annotation.JsonInclude;
  * <p>Constraint applicability:
  * <ul>
  *   <li>{@code maxLength} — {@code string} only.</li>
- *   <li>{@code min}, {@code max}, {@code integer} — {@code number} only.</li>
+ *   <li>{@code min}, {@code max}, {@code integer} — {@code number}
+ *       only. The {@code integer} flag is redundant for a field
+ *       whose {@code dataType} is the framework's
+ *       {@link DataTypes#INTEGER} constant (the type carries the
+ *       meaning) and is only meaningful on a {@code number} field
+ *       that the consumer wants constrained to whole-number
+ *       values.</li>
  *   <li>{@code pattern} — {@code string} only (regex).</li>
  * </ul>
  *

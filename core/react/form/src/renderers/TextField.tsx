@@ -25,9 +25,20 @@ import type { FieldRendererProps } from '../rendererRegistry';
  *   * `number` → `Number(value)` (or `null` when empty, so
  *     RHF's `register` produces `undefined` for the form
  *     payload, matching the server's `@NotNull` semantics).
+ *   * `integer` → `Number.parseInt(value, 10)` (or `null`
+ *     when empty or unparseable). Whole-number coercion; the
+ *     UI's `step={1}` constraint prevents fractional input
+ *     but a defensive parse covers pasted values.
  *   * `date` → the raw `string` (the `type="date"` input
  *     emits an ISO-8601 `YYYY-MM-DD` string, which is what
  *     `LocalDate.parse` expects on the server).
+ *   * `time` → the raw `string` (the `type="time"` input
+ *     emits `HH:MM` or `HH:MM:SS`). No timezone; see
+ *     `DataTypes` Javadoc.
+ *   * `datetime` → the raw `string` (the
+ *     `type="datetime-local"` input emits
+ *     `YYYY-MM-DDTHH:MM[:SS]`). No timezone; see `DataTypes`
+ *     Javadoc.
  *   * `string` (or unknown) → the raw `string`.
  *
  * The server's Jakarta `@NotBlank` / `@NotNull` runs on the
@@ -35,10 +46,14 @@ import type { FieldRendererProps } from '../rendererRegistry';
  */
 function parseValue(raw: string, dataType: string): unknown {
     if (raw === '') {
-        return dataType === 'number' ? null : '';
+        return dataType === 'number' || dataType === 'integer' ? null : '';
     }
     if (dataType === 'number') {
         const n = Number(raw);
+        return Number.isNaN(n) ? null : n;
+    }
+    if (dataType === 'integer') {
+        const n = Number.parseInt(raw, 10);
         return Number.isNaN(n) ? null : n;
     }
     return raw;
@@ -49,10 +64,23 @@ export function TextField(props: FieldRendererProps): JSX.Element {
     const { dataType, label, placeholder, required, constraints } = definition;
 
     // Map the framework dataType to MUI's TextField `type` prop.
-    // `date` → type="date" (native date picker; no extra dep).
+    // `date` → type="date" (native date picker).
+    // `time` → type="time" (native time-of-day picker; no date,
+    //   no timezone).
+    // `datetime` → type="datetime-local" (native date + time
+    //   picker; no timezone).
     // `number` → type="number" (numeric keyboard on mobile).
+    // `integer` → type="number" with step={1} (whole-number step
+    //   to guide the UI's increment controls; the parse path
+    //   still defensively truncates fractional input).
     // `string` (and unknown) → type="text".
-    const inputType = dataType === 'date' || dataType === 'number' ? dataType : 'text';
+    const inputType =
+        dataType === 'date' ? 'date' :
+        dataType === 'time' ? 'time' :
+        dataType === 'datetime' ? 'datetime-local' :
+        dataType === 'number' || dataType === 'integer' ? 'number' :
+        'text';
+    const integerStep = dataType === 'integer' ? { step: 1 } : {};
 
     // Read the input-affordance hints from Constraints. Null / undefined
     // values are dropped (MUI treats them as "no constraint"). The
@@ -76,6 +104,7 @@ export function TextField(props: FieldRendererProps): JSX.Element {
             inputProps={{
                 ...(maxLength !== undefined ? { maxLength } : {}),
                 ...(pattern !== undefined && inputType === 'text' ? { pattern } : {}),
+                ...integerStep,
             }}
             onChange={(e) => onChange(parseValue(e.target.value, dataType))}
         />

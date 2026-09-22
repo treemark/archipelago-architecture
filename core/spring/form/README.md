@@ -20,7 +20,7 @@ example.
 |-------------------|------|
 | `FormDefinition<F>` | Per-resource metadata record. Wire shape: `{ fields: { fieldName: FormFieldDefinition } }`. Returned by `GET /api/<resource>/meta`. |
 | `FormFieldDefinition` | Per-field metadata. Carries the four orthogonal axes (`dataType`, `valueSource`, `cardinality`, `ui`) plus the framework-validated `required` / `label` / `placeholder` / `constraints` fields. See [The four-axes model](#the-four-axes-model) below. |
-| `DataTypes` | Constants class for the five framework-recognised `dataType` values (`string`, `number`, `boolean`, `date`, `reference`). |
+| `DataTypes` | Constants class for the eight framework-recognised `dataType` values (`string`, `number`, `integer`, `boolean`, `date`, `time`, `datetime`, `reference`). |
 | `Cardinality` | Enum (`SINGLE` / `MULTIPLE`). Uniform across all `dataType` values. |
 | `ValueSource` | Sealed interface (closed `permits` clause). Three framework-owned shapes: `FreeValue`, `ServerValueList`, `EndpointValue`. Annotated with `@JsonTypeInfo(property = "kind", visible = true)` + `@JsonSubTypes` so Jackson writes a `"kind"` discriminator on the wire; the OpenAPI generator emits a `ValueSource` schema with a real `properties` block and the React SDK gets a discriminated union rather than `Record<string, never>`. The `kind` is a record component on each subtype, with a compact-constructor assertion that the value matches the subtype (`"free"`, `"list"`, `"endpoint"`). |
 | `NamedValue` | `record NamedValue(String value, String label, Integer order)` — the framework-agnostic option triple. |
@@ -450,6 +450,12 @@ convention via `archipelago.spring-lib`. Bump the version in
 - `dev-log/forms-end-to-end-plan.md` — the master plan for
   the form work, including the "Concurrent cleanup:
   `LongVersionedEntity` removal" rationale.
+- `dev-log/forms/2026-09-22-extend-datatypes-integer-time-datetime.md` —
+  the session that added `integer`, `time`, and `datetime`
+  to the framework's `DataTypes` set (the constants class,
+  the `Cardinality` and `Constraints` Javadoc counts, the
+  React `DataType` union, the default registry, the
+  `<TextField>` type + parse dispatch, and the unit tests).
 
   auto-discovers the handler from any consumer's classpath.
 - Consumers depend on `core/spring/form` and own their

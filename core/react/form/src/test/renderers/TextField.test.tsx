@@ -196,5 +196,91 @@ describe('<TextField>', () => {
         const input = screen.getByLabelText('Discovered on') as HTMLInputElement;
         expect(input.type).toBe('date');
     });
+
+    it('uses type="time" for dataType: "time"', () => {
+        const definition: FormFieldDefinition = {
+            dataType: 'time',
+            valueSource: { kind: 'free' },
+            cardinality: 'single',
+            required: false,
+            label: 'Closes at',
+        };
+        render(<Harness definition={definition} />);
+        const input = screen.getByLabelText('Closes at') as HTMLInputElement;
+        expect(input.type).toBe('time');
+    });
+
+    it('uses type="datetime-local" for dataType: "datetime"', () => {
+        const definition: FormFieldDefinition = {
+            dataType: 'datetime',
+            valueSource: { kind: 'free' },
+            cardinality: 'single',
+            required: false,
+            label: 'Starts at',
+        };
+        render(<Harness definition={definition} />);
+        const input = screen.getByLabelText('Starts at') as HTMLInputElement;
+        expect(input.type).toBe('datetime-local');
+    });
+
+    it('uses type="number" with step=1 for dataType: "integer"', () => {
+        const definition: FormFieldDefinition = {
+            dataType: 'integer',
+            valueSource: { kind: 'free' },
+            cardinality: 'single',
+            required: false,
+            label: 'Quantity',
+        };
+        render(<Harness definition={definition} />);
+        const input = screen.getByLabelText('Quantity') as HTMLInputElement;
+        expect(input.type).toBe('number');
+        expect(input.step).toBe('1');
+    });
+
+    it('emits a parsed integer on change for dataType: "integer"', () => {
+        const onChange = vi.fn();
+        const definition: FormFieldDefinition = {
+            dataType: 'integer',
+            valueSource: { kind: 'free' },
+            cardinality: 'single',
+            required: false,
+            label: 'Quantity',
+        };
+        render(
+            <Harness
+                definition={definition}
+                onChange={onChange}
+            />
+        );
+        const input = screen.getByLabelText('Quantity') as HTMLInputElement;
+        fireEvent.change(input, { target: { value: '42' } });
+        expect(onChange).toHaveBeenCalledWith(42);
+    });
+
+    it('emits null on empty input for dataType: "integer" (not NaN)', () => {
+        const onChange = vi.fn();
+        const definition: FormFieldDefinition = {
+            dataType: 'integer',
+            valueSource: { kind: 'free' },
+            cardinality: 'single',
+            required: false,
+            label: 'Quantity',
+        };
+        // Start with a non-empty value so the change to ""
+        // actually fires a change event (jsdom, like browsers,
+        // does not fire `change` when the new value equals
+        // the current value).
+        render(
+            <Harness
+                definition={definition}
+                defaultValue={5}
+                onChange={onChange}
+            />
+        );
+        const input = screen.getByLabelText('Quantity') as HTMLInputElement;
+        expect(input.value).toBe('5');
+        fireEvent.change(input, { target: { value: '' } });
+        expect(onChange).toHaveBeenCalledWith(null);
+    });
 });
 

@@ -1,7 +1,7 @@
 // registry.test.ts — unit tests for the renderer registry.
 //
 // What this covers:
-//   1. The default registry maps each of the ten common
+//   1. The default registry maps each of the thirteen common
 //      `(dataType, valueSourceKind, cardinality)` tuples to
 //      the right framework renderer (string/free/single →
 //      TextField, string/list/single → SelectField, etc).
@@ -42,7 +42,7 @@ function makeDefinition(
 }
 
 describe('createDefaultRegistry', () => {
-    it('maps each of the ten common tuples to a renderer', () => {
+    it('maps each of the thirteen common tuples to a renderer', () => {
         const registry = createDefaultRegistry();
 
         // string × free × single — TextField
@@ -55,9 +55,26 @@ describe('createDefaultRegistry', () => {
             dataType: 'number', valueSource: { kind: 'free' }, cardinality: 'single',
         }))).toBeDefined();
 
+        // integer × free × single — TextField (same renderer as
+        // `number`; the renderer dispatches by dataType for
+        // step + parse).
+        expect(getRenderer(registry, makeDefinition({
+            dataType: 'integer', valueSource: { kind: 'free' }, cardinality: 'single',
+        }))).toBeDefined();
+
         // date × free × single — TextField
         expect(getRenderer(registry, makeDefinition({
             dataType: 'date', valueSource: { kind: 'free' }, cardinality: 'single',
+        }))).toBeDefined();
+
+        // time × free × single — TextField (native time-of-day picker).
+        expect(getRenderer(registry, makeDefinition({
+            dataType: 'time', valueSource: { kind: 'free' }, cardinality: 'single',
+        }))).toBeDefined();
+
+        // datetime × free × single — TextField (native date+time picker).
+        expect(getRenderer(registry, makeDefinition({
+            dataType: 'datetime', valueSource: { kind: 'free' }, cardinality: 'single',
         }))).toBeDefined();
 
         // boolean × free × single — BooleanField

@@ -81,17 +81,20 @@ export type { FormFieldProps } from './FormField';
 
 
 /**
- * Build the default renderer registry — the ten common
+ * Build the default renderer registry — the thirteen common
  * `(dataType, valueSourceKind, cardinality)` tuples the
  * framework ships renderers for. Consumers extend this
  * registry with `registerRenderer` (see
  * `dev-log/forms/2026-08-29-react-renderer-registry.md` for
  * the extension path examples).
  *
- * The ten entries are:
+ * The thirteen entries are:
  *   * string × free × single
  *   * number × free × single
+ *   * integer × free × single
  *   * date × free × single
+ *   * time × free × single
+ *   * datetime × free × single
  *   * boolean × free × single
  *   * string × list × single
  *   * string × list × multiple
@@ -114,6 +117,10 @@ export type { FormFieldProps } from './FormField';
  * chip-group, a `reference × endpoint × multiple` chip
  * editor). A consumer that needs one registers a custom
  * renderer via the `ui["control"]` extension path.
+ *
+ * Note: `time` and `datetime` mirror the HTML native pickers
+ * and carry no timezone information. See the Java `DataTypes`
+ * Javadoc for the caveat.
  */
 export function createDefaultRegistry(): RendererRegistry {
     const registry: RendererRegistry = new Map();
@@ -132,9 +139,37 @@ export function createDefaultRegistry(): RendererRegistry {
         cardinality: 'single',
     }, TextField);
 
+    // integer, free, single — the integer input. Same TextField
+    // renderer as `number`; the renderer sets `step={1}` and
+    // parses via `Number.parseInt` when the dataType is
+    // `integer`.
+    registerRenderer(registry, {
+        dataType: 'integer',
+        valueSourceKind: 'free',
+        cardinality: 'single',
+    }, TextField);
+
     // date, free, single — the native date input.
     registerRenderer(registry, {
         dataType: 'date',
+        valueSourceKind: 'free',
+        cardinality: 'single',
+    }, TextField);
+
+    // time, free, single — the native time-of-day input.
+    // No timezone (the HTML `type="time"` picker carries
+    // none). See `DataTypes` Javadoc.
+    registerRenderer(registry, {
+        dataType: 'time',
+        valueSourceKind: 'free',
+        cardinality: 'single',
+    }, TextField);
+
+    // datetime, free, single — the native date + time input.
+    // No timezone (the HTML `type="datetime-local"` picker
+    // carries none). See `DataTypes` Javadoc.
+    registerRenderer(registry, {
+        dataType: 'datetime',
         valueSourceKind: 'free',
         cardinality: 'single',
     }, TextField);

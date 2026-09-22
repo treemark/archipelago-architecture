@@ -2,7 +2,7 @@ package com.archipelago.core.form.model;
 
 /**
  * How many values a {@link FormFieldDefinition} carries. Uniform
- * across all five {@link DataTypes} — the field is always present
+ * across all eight {@link DataTypes} — the field is always present
  * on the wire and always one of these two values, so the
  * framework can document and the consumer can rely on a single
  * shape.

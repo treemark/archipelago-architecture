@@ -21,7 +21,8 @@ import java.util.Map;
  *       in {@link DataTypes}, or a consumer-defined string
  *       the BFF's validator understands. Framework-validated
  *       strings: {@code "string"}, {@code "number"},
- *       {@code "boolean"}, {@code "date"},
+ *       {@code "integer"}, {@code "boolean"}, {@code "date"},
+ *       {@code "time"}, {@code "datetime"},
  *       {@code "reference"}.</li>
  *   <li><b>{@code valueSource}</b> — where the valid values
  *       come from. A {@link ValueSource}; see its Javadoc for
@@ -31,7 +32,7 @@ import java.util.Map;
  *       React library's renderer registry covers the rest.</li>
  *   <li><b>{@code cardinality}</b> — how many values the
  *       field carries. {@link Cardinality#SINGLE} (default) or
- *       {@link Cardinality#MULTIPLE}. Uniform across all five
+ *       {@link Cardinality#MULTIPLE}. Uniform across all eight
  *       {@link DataTypes}; see {@link Cardinality} for the
  *       rationale.</li>
  *   <li><b>{@code ui}</b> — opaque consumer-defined hints

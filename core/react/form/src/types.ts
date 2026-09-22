@@ -25,12 +25,22 @@
  * Wire values are lowercase to match JSON Schema conventions
  * (string, number, boolean, date) and the Java `DataTypes`
  * constants verbatim.
+ *
+ * The `time` and `datetime` values mirror the HTML native pickers
+ * (`<input type="time">` / `<input type="datetime-local">`) and
+ * carry no timezone information. See the Java `DataTypes` class
+ * Javadoc for the timezone caveat and the recommended consumer
+ * pattern for tz-aware fields (model as `string` with a `pattern`
+ * constraint and register a custom renderer).
  */
 export type DataType =
     | 'string'
     | 'number'
+    | 'integer'
     | 'boolean'
     | 'date'
+    | 'time'
+    | 'datetime'
     | 'reference';
 
 /**
