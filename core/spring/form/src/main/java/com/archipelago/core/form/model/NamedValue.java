@@ -18,12 +18,9 @@ import com.fasterxml.jackson.annotation.JsonInclude;
  * shows. {@code order} is the display order; ties break
  * arbitrarily.
  *
- * @param value the value submitted with the form. Opaque.
  * @param label the human-readable label the UI renders.
- * @param order display order (lower first). Nullable; when
- *              {@code null} the list order in the parent
- *              record is the display order.
+ * @param value the value submitted with the form. Opaque.
  */
 @JsonInclude(JsonInclude.Include.NON_NULL)
-public record NamedValue(String value, String label, Integer order) {
+public record  NamedValue<T>(String label, T value) {
 }

@@ -47,13 +47,11 @@ import java.util.List;
 @JsonTypeInfo(use = JsonTypeInfo.Id.NAME, property = "kind", visible = true)
 @JsonSubTypes({
     @JsonSubTypes.Type(value = ValueSource.FreeValue.class,        name = "free"),
-    @JsonSubTypes.Type(value = ValueSource.FixedValueList.class,   name = "fixed"),
     @JsonSubTypes.Type(value = ValueSource.ServerValueList.class,  name = "list"),
     @JsonSubTypes.Type(value = ValueSource.EndpointValue.class,    name = "endpoint"),
 })
 public sealed interface ValueSource
         permits ValueSource.FreeValue,
-                ValueSource.FixedValueList,
                 ValueSource.ServerValueList,
                 ValueSource.EndpointValue {
 

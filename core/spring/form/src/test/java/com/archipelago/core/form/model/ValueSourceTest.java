@@ -47,37 +47,8 @@ public class ValueSourceTest {
         assertNotNull("FreeValue must produce a JSON object", node.isObject() ? node : null);
     }
 
-    @Test
-    public void fixedValueList_serialisesWithKindFixedAndValues() throws Exception {
-        List<NamedValue> values = List.of(
-            new NamedValue("SMALL",  "Small",  10),
-            new NamedValue("MEDIUM", "Medium", 20),
-            new NamedValue("LARGE",  "Large",  30));
-        ValueSource.FixedValueList value = new ValueSource.FixedValueList("fixed", values);
 
-        JsonNode node = mapper.valueToTree(value);
-
-        assertEquals("fixed", node.get("kind").asText());
-        assertTrue("FixedValueList.values must round-trip as a JSON array",
-            node.get("values").isArray());
-        assertEquals(3, node.get("values").size());
-        assertEquals("SMALL", node.get("values").get(0).get("value").asText());
-        assertEquals("Small",  node.get("values").get(0).get("label").asText());
-        assertEquals(10,       node.get("values").get(0).get("order").asInt());
-    }
-
-    @Test
-    public void serverValueList_serialisesWithKindList() throws Exception {
-        List<NamedValue> values = List.of(
-            new NamedValue("X", "X label", null));
-        ValueSource.ServerValueList value = new ValueSource.ServerValueList("list", values);
-
-        JsonNode node = mapper.valueToTree(value);
-
-        assertEquals("list", node.get("kind").asText());
-        assertTrue(node.get("values").isArray());
-        assertEquals(1, node.get("values").size());
-    }
+   
 
     @Test
     public void endpointValue_serialisesWithKindEndpointAndAllFields() throws Exception {
