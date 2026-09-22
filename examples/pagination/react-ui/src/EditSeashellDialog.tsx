@@ -502,15 +502,22 @@ export function SeashellDialog(props: SeashellDialogProps): JSX.Element {
             }));
             onSaved();
         } catch (err: unknown) {
-            const error = err as {
-                error?: { value?: unknown };
-                message?: string;
-            };
-            const value = error?.error?.value;
-
-            if (isFormErrorResponse(value)) {
+            // `openapi-fetch` returns `{ error: <parsed body>, response }`
+            // on non-2xx (see `openapi-fetch/dist/index.js` lines
+            // 244-250: `error = JSON.parse(error)`), and the
+            // generated SDK does `throw response.error;`. So the
+            // caught `err` IS the parsed envelope itself — not a
+            // wrapper around it. The type guards
+            // (`isFormErrorResponse`, `isFormConflictErrorResponse`)
+            // narrow on the envelope's `error` discriminator, so
+            // we pass `err` directly. (A previous version of this
+            // block read `err.error.value`, which is the string
+            // `"form_validation"` indexed as `undefined` — the
+            // per-field mapping silently no-op'd and only the
+            // envelope's `message` reached the top alert.)
+            if (isFormErrorResponse(err)) {
                 setState((prev) => ({ ...prev, phase: 'ready' }));
-                for (const fe of value.fieldErrors) {
+                for (const fe of err.fieldErrors) {
                     setError(fe.field, { type: 'server', message: fe.message });
                 }
                 return;
@@ -524,19 +531,28 @@ export function SeashellDialog(props: SeashellDialogProps): JSX.Element {
             // future server-side change adds a 409 for, e.g.,
             // a duplicate-natural-key check, the type-guard
             // is ready to widen by dropping the `isEdit &&`.
-            if (isEdit && isFormConflictErrorResponse(value)) {
+            if (isEdit && isFormConflictErrorResponse(err)) {
                 setState((prev) => ({
                     ...prev,
                     phase: 'ready',
-                    conflict: value,
+                    conflict: err,
                 }));
                 return;
             }
+            // Unknown error shape (network failure, 5xx, or a
+            // parse error on the response body — `openapi-fetch`
+            // hands the body back as a string when the JSON parse
+            // fails). The envelope-shaped branches above already
+            // returned; we land here for everything else.
+            const fallbackMessage =
+                err && typeof err === 'object' && 'message' in err
+                    && typeof (err as { message?: unknown }).message === 'string'
+                    ? (err as { message: string }).message
+                    : 'An unexpected error occurred.';
             setState((prev) => ({
                 ...prev,
                 phase: 'ready',
-                topError:
-                    error?.message ?? 'An unexpected error occurred.',
+                topError: fallbackMessage,
             }));
         }
         // eslint-disable-next-line react-hooks/exhaustive-deps

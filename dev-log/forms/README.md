@@ -40,3 +40,13 @@ refactor, and the React renderer registry.
   pipeline; create-mode skips the GET and POSTs to
   `POST /api/seashell/form` with `id`/`version` both
   `null`.
+- `2026-09-22-boolean-field-error-plumbing.md` —
+  `<BooleanField>` (the only renderer in
+  `core/react/form` that previously dropped the `error`
+  prop) now wraps its `<FormControlLabel>` in a
+  `<FormControl error={...}>` and renders the error via
+  `<FormHelperText role="alert">`, matching the red
+  helperText treatment of `<TextField>`,
+  `<SelectField>`, `<MultiSelectField>`, and
+  `<TypeAheadField>`. 8 new Vitest test cases cover the
+  label / required / checked / toggle / error plumbing.
