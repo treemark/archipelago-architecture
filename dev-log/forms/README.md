@@ -19,4 +19,11 @@ refactor, and the React renderer registry.
   to expand inner-class refs. **Resolved 2026-09-01 by
   `dev-log/openapi-static-gen/openapi-static-gen-session-33-inner-class-closure.md`**
   (Phase 1b in `ClassTypeRefs.walk(...)` +
-  `ClosureEntry.fqcn()`).
+  `ClosureEntry.fqcn()`). **Session B (2026-09-22)**:
+  `FixedValueList` removal — folded the redundant
+  `FixedValueList` subtype into `ServerValueList` (both
+  carried identical wire shapes); updated the Java
+  sealed interface, the React types/registry/renderers,
+  the unit tests, the example consumer, and the
+  READMEs. Generated SDK regeneration deferred to a
+  follow-up openapi-static-gen session.

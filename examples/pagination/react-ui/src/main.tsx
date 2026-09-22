@@ -13,8 +13,9 @@
 // (per `ScaffoldIslandPlugin`'s MF template). This dev shell
 // is the "see it now" path: run
 // `pnpm run dev` from this directory (or
-// `./gradlew :examples:pagination:react-ui:pnpmRun --args dev`)
-// and visit http://localhost:5173/ to see the home page
+// `./gradlew :examples:pagination:react-ui:dev`,
+// equivalently `:pnpmDev`) and visit
+// http://localhost:5173/ to see the home page
 // render against the live BFF on http://localhost:8080/.
 //
 // The BFF is reached via the Vite dev server's `/api` proxy

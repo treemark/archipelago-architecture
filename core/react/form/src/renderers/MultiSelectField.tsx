@@ -1,11 +1,10 @@
 // MultiSelectField.tsx — the default renderer for
-// `(string, fixed|list, multiple)` fields.
+// `(string, list, multiple)` fields.
 //
 // Renders an MUI `<TextField select multiple>` with options from
-// the field's `FixedValueList` / `ServerValueList`. The
-// on-the-wire shape is a JSON array of values; the renderer
-// bridges the single-string MUI emits to the array the form
-// DTO carries.
+// the field's `ServerValueList`. The on-the-wire shape is a
+// JSON array of values; the renderer bridges the
+// single-string MUI emits to the array the form DTO carries.
 //
 // A multi-select chip-group alternative (rendering selected
 // values as MUI `<Chip>`s) is the natural follow-up renderer for
@@ -50,7 +49,7 @@ export function MultiSelectField(props: FieldRendererProps): JSX.Element {
     const { label, required, valueSource } = definition;
 
     const values: NamedValue[] =
-        valueSource.kind === 'fixed' || valueSource.kind === 'list'
+        valueSource.kind === 'list'
             ? [...valueSource.values].sort(sortByOrder)
             : [];
 

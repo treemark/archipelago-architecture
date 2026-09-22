@@ -86,21 +86,23 @@ public final class ShellFormMetadata {
             new Constraints(40, null, null, null, null),
             null));
 
-        // size — FixedValueList. The values come from the
-        // Size enum; order is the enum's displayOrder field
-        // (10/20/30 with gaps for future sizes). The
-        // framework's default renderer for
-        // (string, fixed, single) is the MUI Select. A
-        // consumer that prefers radio buttons would add
-        // ui: {"control": "radio"} and register a
-        // RadioRenderer; the framework itself never reads
-        // the ui key.
+        // size — ServerValueList. The Size enum is a
+        // compile-time constant; the framework's only
+        // bounded-list valueSource is ServerValueList, which
+        // the BFF populates at metadata time from any source
+        // it chooses (here, the Size enum). Order is the
+        // enum's displayOrder field (10/20/30 with gaps for
+        // future sizes). The framework's default renderer for
+        // (string, list, single) is the MUI Select. A consumer
+        // that prefers radio buttons would add ui: {"control":
+        // "radio"} and register a RadioRenderer; the framework
+        // itself never reads the ui key.
         fields.put("size", new FormFieldDefinition(
             DataTypes.STRING,
-            new ValueSource.FixedValueList("fixed", List.of(
-                new NamedValue(Size.SMALL.name(),  "Small",  Size.SMALL.displayOrder()),
-                new NamedValue(Size.MEDIUM.name(), "Medium", Size.MEDIUM.displayOrder()),
-                new NamedValue(Size.LARGE.name(),  "Large",  Size.LARGE.displayOrder()))),
+            new ValueSource.ServerValueList("list", List.of(
+                new NamedValue(Size.SMALL.name(),  "Small"),
+                new NamedValue(Size.MEDIUM.name(), "Medium"),
+                new NamedValue(Size.LARGE.name(),  "Large"))),
             Cardinality.SINGLE, true, "Size", null,
             null, null));
 

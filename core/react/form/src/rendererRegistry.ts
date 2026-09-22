@@ -1,22 +1,22 @@
 // rendererRegistry.ts — the per-field renderer registry.
 //
 // The registry is a `Map<RendererKey, FieldRenderer<…>>` keyed on
-// the four orthogonal axes that describe a field:
+// four fields that describe a field:
 //
 //   * `dataType` — the wire shape of the value (string / number /
 //     boolean / date / reference, or a consumer-defined string).
 //   * `valueSourceKind` — the `ValueSource.kind` discriminator
-//     (free / fixed / list / endpoint).
+//     (free / list / endpoint).
 //   * `cardinality` — single or multiple.
 //   * `control` — an optional string read from
 //     `ui["control"]` that lets a consumer register a variant of
 //     an existing renderer without forking it (e.g. "radio" vs.
-//     the default "select" for a (string, fixed, single) field).
+//     the default "select" for a (string, list, single) field).
 //
-// The framework ships a default registry that covers the eleven
+// The framework ships a default registry that covers the ten
 // common `(dataType, valueSourceKind, cardinality)` tuples (the
-// three axes the framework owns). Consumers extend the registry
-// in two ways:
+// three framework-owned axes; `control` is a consumer extension).
+// Consumers extend the registry in two ways:
 //
 //   1. Add a new `(dataType, valueSourceKind, cardinality, control)`
 //      entry for a custom (dataType, valueSourceKind, cardinality)
@@ -24,7 +24,7 @@
 //   2. Add a new `(dataType, valueSourceKind, cardinality)` entry
 //      for a custom `dataType` (e.g. "rich-text" or "currency").
 //
-// Consumers cannot add a fifth `valueSourceKind` — that's a
+// Consumers cannot add a fourth `valueSourceKind` — that's a
 // framework change with its own design review. See the Java
 // `ValueSource` Javadoc for the rationale.
 //
@@ -59,7 +59,7 @@ export interface RendererKey {
     cardinality: Cardinality;
     /**
      * Optional consumer-defined control discriminator (e.g. "radio"
-     * vs. the default "select" for a (string, fixed, single)
+     * vs. the default "select" for a (string, list, single)
      * field). Read from `ui["control"]`. Absent entries are
      * matched by the `(dataType, valueSourceKind, cardinality)`
      * default-key lookup.
@@ -201,7 +201,6 @@ export function registerRenderer(
 export function isValueSourceKind(value: ValueSource): value is ValueSource & { kind: ValueSourceKind } {
     return (
         value.kind === 'free' ||
-        value.kind === 'fixed' ||
         value.kind === 'list' ||
         value.kind === 'endpoint'
     );

@@ -39,7 +39,6 @@ export type {
     NamedValue,
     Constraints,
     FreeValue,
-    FixedValueList,
     ServerValueList,
     EndpointValue,
     ValueSource,
@@ -82,30 +81,36 @@ export type { FormFieldProps } from './FormField';
 
 
 /**
- * Build the default renderer registry — the eleven common
+ * Build the default renderer registry — the ten common
  * `(dataType, valueSourceKind, cardinality)` tuples the
  * framework ships renderers for. Consumers extend this
  * registry with `registerRenderer` (see
  * `dev-log/forms/2026-08-29-react-renderer-registry.md` for
  * the extension path examples).
  *
- * The eleven entries are:
+ * The ten entries are:
  *   * string × free × single
- *   * string × fixed × single
- *   * string × list × single
- *   * string × fixed × multiple
- *   * string × list × multiple
  *   * number × free × single
- *   * number × free × multiple
- *   * boolean × free × single
- *   * boolean × free × multiple
  *   * date × free × single
+ *   * boolean × free × single
+ *   * string × list × single
+ *   * string × list × multiple
+ *   * number × free × multiple
+ *   * boolean × free × multiple
  *   * reference × endpoint × single
  *   * reference × endpoint × multiple
  *
+ * Note: prior to this session the `ValueSource` union had a
+ * separate `FixedValueList` subtype for compile-time lists
+ * (Java enums, etc.); it was removed because its wire shape
+ * was identical to `ServerValueList` and the React side
+ * already handled them identically. Bounded lists now flow
+ * through the single `ServerValueList` channel — see the
+ * Java `ValueSource` Javadoc for the rationale.
+ *
  * The framework does not ship renderers for combinations that
- * are not meaningful (e.g. `number × fixed`, `date × endpoint`)
- * or that are currently unimplemented (a `boolean × fixed`
+ * are not meaningful (e.g. `number × list`, `date × endpoint`)
+ * or that are currently unimplemented (a `boolean × list`
  * chip-group, a `reference × endpoint × multiple` chip
  * editor). A consumer that needs one registers a custom
  * renderer via the `ui["control"]` extension path.
@@ -141,29 +146,15 @@ export function createDefaultRegistry(): RendererRegistry {
         cardinality: 'single',
     }, BooleanField);
 
-    // string, fixed, single — the dropdown (default for ENUM).
-    registerRenderer(registry, {
-        dataType: 'string',
-        valueSourceKind: 'fixed',
-        cardinality: 'single',
-    }, SelectField);
-
-    // string, list, single — same as `fixed` (the wire shape
-    // is identical; the discriminator is the BFF's diagnostic).
+    // string, list, single — the dropdown (default for
+    // bounded option lists, including Java-enum-backed ones).
     registerRenderer(registry, {
         dataType: 'string',
         valueSourceKind: 'list',
         cardinality: 'single',
     }, SelectField);
 
-    // string, fixed, multiple — the multi-select.
-    registerRenderer(registry, {
-        dataType: 'string',
-        valueSourceKind: 'fixed',
-        cardinality: 'multiple',
-    }, MultiSelectField);
-
-    // string, list, multiple — same as `fixed × multiple`.
+    // string, list, multiple — the multi-select.
     registerRenderer(registry, {
         dataType: 'string',
         valueSourceKind: 'list',

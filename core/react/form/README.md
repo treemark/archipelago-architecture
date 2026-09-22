@@ -14,12 +14,12 @@ contract): it does not import from any consumer's generated SDK.
 | `src/rendererRegistry.ts` | The lookup key (`RendererKey`), the registry (`RendererRegistry` = `Map<string, FieldRenderer>`), the `getRenderer` / `registerRenderer` / `rendererKeyFor` / `readControl` helpers. |
 | `src/renderers/TextField.tsx` | Default renderer for `(string\|number\|date, free, single)` — an MUI `<TextField>` with `type` driven by `dataType`. |
 | `src/renderers/BooleanField.tsx` | Default renderer for `(boolean, free, single)` — an MUI `<Switch>`. |
-| `src/renderers/SelectField.tsx` | Default renderer for `(string, fixed\|list, single)` — an MUI `<TextField select>` with options from the `NamedValue` list. |
-| `src/renderers/MultiSelectField.tsx` | Default renderer for `(string, fixed\|list, multiple)` — an MUI `<TextField select multiple>`. |
+| `src/renderers/SelectField.tsx` | Default renderer for `(string, list, single)` — an MUI `<TextField select>` with options from the `NamedValue` list. |
+| `src/renderers/MultiSelectField.tsx` | Default renderer for `(string, list, multiple)` — an MUI `<TextField select multiple>`. |
 | `src/renderers/TypeAheadField.tsx` | Default renderer for `(reference, endpoint, single\|multiple)` — an MUI `<Autocomplete>` that debounces and fetches through the consumer-supplied `fetchTypeAheadFor` prop. |
 | `src/FormField.tsx` | The per-field dispatcher. Wires the registry lookup, the RHF `Controller`, the label, the required-asterisk, the placeholder, and the server-side error plumbing. |
 | `src/index.ts` | The public surface. Re-exports the types, the registry helpers, the renderer primitives, the dispatcher, and the `createDefaultRegistry` builder. |
-| `src/test/registry.test.ts` | Vitest unit tests for the registry: the eleven-tuple coverage, the `ui["control"]` extension path, the fallthrough safety net, the unmapped-tuple error. |
+| `src/test/registry.test.ts` | Vitest unit tests for the registry: the ten-tuple coverage, the `ui["control"]` extension path, the fallthrough safety net, the unmapped-tuple error. |
 | `src/test/renderers/TextField.test.tsx` | RTL + jsdom tests for the `<TextField>` renderer: label, required-asterisk, placeholder, error, maxLength, dataType-driven type, number parsing. |
 
 ## The renderer registry
@@ -30,7 +30,7 @@ that describe a field:
 ```ts
 interface RendererKey {
     dataType: string;          // string / number / boolean / date / reference / consumer-defined
-    valueSourceKind: 'free' | 'fixed' | 'list' | 'endpoint';
+    valueSourceKind: 'free' | 'list' | 'endpoint';
     cardinality: 'single' | 'multiple';
     control?: string;          // read from ui["control"] — optional discriminator
 }
@@ -41,7 +41,7 @@ first, then `(dataType, valueSourceKind, cardinality)` for the
 default. A miss on both is a programming error and the dispatcher
 renders a `role="alert"` diagnostic with the missing tuple.
 
-## The eleven framework-rendered tuples
+## The ten framework-rendered tuples
 
 `createDefaultRegistry()` ships renderers for:
 
@@ -51,33 +51,39 @@ renders a `role="alert"` diagnostic with the missing tuple.
 | 2 | `number` | `free` | `single` | `<TextField>` |
 | 3 | `date` | `free` | `single` | `<TextField type="date">` |
 | 4 | `boolean` | `free` | `single` | `<BooleanField>` (MUI Switch) |
-| 5 | `string` | `fixed` | `single` | `<SelectField>` (MUI TextField select) |
-| 6 | `string` | `list` | `single` | `<SelectField>` |
-| 7 | `string` | `fixed` | `multiple` | `<MultiSelectField>` (MUI TextField select multiple) |
-| 8 | `string` | `list` | `multiple` | `<MultiSelectField>` |
-| 9 | `number` | `free` | `multiple` | `<TextField>` (delegated; future chip-group variant) |
-| 10 | `boolean` | `free` | `multiple` | `<BooleanField>` (delegated; future checkbox-group) |
-| 11 | `reference` | `endpoint` | `single` | `<TypeAheadField>` (MUI Autocomplete) |
-| 12 | `reference` | `endpoint` | `multiple` | `<TypeAheadField>` (delegated; future chip-X variant) |
+| 5 | `string` | `list` | `single` | `<SelectField>` (MUI TextField select) |
+| 6 | `string` | `list` | `multiple` | `<MultiSelectField>` (MUI TextField select multiple) |
+| 7 | `number` | `free` | `multiple` | `<TextField>` (delegated; future chip-group variant) |
+| 8 | `boolean` | `free` | `multiple` | `<BooleanField>` (delegated; future checkbox-group) |
+| 9 | `reference` | `endpoint` | `single` | `<TypeAheadField>` (MUI Autocomplete) |
+| 10 | `reference` | `endpoint` | `multiple` | `<TypeAheadField>` (delegated; future chip-X variant) |
 
-`number × fixed / list / endpoint`, `boolean × fixed / list /
-endpoint`, and `date × fixed / list / endpoint` are not meaningful
-combinations; the framework does not ship renderers for them.
-A consumer that needs one registers a custom renderer (see below).
+Note: prior to the `FixedValueList`-removal session, the
+framework also shipped entries for `(string, fixed, single)`
+and `(string, fixed, multiple)`. Those two `ValueSource`
+subtypes were folded into `ServerValueList` because the wire
+shape was identical (`{kind, values: NamedValue[]}`) and the
+React side already handled them identically. See the Java
+`ValueSource` Javadoc for the rationale.
+
+`number × list / endpoint`, `boolean × list / endpoint`, and
+`date × list / endpoint` are not meaningful combinations; the
+framework does not ship renderers for them. A consumer that
+needs one registers a custom renderer (see below).
 
 ## The `ui["control"]` consumer extension path
 
 Consumers extend the registry in two ways:
 
 1. **Add a `control` variant of an existing tuple** — for example,
-   a `radio` renderer for `(string, fixed, single)`:
+   a `radio` renderer for `(string, list, single)`:
    ```ts
    import { createDefaultRegistry, registerRenderer } from
        'archipelago-architecture-core-react-form';
    const registry = createDefaultRegistry();
    registerRenderer(registry, {
        dataType: 'string',
-       valueSourceKind: 'fixed',
+       valueSourceKind: 'list',
        cardinality: 'single',
        control: 'radio',
    }, MyRadioGroup);
@@ -136,14 +142,15 @@ the resulting `(endpoint, query)` calls.
 ## Why a closed `ValueSource` union
 
 Consumers can add a `dataType` (a string they pick) and a
-`ui["control"]` (an opaque map key), but cannot add a fifth
-`valueSourceKind`. The four shapes (free / fixed / list /
-endpoint) are the framework's commitment to the wire-shape
-family; adding a fifth (a hypothetical `ServerValueStream` for an
-unbounded live source) is a framework change with its own design
-review. See the Java `ValueSource` Javadoc for the rationale, and
-`dev-log/forms/2026-08-28-form-fieldtype-to-valuesource.md` for
-the design history.
+`ui["control"]` (an opaque map key), but cannot add a fourth
+`valueSourceKind`. The three shapes (free / list / endpoint)
+are the framework's commitment to the wire-shape family;
+adding a fourth (a hypothetical `ServerValueStream` for an
+unbounded live source) is a framework change with its own
+design review. See the Java `ValueSource` Javadoc for the
+rationale, and
+`dev-log/forms/2026-08-28-form-fieldtype-to-valuesource.md`
+for the design history.
 
 
 ## Usage

@@ -15,7 +15,7 @@ import static org.junit.Assert.fail;
  * Unit tests for {@link ValueSource}. No Spring context is
  * needed — these are pure-Jackson round-trip tests that
  * assert the {@code @JsonTypeInfo} + {@code @JsonSubTypes}
- * configuration on the sealed interface produces the four
+ * configuration on the sealed interface produces the three
  * expected discriminated-union wire shapes.
  *
  * <p>The wire discriminator contract is the load-bearing
@@ -47,8 +47,45 @@ public class ValueSourceTest {
         assertNotNull("FreeValue must produce a JSON object", node.isObject() ? node : null);
     }
 
+    @Test
+    public void serverValueList_serialisesWithKindListAndValues() throws Exception {
+        // ServerValueList is the single framework-owned shape
+        // for a bounded option list. The compact constructor
+        // asserts the kind is "list" and that the values are
+        // non-empty; this test exercises the happy path.
+        ValueSource.ServerValueList value = new ValueSource.ServerValueList(
+            "list",
+            List.of(new NamedValue("Label A", "A")));
 
-   
+        JsonNode node = mapper.valueToTree(value);
+
+        assertEquals("list", node.get("kind").asText());
+        assertEquals(1, node.get("values").size());
+        assertEquals("A", node.get("values").get(0).get("value").asText());
+    }
+
+    @Test
+    public void serverValueList_compactConstructorRejectsEmptyValues() {
+        try {
+            new ValueSource.ServerValueList("list", List.of());
+            fail("Compact constructor must reject an empty values list");
+        } catch (IllegalArgumentException expected) {
+            assertTrue("Error message must mention the empty-values rule",
+                expected.getMessage().contains("non-empty"));
+        }
+    }
+
+    @Test
+    public void serverValueList_compactConstructorRejectsWrongKind() {
+        try {
+            new ValueSource.ServerValueList(
+                "not-list", List.of(new NamedValue("Label A", "A")));
+            fail("Compact constructor must reject a kind that is not \"list\"");
+        } catch (IllegalArgumentException expected) {
+            assertTrue("Error message must mention the bad kind value",
+                expected.getMessage().contains("not-list"));
+        }
+    }
 
     @Test
     public void endpointValue_serialisesWithKindEndpointAndAllFields() throws Exception {
@@ -75,17 +112,6 @@ public class ValueSourceTest {
         } catch (IllegalArgumentException expected) {
             assertTrue("Error message must mention the bad kind value",
                 expected.getMessage().contains("not-free"));
-        }
-    }
-
-    @Test
-    public void fixedValueList_compactConstructorRejectsEmptyValues() {
-        try {
-            new ValueSource.FixedValueList("fixed", List.of());
-            fail("Compact constructor must reject an empty values list");
-        } catch (IllegalArgumentException expected) {
-            assertTrue("Error message must mention the empty-values rule",
-                expected.getMessage().contains("non-empty"));
         }
     }
 

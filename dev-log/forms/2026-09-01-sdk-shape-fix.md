@@ -7,6 +7,178 @@ then a regression in the openapi-static-gen toolchain that
 this session cannot fix. **Pausing here for an
 openapi-static-gen pickup session.**
 
+### Session B (2026-09-22) — `FixedValueList` removal
+
+This session finishes the work the user started outside the
+dev-log: the `ValueSource` sealed interface had `FixedValueList`
+removed from it, leaving three subtypes (`FreeValue`,
+`ServerValueList`, `EndpointValue`). The user originally
+described the change as "correct the documentation and
+comments" and was unaware that the partial Java edit (the
+`record FixedValueList` body deleted, the `permits` clause
+trimmed, the `@JsonSubTypes` mapping trimmed) left dangling
+references throughout the rest of the codebase: the
+`ServerValueList` Javadoc pointed at the deleted
+`{@link FixedValueList}`, the JUnit test called
+`new ValueSource.FixedValueList(...)`, the example
+`ShellFormMetadata.size` field used `new ValueSource.FixedValueList(...)`,
+and the entire React side (types, index exports, two renderers,
+the test suite, the renderer registry's `isValueSourceKind` type
+guard) was untouched and still declared the `'fixed'` discriminator.
+
+This session removes the type from everywhere it appeared and
+folds its use cases into `ServerValueList`. The rationale is
+the same one the React side has been operating on since
+`2026-08-29`: the two types have an identical wire shape
+(`{kind, values: NamedValue[]}`); the only difference is
+provenance — `FixedValueList` for compile-time-constant lists
+(Java enums, hard-coded option sets), `ServerValueList` for
+DB-driven / locale-aware / dynamic-but-bounded lists. The
+React side already handled them identically (see
+`SelectField.tsx`'s prior `valueSource.kind === 'fixed' ||
+valueSource.kind === 'list'` check), and the standard renderer
+chain shipped two entries per cardinality (one for each kind)
+that pointed at the same component. The `FixedValueList` type
+was a Java-side abstraction with no React-side consequence —
+folding it removes the duplication without losing any
+expressive power.
+
+#### What this session changed
+
+- **Java `ValueSource.java`** — `FixedValueList` was already
+  removed from the `permits` clause and the `@JsonSubTypes`
+  mapping; this session rewrote the `ServerValueList` Javadoc
+  to drop the `{@link FixedValueList}` references and update
+  the "what populates this list" prose, and updated the
+  class-level Javadoc to count "three shapes" rather than
+  "four". Also cleaned up a stray blank line left between
+  `FreeValue` and `ServerValueList` by the original removal.
+- **Java `ValueSourceTest.java`** — deleted the now-uncompilable
+  `fixedValueList_compactConstructorRejectsEmptyValues` test.
+  Added two new tests to keep `ServerValueList` coverage
+  comparable: `serverValueList_serialisesWithKindListAndValues`
+  (happy-path round-trip, mirrors `freeValue_serialisesWithKindFree`)
+  and `serverValueList_compactConstructorRejectsWrongKind`
+  (mirrors `freeValue_compactConstructorRejectsWrongKind`).
+  Test count: 5 → 7. All 7 pass on `:core:spring:form:test`.
+- **Java `ShellFormMetadata.java`** — `size` field's
+  `new ValueSource.FixedValueList("fixed", List.of(...))`
+  became `new ValueSource.ServerValueList("list", List.of(...))`.
+  The Size-enum provenance is consistent with
+  `ServerValueList`'s "any bounded source the BFF chooses"
+  semantics; the comment was rewritten to make that explicit.
+- **React `types.ts`** — deleted the `FixedValueList`
+  interface, removed `'fixed'` from the `ValueSourceKind`
+  union, dropped `FixedValueList` from the `ValueSource`
+  union. Rewrote the `ServerValueList` Javadoc to drop the
+  reference to `FixedValueList` and the "provenance"
+  framing.
+- **React `index.ts`** — removed `FixedValueList` from the
+  re-export list, removed the two `valueSourceKind: 'fixed'`
+  entries from `createDefaultRegistry()` (the `string × fixed
+  × single` and `string × fixed × multiple` registrations are
+  gone; their `string × list × single` and `string × list ×
+  multiple` siblings now serve both use cases). Updated the
+  Javadoc on `createDefaultRegistry()` to count "ten entries"
+  (was "eleven entries" — the prior count was off by one;
+  the actual list had twelve) and added a paragraph explaining
+  the `FixedValueList` removal for future readers.
+- **React `SelectField.tsx` + `MultiSelectField.tsx`** —
+  simplified the `valueSource.kind` check from
+  `'fixed' || 'list'` to just `'list'`. Updated the file-level
+  Javadoc to drop the `fixed|list` framing.
+- **React `rendererRegistry.ts`** — updated the file-header
+  Javadoc (the `valueSourceKind` enumeration list now reads
+  `free / list / endpoint`) and updated the `control` field
+  Javadoc example (was `(string, fixed, single)`, now
+  `(string, list, single)`). Simplified the
+  `isValueSourceKind` type guard to drop the `'fixed'` arm.
+- **React `registry.test.ts`** — converted all five
+  `kind: 'fixed'` / `valueSourceKind: 'fixed'` test fixtures
+  to `kind: 'list'` / `valueSourceKind: 'list'`. Updated
+  the file-header Javadoc to count "ten common tuples"
+  (was "eleven") and updated the fallthrough safety-net test
+  description (was `(string, fixed, single)`, now
+  `(string, list, single)`). Updated the
+  `rendererKeyString` expectation in the
+  `'includes the control discriminator'` test from
+  `'string|fixed|single|radio'` to `'string|list|single|radio'`.
+- **`core/spring/form/README.md`** — updated the
+  `ValueSource` row in the class-summary table to count "three
+  framework-owned shapes" (was "four") and removed `"fixed"`
+  from the kind-discriminator list.
+- **`core/react/form/README.md`** — updated the file-ownership
+  table (the `SelectField.tsx` and `MultiSelectField.tsx`
+  rows now say `(string, list, single/multiple)` instead of
+  `(string, fixed|list, single/multiple)`; the
+  `registry.test.ts` row says "ten-tuple coverage" instead
+  of "eleven-tuple"). Updated the `RendererKey` interface
+  example to drop `'fixed'`. Replaced the "eleven framework
+  rendered tuples" table with a "ten" version. Updated the
+  radio-variant extension example to use
+  `valueSourceKind: 'list'`. Updated the "Why a closed
+  ValueSource union" section to say "three shapes" and
+  "fourth" instead of "four shapes" and "fifth".
+
+#### What this session deliberately did **not** change
+
+- **The historical dev-log entries in `2026-08-28-form-fieldtype-to-valuesource.md`,
+  `forms-end-to-end-plan.md` lines 896/1091, and the Session A
+  row in this file.** Those records describe the design as it
+  was at the time; rewriting them to remove `FixedValueList`
+  would lose the design history. The current state is
+  documented by this Session B entry and the updated source
+  files / READMEs.
+- **The generated `examples/pagination/react-ui/src/api/generated/default/types.gen.ts`**
+  and the build-output OpenAPI spec. The generated SDK is
+  produced by openapi-static-gen; this session did not
+  regenerate it. A follow-up openapi-static-gen session (or a
+  local `./gradlew :examples:pagination:spring-service:generateOpenApi`
+  + `:examples:pagination:react-ui:generateTypeScriptSdk`)
+  will drop `kind: "fixed"` from the SDK and surface any
+  ripple-effects in the SDK consumer (none expected; the
+  only consumer of `types.gen.ts` in the example is the
+  generated `<Service>` class).
+- **The "twelve default renderers" line in `index.ts`'s
+  Javadoc** that I noticed was already wrong (the actual
+  count was twelve; the Javadoc said eleven — a pre-existing
+  drift in Session A). I corrected the count to "ten" with
+  the new shape, but did not dig into the prior drift.
+- **The pre-existing `NamedValue` record inconsistency.**
+  While validating the Java tests at the end of this
+  session, I discovered that `core/spring/form/.../model/NamedValue.java`
+  is declared as `record NamedValue<T>(String label, T value)`
+  (two fields, label-first, generic value type), but the
+  `core/spring/form/README.md` documents it as
+  `record NamedValue(String value, String label, Integer order)`
+  (three fields, value-first, Integer order). The README
+  also does not mention the generic `<T>`. The React `types.ts`
+  `NamedValue` interface mirrors the README's shape
+  (`{value, label, order?}`), not the actual Java record.
+  The example `ShellFormMetadata.size` field uses a
+  three-argument `new NamedValue(...)` call that would
+  not compile against the actual Java record. **This is
+  a pre-existing inconsistency unrelated to the
+  `FixedValueList` removal — it predates this session.**
+  I did NOT fix it (out of scope), but flagging it for a
+  follow-up session. My Session B test
+  `serverValueList_serialisesWithKindListAndValues`
+  uses the actual two-argument signature
+  `(label, value)` so the test compiles cleanly against
+  the source; the React-side
+  `node.get("values").get(0).get("value").asText()`
+  assertion confirms the wire-shape Jackson output uses
+  the JSON field name `value` (matching both the
+  documented and the actual `NamedValue` shape on the
+  wire).
+
+The cleanest reading of the current `ValueSource.java`:
+the sealed interface has three subtypes, the discriminator
+on the wire is one of `"free"` / `"list"` / `"endpoint"`, and
+the only bounded-list shape is `ServerValueList` (which the
+BFF populates at metadata time from any source — a Java
+enum, a DB lookup table, a per-tenant option set, etc.).
+
 ### Plan-mode re-scope
 
 The plan-mode discussion settled on **option (i)** — wrap
@@ -326,3 +498,18 @@ changes. Otherwise `git stash` them.
 | `dev-log/forms/forms-end-to-end-plan.md` | 2026-09-01 11:17 | Append a Session A row to the plan's change log + a one-line note that the `List<FieldEntry>` rewire was abandoned. |
 | `dev-log/forms/README.md` | 2026-09-01 11:17 | Add a one-line entry for Session A. |
 | `dev-log/forms/2026-09-01-sdk-shape-fix.md` | 2026-09-01 11:17 | This file. |
+| `dev-log/forms/2026-09-01-sdk-shape-fix.md` | 2026-09-22 13:00 | Session B. Append Session B narrative + change-log rows for the `FixedValueList` removal (this entry). The file is the same one as Session A by AGENTS.md §5 "Continuing an existing session". |
+| `core/spring/form/src/main/java/com/archipelago/core/form/model/ValueSource.java` | 2026-09-22 13:00 | Session B. Rewrite the `ServerValueList` Javadoc to drop the broken `{@link FixedValueList}` references and the "provenance" framing (it is now the only bounded-list shape). Update the class-level Javadoc to count "three shapes" rather than "four"; update the `@JsonSubTypes` doc text to say "three records" not "four". |
+| `core/spring/form/src/test/java/com/archipelago/core/form/model/ValueSourceTest.java` | 2026-09-22 13:00 | Session B. Delete the broken `fixedValueList_compactConstructorRejectsEmptyValues` test. Add `serverValueList_serialisesWithKindListAndValues` (happy-path round-trip) and `serverValueList_compactConstructorRejectsWrongKind` (mirrors `freeValue_compactConstructorRejectsWrongKind`). Update the class-level Javadoc to count "three wire shapes". Test count: 5 → 7. All 7 pass on `:core:spring:form:test`. |
+| `examples/pagination/spring-service/src/main/java/com/archipelago/pagination/example/form/ShellFormMetadata.java` | 2026-09-22 13:00 | Session B. Change the `size` field's `new ValueSource.FixedValueList("fixed", List.of(...))` to `new ValueSource.ServerValueList("list", List.of(...))`. Rewrite the comment block to make the enum-as-list-source intent explicit. |
+| `core/react/form/src/types.ts` | 2026-09-22 13:00 | Session B. Delete the `FixedValueList` interface. Remove `'fixed'` from the `ValueSourceKind` union. Drop `FixedValueList` from the `ValueSource` union. Rewrite the `ServerValueList` Javadoc to drop the `FixedValueList` reference and the "provenance" framing. Update `NamedValue` Javadoc to drop "fixed /". |
+| `core/react/form/src/index.ts` | 2026-09-22 13:00 | Session B. Remove `FixedValueList` from the re-export list. Remove the two `valueSourceKind: 'fixed'` entries from `createDefaultRegistry()` (the `string × fixed × single` and `string × fixed × multiple` registrations). Update the Javadoc to count "ten entries" and add a paragraph explaining the `FixedValueList` removal. |
+| `core/react/form/src/renderers/SelectField.tsx` | 2026-09-22 13:00 | Session B. Update the file-level Javadoc to drop the `fixed\|list` framing. Simplify the `valueSource.kind` check from `'fixed' \|\| 'list'` to `'list'`. |
+| `core/react/form/src/renderers/MultiSelectField.tsx` | 2026-09-22 13:00 | Session B. Mirror of `SelectField.tsx` for the multiple-cardinality case. |
+| `core/react/form/src/rendererRegistry.ts` | 2026-09-22 13:00 | Session B. Update the file-header Javadoc (the `valueSourceKind` enumeration list now reads `free / list / endpoint`; the default-registry tuple count is now "ten"). Update the `control` field Javadoc example (was `(string, fixed, single)`, now `(string, list, single)`). Simplify `isValueSourceKind` to drop the `'fixed'` arm. |
+| `core/react/form/src/test/registry.test.ts` | 2026-09-22 13:00 | Session B. Convert all five `kind: 'fixed'` / `valueSourceKind: 'fixed'` test fixtures to `kind: 'list'` / `valueSourceKind: 'list'`. Update the file-header Javadoc to count "ten common tuples" and update the fallthrough safety-net test description. Update the `rendererKeyString` expectation in the `'includes the control discriminator'` test from `'string\|fixed\|single\|radio'` to `'string\|list\|single\|radio'`. |
+| `core/spring/form/README.md` | 2026-09-22 13:00 | Session B. Update the `ValueSource` row in the class-summary table to count "three framework-owned shapes" (was "four") and remove `"fixed"` from the kind-discriminator list. |
+| `core/react/form/README.md` | 2026-09-22 13:00 | Session B. Update the file-ownership table (rows for `SelectField.tsx`, `MultiSelectField.tsx`, `registry.test.ts`). Update the `RendererKey` interface example to drop `'fixed'`. Replace the "eleven framework-rendered tuples" section with a "ten" version (the prior count was off by one; the actual list had twelve). Update the radio-variant extension example to use `valueSourceKind: 'list'`. Update the "Why a closed ValueSource union" section to say "three shapes" and "fourth" instead of "four shapes" and "fifth". |
+| `dev-log/forms/README.md` | 2026-09-22 13:00 | Session B. Add a one-line chronology entry pointing at the Session B change-log row above (in this file). |
+| *(not yet committed)* working tree | 2026-09-22 13:00 | All 12 source/README/test edits from Session B are uncommitted on `main`. `git status` will show them as modified files. Pending the user's call to commit. |
+| *(follow-up, not in this session)* generated SDK | TBD | Session B did **not** regenerate `examples/pagination/react-ui/src/api/generated/default/types.gen.ts` or `examples/pagination/spring-service/build/openapi/openapi.json`. A follow-up openapi-static-gen pickup should drop the `kind: "fixed"` arm from the SDK's `ValueSource` discriminated union and surface any ripple-effects in the SDK consumer. |

@@ -34,19 +34,19 @@ export type DataType =
     | 'reference';
 
 /**
- * The `valueSource.kind` discriminator. One of the four framework-owned
- * value-source shapes (see Java `ValueSource` Javadoc). Adding a fifth
+ * The `valueSource.kind` discriminator. One of the three framework-owned
+ * value-source shapes (see Java `ValueSource` Javadoc). Adding a fourth
  * is a framework change; consumers extend along `dataType` (a string
  * they pick) and `ui` (an opaque map), not along the `ValueSource`
  * union.
  */
-export type ValueSourceKind = 'free' | 'fixed' | 'list' | 'endpoint';
+export type ValueSourceKind = 'free' | 'list' | 'endpoint';
 
 /** How many values a field carries. Uniform across all `DataType` values. */
 export type Cardinality = 'single' | 'multiple';
 
 /**
- * A single option in a fixed / server-supplied value list. The
+ * A single option in a server-supplied value list. The
  * framework's wire shape for an option: `{value, label, order?}`.
  * Mirrors the Java `NamedValue` record verbatim.
  *
@@ -83,20 +83,12 @@ export interface FreeValue {
 }
 
 /**
- * A fixed, server-known list baked into the metadata response.
- * Bounded; small; known at server start time. Pairs with
- * `DataType.String` (today's `ENUM`) or `DataType.Reference`.
- */
-export interface FixedValueList {
-    kind: 'fixed';
-    values: NamedValue[];
-}
-
-/**
- * A server-supplied list baked into the metadata response. Same wire
- * shape as `FixedValueList`; the difference is provenance. The React
- * side cannot tell them apart; the discriminator is the BFF's
- * diagnostic.
+ * A server-supplied list of values baked into the metadata
+ * response. The single framework-owned shape for a bounded
+ * option list; the BFF populates this list at metadata time
+ * from any source it chooses (a Java enum, a DB lookup, a
+ * per-tenant option set, a locale-aware label source, etc.).
+ * The list is required to be non-empty.
  */
 export interface ServerValueList {
     kind: 'list';
@@ -119,8 +111,8 @@ export interface EndpointValue {
     debounceMs: number;
 }
 
-/** Discriminated union of the four framework-owned value sources. */
-export type ValueSource = FreeValue | FixedValueList | ServerValueList | EndpointValue;
+/** Discriminated union of the three framework-owned value sources. */
+export type ValueSource = FreeValue | ServerValueList | EndpointValue;
 
 /**
  * The `ui` payload on a `FormFieldDefinition`. Opaque to the

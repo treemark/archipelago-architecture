@@ -12,6 +12,7 @@ End-to-end pagination example spanning BFF, JPA, generator, and React UI.
 - `pagination-generator-swap-plan.md` — plan to swap to the new generator
 - `pagination-server-mui-datagrid-validation.md` — DataGrid validation
 - `pagination-consumer-react-ui.md` — React consumer
+- `pagination-react-ui-dev-task.md` — `dev` / `pnpmDev` Gradle tasks for the example
 - `pagination-core-react-pagination.md` — `useSeashellPage` hook
 - `pagination-local-postgres.md` — local Postgres setup
 - `pagination-react-ui-bff-dep-fix.md` — BFF dep fix

@@ -7,9 +7,9 @@ import java.util.List;
 
 /**
  * Where the valid values for a {@link FormFieldDefinition} come
- * from. The framework owns four shapes; consumers may register
+ * from. The framework owns three shapes; consumers may register
  * a renderer for any of them plus a {@code ui} payload, but
- * cannot add a fifth shape — adding one would be a framework
+ * cannot add a fourth shape — adding one would be a framework
  * change with its own design review. See the class Javadoc on
  * {@link FormFieldDefinition} for how {@code dataType},
  * {@code valueSource}, {@code cardinality}, and {@code ui}
@@ -29,7 +29,7 @@ import java.util.List;
  * {@link JsonSubTypes @JsonSubTypes} mapping names each subtype
  * by its discriminator value (the same string each record's
  * {@link #kind()} returns), so the on-wire shape is a
- * discriminated union: the four records share the
+ * discriminated union: the three records share the
  * {@code "kind"} property and add their own subtype-specific
  * fields. The {@code visible = true} flag is required so the
  * {@code "kind"} property is also present in the serialised
@@ -38,8 +38,8 @@ import java.util.List;
  * type-narrowing the {@code core/react/form} registry relies
  * on).
  *
- * <p>The four closed subtypes are framework-defined; adding
- * a fifth is a framework change with its own design review.
+ * <p>The three closed subtypes are framework-defined; adding
+ * a fourth is a framework change with its own design review.
  * Consumers extend along {@code dataType} (a string they
  * pick) and {@code ui} (an opaque map), not along the
  * {@code ValueSource} union.
@@ -80,38 +80,16 @@ public sealed interface ValueSource
     }
 
     /**
-     * A fixed, server-known list baked into the metadata
-     * response. Bounded; small; known at server start time.
-     * Pairs with {@link DataTypes#STRING} (today's {@code ENUM})
-     * or {@link DataTypes#REFERENCE}.
-     *
-     * <p>Used for Java enums, compile-time constant option sets,
-     * and any other source where the BFF can produce the
-     * complete list at metadata time.
-     */
-    record FixedValueList(String kind, List<NamedValue> values) implements ValueSource {
-        public FixedValueList {
-            if (!"fixed".equals(kind)) {
-                throw new IllegalArgumentException(
-                    "FixedValueList.kind must be \"fixed\"; was: " + kind);
-            }
-            if (values == null || values.isEmpty()) {
-                throw new IllegalArgumentException(
-                    "FixedValueList.values must be non-empty");
-            }
-        }
-    }
-
-    /**
-     * A server-supplied list baked into the metadata response.
-     * Same wire shape as {@link FixedValueList} — the
-     * difference is provenance: a {@code ServerValueList} is
-     * computed at metadata time from a DB lookup table, a
-     * per-tenant option set, a locale-aware label source, or
-     * any other dynamic-but-bounded source the BFF wants to
-     * expose. The React side cannot tell it apart from a
-     * {@link FixedValueList}; the discriminator is the
-     * BFF's diagnostic.
+     * A server-supplied list of values baked into the
+     * metadata response. The single framework-owned shape
+     * for a bounded option list; the React side does not
+     * need to distinguish "compile-time" vs. "DB-driven"
+     * lists — both are just a {@code NamedValue[]} array on
+     * the wire. The BFF populates this list at metadata
+     * time from any source it chooses: a Java enum, a DB
+     * lookup table, a per-tenant option set, a locale-aware
+     * label source, etc. The list is required to be
+     * non-empty (the compact constructor enforces this).
      */
     record ServerValueList(String kind, List<NamedValue> values) implements ValueSource {
         public ServerValueList {

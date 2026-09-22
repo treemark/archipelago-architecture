@@ -1,16 +1,16 @@
 // registry.test.ts — unit tests for the renderer registry.
 //
 // What this covers:
-//   1. The default registry maps each of the eleven common
+//   1. The default registry maps each of the ten common
 //      `(dataType, valueSourceKind, cardinality)` tuples to
 //      the right framework renderer (string/free/single →
-//      TextField, string/fixed/single → SelectField, etc).
+//      TextField, string/list/single → SelectField, etc).
 //   2. The `ui["control"]` discriminator: a consumer-registered
 //      variant wins over the default for the same tuple. The
 //      `ui["format"]` (the species-name example) does NOT —
 //      only `ui["control"]` is recognised as a renderer
 //      discriminator. Unknown `ui` keys are ignored.
-//   3. The unmapped-tuple fallback: a `(string, fixed, single)`
+//   3. The unmapped-tuple fallback: a `(string, list, single)`
 //      field with `ui: {"control": "missing"}` falls through
 //      to the default renderer (this is the safety net
 //      documented in `ShellFormMetadata`'s Javadoc).
@@ -42,7 +42,7 @@ function makeDefinition(
 }
 
 describe('createDefaultRegistry', () => {
-    it('maps each of the eleven common tuples to a renderer', () => {
+    it('maps each of the ten common tuples to a renderer', () => {
         const registry = createDefaultRegistry();
 
         // string × free × single — TextField
@@ -65,25 +65,14 @@ describe('createDefaultRegistry', () => {
             dataType: 'boolean', valueSource: { kind: 'free' }, cardinality: 'single',
         }))).toBeDefined();
 
-        // string × fixed × single — SelectField
-        expect(getRenderer(registry, makeDefinition({
-            dataType: 'string',
-            valueSource: { kind: 'fixed', values: [{ value: 'A', label: 'A' }] },
-            cardinality: 'single',
-        }))).toBeDefined();
-
-        // string × list × single — SelectField
+        // string × list × single — SelectField (the canonical
+        // bounded-list entry; the prior `fixed` × single entry
+        // was removed when the FixedValueList subtype was
+        // folded into ServerValueList).
         expect(getRenderer(registry, makeDefinition({
             dataType: 'string',
             valueSource: { kind: 'list', values: [{ value: 'A', label: 'A' }] },
             cardinality: 'single',
-        }))).toBeDefined();
-
-        // string × fixed × multiple — MultiSelectField
-        expect(getRenderer(registry, makeDefinition({
-            dataType: 'string',
-            valueSource: { kind: 'fixed', values: [{ value: 'A', label: 'A' }] },
-            cardinality: 'multiple',
         }))).toBeDefined();
 
         // string × list × multiple — MultiSelectField
@@ -142,7 +131,7 @@ describe('createDefaultRegistry', () => {
         // for the tuple, never to "no renderer".
         const def = makeDefinition({
             dataType: 'string',
-            valueSource: { kind: 'fixed', values: [{ value: 'A', label: 'A' }] },
+            valueSource: { kind: 'list', values: [{ value: 'A', label: 'A' }] },
             cardinality: 'single',
             ui: { control: 'fancy' },
         });
@@ -165,14 +154,14 @@ describe('createDefaultRegistry', () => {
         const MyRadioRenderer = () => null;
         registerRenderer(registry, {
             dataType: 'string',
-            valueSourceKind: 'fixed',
+            valueSourceKind: 'list',
             cardinality: 'single',
             control: 'radio',
         }, MyRadioRenderer);
 
         const def = makeDefinition({
             dataType: 'string',
-            valueSource: { kind: 'fixed', values: [{ value: 'A', label: 'A' }] },
+            valueSource: { kind: 'list', values: [{ value: 'A', label: 'A' }] },
             cardinality: 'single',
             ui: { control: 'radio' },
         });
@@ -257,12 +246,12 @@ describe('rendererKeyFor / rendererKeyString', () => {
     it('includes the control discriminator when ui["control"] is set', () => {
         const def = makeDefinition({
             dataType: 'string',
-            valueSource: { kind: 'fixed', values: [] },
+            valueSource: { kind: 'list', values: [] },
             cardinality: 'single',
             ui: { control: 'radio' },
         });
         const key = rendererKeyFor(def);
-        expect(rendererKeyString(key)).toBe('string|fixed|single|radio');
+        expect(rendererKeyString(key)).toBe('string|list|single|radio');
     });
 
     it('defaults cardinality to "single" when absent (matches the Java record compact ctor)', () => {
