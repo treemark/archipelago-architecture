@@ -25,7 +25,7 @@ that uses a different generated client.
 - `dev-log/pagination/pagination-end-to-end-plan.md` — full
 - `dev-log/pagination/pagination-table-skeleton.md` — relevant chunks
 - `dev-log/misc/pre-session3-home-page.md` — full
-- `examples/pagination/README.md` — full
+- `examples/seashell-island/README.md` — full
 - `core/spring/pagination/README.md` — full (the "Consumer
   compatibility" section is the authoritative translation-rule
   contract; the adapter implements it line-for-line)
@@ -42,14 +42,14 @@ that uses a different generated client.
 - `core/react/{build.gradle, package.json, tsconfig.json}` — full
 - `core/react/form/{build.gradle, package.json, tsconfig.json,
   .gitignore, src/index.ts}` — full (sibling of new module)
-- `examples/pagination/react-ui/src/{HomePage.tsx, PaginationPanel.tsx,
+- `examples/seashell-island/react-ui/src/{HomePage.tsx, PaginationPanel.tsx,
   main.tsx, index.ts, HelloPanel.tsx}` — full
-- `examples/pagination/react-ui/src/api/generated/default/types.gen.ts` —
+- `examples/seashell-island/react-ui/src/api/generated/default/types.gen.ts` —
   full (this is the verbatim shape the library's structural types
   mirror)
-- `examples/pagination/react-ui/src/api/generated/default/services/seashell.gen.ts` —
+- `examples/seashell-island/react-ui/src/api/generated/default/services/seashell.gen.ts` —
   full (the `postPage` SDK function Session 4 wraps)
-- `examples/pagination/react-ui/{package.json, vite.config.ts,
+- `examples/seashell-island/react-ui/{package.json, vite.config.ts,
   pnpm-workspace.yaml, build.gradle}` — full
 - `settings.gradle` — `include("core:react:pagination")` was
   already present
@@ -58,9 +58,9 @@ that uses a different generated client.
 ### READMEs scanned
 
 - `dev-log/` — no `README.md` (governed by `AGENTS.md` §5)
-- `examples/pagination/react-ui/` — no `README.md`
-- `examples/pagination/spring-service/` — no `README.md`
-- `examples/pagination/` — `README.md` (full)
+- `examples/seashell-island/react-ui/` — no `README.md`
+- `examples/seashell-island/spring-service/` — no `README.md`
+- `examples/seashell-island/` — `README.md` (full)
 - `core/spring/pagination/` — `README.md` (full)
 - `core/spring/jpa/` — `README.md` (pagination section)
 - `core/react/` (parent of new `pagination/`) — no `README.md`
@@ -102,7 +102,7 @@ that uses a different generated client.
 ## Recommended next steps
 
 - **Session 4** proceeds per plan:
-  `examples/pagination/react-ui/src/PaginationTableDemo.tsx` (or
+  `examples/seashell-island/react-ui/src/PaginationTableDemo.tsx` (or
   the in-place `PaginationPanel.tsx` body replacement per
   `pre-session3-home-page.md` recommended-next-step #1, option 1
   which is the smaller diff). Wires a hand-rolled `useQuery`

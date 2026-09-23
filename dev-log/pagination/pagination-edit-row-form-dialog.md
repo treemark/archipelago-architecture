@@ -3,7 +3,7 @@
 ## Summary
 
 Adds an "Edit" button to each row of the existing MUI X
-DataGrid in `examples/pagination/react-ui`'s
+DataGrid in `examples/seashell-island/react-ui`'s
 `<PaginationTableDemo />`. Clicking the button opens a modal
 dialog that loads the row's full `ShellForm` (id, version,
 species, color, size, beach, discoveredOn), renders the
@@ -19,7 +19,7 @@ row.
 ### What's built and what's not
 
 Built in this session (all in
-`examples/pagination/react-ui/`):
+`examples/seashell-island/react-ui/`):
 
 - A new `EditSeashellDialog.tsx` component (load + edit +
   submit + error mapping).
@@ -209,7 +209,7 @@ pin the wire format, the round-trip, the
 case-insensitive legacy compat path, the null default,
 and the unknown-value rejection.
 
-**SDK regeneration:** `./gradlew :examples:pagination:react-ui:generateTsClient`
+**SDK regeneration:** `./gradlew :examples:seashell-island:react-ui:generateTsClient`
 was rerun. The generated `types.gen.ts` now types
 `cardinality` as `"single" | "multiple"` (lowercase)
 instead of `"SINGLE" | "MULTIPLE"`. The runtime
@@ -226,7 +226,7 @@ after the cardinality fix, but clicking Save produced:
 ```
 Resolved [org.springframework.http.converter.HttpMessageNotReadableException:
   JSON parse error: Cannot deserialize value of type
-  `com.archipelago.pagination.example.domain.Size`
+  `com.archipelago.seashell.example.domain.Size`
   from String "Medium": not one of the values accepted for
   Enum class: [LARGE, MEDIUM, SMALL]]
 ```
@@ -283,7 +283,7 @@ Two SDK regeneration gaps that this session did NOT fix:
    narrowing.** The OpenAPI spec correctly declares
    `additionalProperties: { $ref: FormFieldDefinition }`
    (verified in the regenerated
-   `examples/pagination/spring-service/build/openapi/openapi.json`).
+   `examples/seashell-island/spring-service/build/openapi/openapi.json`).
    The Velocity template emits `fields?: Record<string,
    never>` instead of
    `Record<string, FormFieldDefinition>`. The dialog's
@@ -302,23 +302,23 @@ not become a no-op for either of these reasons.
 
 | File | Date/Time (EDT) | Description |
 |------|-----------------|-------------|
-| `examples/pagination/react-ui/src/EditSeashellDialog.tsx` | 2026-09-22 13:30 | New file. MUI `<Dialog>` + inline RHF `FormProvider`/`useForm` wrapping `core/react/form`'s `<FormField>` dispatcher. Loads `ShellForm` via `SeaShellFormService.getSeashellFormById`, submits via `putSeashellFormById`, maps `FormErrorResponse.fieldErrors` to RHF `setError` and renders `FormConflictErrorResponse` as a reload-prompt `<Alert>`. |
-| `examples/pagination/react-ui/src/PaginationTableDemo.tsx` | 2026-09-22 13:30 | Added an "Actions" `GridColDef` with a per-row "Edit" button; renders `<EditSeashellDialog>` below the grid; wraps `fetchPage` in `useCallback` with a `refreshTick` counter so a successful PUT re-fetches the current page. |
-| `examples/pagination/react-ui/package.json` | 2026-09-22 13:30 | Added `@mui/material@^5.16.0`, `react-hook-form@^7.52.0`, and the `link:` dep on `archipelago-architecture-core-react-form` to `dependencies`. Pins match `core/react/form`'s peer deps. |
-| `examples/pagination/react-ui/build.gradle` | 2026-09-22 13:30 | Added `pnpmInstall { ignoreExitValue = true }` so the Gradle-managed install is non-fatal on the benign `[ERR_PNPM_IGNORED_BUILDS]` warning. Same pattern as `core/react/form/build.gradle` lines 28-32. |
-| `examples/pagination/react-ui/src/index.ts` | 2026-09-22 13:30 | Re-export `EditSeashellDialog` from the example's public barrel. |
-| `examples/pagination/README.md` | 2026-09-22 13:30 | Appended a "Edit-row modal" paragraph under "Status" describing the new flow and pointing at this dev-log. |
+| `examples/seashell-island/react-ui/src/EditSeashellDialog.tsx` | 2026-09-22 13:30 | New file. MUI `<Dialog>` + inline RHF `FormProvider`/`useForm` wrapping `core/react/form`'s `<FormField>` dispatcher. Loads `ShellForm` via `SeaShellFormService.getSeashellFormById`, submits via `putSeashellFormById`, maps `FormErrorResponse.fieldErrors` to RHF `setError` and renders `FormConflictErrorResponse` as a reload-prompt `<Alert>`. |
+| `examples/seashell-island/react-ui/src/PaginationTableDemo.tsx` | 2026-09-22 13:30 | Added an "Actions" `GridColDef` with a per-row "Edit" button; renders `<EditSeashellDialog>` below the grid; wraps `fetchPage` in `useCallback` with a `refreshTick` counter so a successful PUT re-fetches the current page. |
+| `examples/seashell-island/react-ui/package.json` | 2026-09-22 13:30 | Added `@mui/material@^5.16.0`, `react-hook-form@^7.52.0`, and the `link:` dep on `archipelago-architecture-core-react-form` to `dependencies`. Pins match `core/react/form`'s peer deps. |
+| `examples/seashell-island/react-ui/build.gradle` | 2026-09-22 13:30 | Added `pnpmInstall { ignoreExitValue = true }` so the Gradle-managed install is non-fatal on the benign `[ERR_PNPM_IGNORED_BUILDS]` warning. Same pattern as `core/react/form/build.gradle` lines 28-32. |
+| `examples/seashell-island/react-ui/src/index.ts` | 2026-09-22 13:30 | Re-export `EditSeashellDialog` from the example's public barrel. |
+| `examples/seashell-island/README.md` | 2026-09-22 13:30 | Appended a "Edit-row modal" paragraph under "Status" describing the new flow and pointing at this dev-log. |
 | `dev-log/pagination/README.md` | 2026-09-22 13:30 | Appended a one-line chronology entry per the convention. |
 | `dev-log/pagination/pagination-edit-row-form-dialog.md` | 2026-09-22 13:30 | This file. Per-session dev-log per `AGENTS.md` §5. |
 | `core/spring/form/src/main/java/com/archipelago/core/form/model/Cardinality.java` | 2026-09-22 16:55 | Add `@JsonValue` (`wire()` returning lowercase) and `@JsonCreator` (`fromWire(String)`, case-insensitive, null defaults to `SINGLE`). Forces Jackson to emit `"single"` / `"multiple"` instead of `"SINGLE"` / `"MULTIPLE"`. Closes the runtime wire-format drift between the Java enum and the `core/react/form` registry (see "Cardinality wire-format fix" below). |
 | `core/spring/form/src/test/java/com/archipelago/core/form/model/CardinalityTest.java` | 2026-09-22 16:55 | New. 6 JUnit tests pinning the lowercase wire format, the round-trip path, the case-insensitive `@JsonCreator` legacy-compat path, the null-default-to-SINGLE contract, and the unknown-value rejection. |
 | `core/react/form/src/rendererRegistry.ts` | 2026-09-22 16:55 | Updated `rendererKeyFor` Javadoc to document the lowercase cardinality wire format (per the Java `@JsonValue`) and the case-insensitive input compatibility. No code change. |
-| `examples/pagination/spring-service/src/main/java/com/archipelago/pagination/example/form/ShellFormMetadata.java` | 2026-09-22 16:55 | Fixed `size` field's three `new NamedValue(...)` calls: argument order swapped from `(Size.X.name(), "Display")` to `("Display", Size.X.name())`. The positional constructor is `(label, value)`; the reverse mapping put the enum constant in the dropdown and the human-readable string in the submit payload, which the BFF then rejected at PUT time with `Cannot deserialize value of type Size from String "Medium"`. New explanatory comment on the `size` field documents the order requirement (see "NamedValue argument-order fix" below). |
+| `examples/seashell-island/spring-service/src/main/java/com/archipelago/pagination/example/form/ShellFormMetadata.java` | 2026-09-22 16:55 | Fixed `size` field's three `new NamedValue(...)` calls: argument order swapped from `(Size.X.name(), "Display")` to `("Display", Size.X.name())`. The positional constructor is `(label, value)`; the reverse mapping put the enum constant in the dropdown and the human-readable string in the submit payload, which the BFF then rejected at PUT time with `Cannot deserialize value of type Size from String "Medium"`. New explanatory comment on the `size` field documents the order requirement (see "NamedValue argument-order fix" below). |
 | `core/spring/form/src/main/java/com/archipelago/core/form/model/NamedValue.java` | 2026-09-22 16:55 | Rewrote the Javadoc to make the `(label, value)` argument order explicit, with a "Argument order — easy to get wrong" section that cites the runtime failure this class is designed to prevent. The wire shape is documented as `{label, value}` (was incorrectly documented as `{value, label, order?}` until now). |
 | `core/spring/form/README.md` | 2026-09-22 16:55 | Corrected the `NamedValue` row in the class-summary table from `record NamedValue(String value, String label, Integer order)` (the long-erroneous three-arg shape) to `record NamedValue<T>(String label, T value)` (the actual source). The generic `<T>` is now documented. |
 | `core/spring/form/src/test/java/com/archipelago/core/form/model/NamedValueTest.java` | 2026-09-22 16:55 | New. 3 JUnit tests pinning the wire shape (`{label, value}` in that order), the argument-order sensitivity via distinct strings, and the `ServerValueList`-envelope round-trip. Pre-empts a regression of the call-site arg-order bug. |
-| `examples/pagination/react-ui/src/api/generated/default/types.gen.ts` | 2026-09-22 16:55 | Regenerated via `./gradlew :examples:pagination:react-ui:generateTsClient`. `cardinality` is now `"single" \| "multiple"` (was `"SINGLE" \| "MULTIPLE"`). `ValueSource` and `FormDefinitionShellForm.fields` remain `{ kind: string }` and `Record<string, never>` respectively — these are separate generator gaps flagged as Session 34+ candidates in `dev-log/openapi-static-gen/openapi-static-gen-session-33-inner-class-closure.md` line 60. The dialog's `asFormDefinition` cast is therefore still load-bearing; the cast's comment was updated to reflect that. |
-| `examples/pagination/react-ui/src/EditSeashellDialog.tsx` | 2026-09-22 16:55 | Updated the `asFormDefinition` comment block to cite the regenerated `openapi.json`'s `additionalProperties` declaration (which is correct) and explain that the Velocity template's emission of `Record<string, never>` for it is the outstanding generator gap. No code change. |
+| `examples/seashell-island/react-ui/src/api/generated/default/types.gen.ts` | 2026-09-22 16:55 | Regenerated via `./gradlew :examples:seashell-island:react-ui:generateTsClient`. `cardinality` is now `"single" \| "multiple"` (was `"SINGLE" \| "MULTIPLE"`). `ValueSource` and `FormDefinitionShellForm.fields` remain `{ kind: string }` and `Record<string, never>` respectively — these are separate generator gaps flagged as Session 34+ candidates in `dev-log/openapi-static-gen/openapi-static-gen-session-33-inner-class-closure.md` line 60. The dialog's `asFormDefinition` cast is therefore still load-bearing; the cast's comment was updated to reflect that. |
+| `examples/seashell-island/react-ui/src/EditSeashellDialog.tsx` | 2026-09-22 16:55 | Updated the `asFormDefinition` comment block to cite the regenerated `openapi.json`'s `additionalProperties` declaration (which is correct) and explain that the Velocity template's emission of `Record<string, never>` for it is the outstanding generator gap. No code change. |
 | `dev-log/pagination/pagination-edit-row-form-dialog.md` | 2026-09-22 16:55 | Appended two new sections ("Cardinality wire-format fix" and "NamedValue argument-order fix") plus this change-log row. Per-session continuation per `AGENTS.md` §5. |
 
 ### Session verification (2026-09-22 14:00)
@@ -328,17 +328,17 @@ correction: "should be using the gradle pnpm tasks instead
 of trying to use them directly." Three tasks run, all
 green:
 
-- `./gradlew :examples:pagination:react-ui:pnpmInstall`
+- `./gradlew :examples:seashell-island:react-ui:pnpmInstall`
   — installs deps via the Gradle-resolved pnpm 9.5.
   Completes after the `pnpmInstall { ignoreExitValue =
   true }` override added this session.
 - `./gradlew :core:react:pagination:test` and
   `./gradlew :core:react:form:test` — both pass; no
   library regressions from the example-side changes.
-- `./gradlew :examples:pagination:spring-service:test`
+- `./gradlew :examples:seashell-island:spring-service:test`
   — passes; no BFF regressions (BFF was not touched).
 
-`./gradlew :examples:pagination:react-ui:assemble` runs
+`./gradlew :examples:seashell-island:react-ui:assemble` runs
 `generateTsClient` + `pnpmBuild` (= `tsc --noEmit`); it
 fails with 6 pre-existing TypeScript errors on the
 unchanged `COLUMNS` const definition (lines 99-129). I
@@ -379,7 +379,7 @@ Two library tasks and one example task run, all green:
 - `./gradlew :core:react:form:test` — passes; no
   library regressions from the Javadoc-only update to
   `rendererRegistry.ts`.
-- `./gradlew :examples:pagination:spring-service:test` —
+- `./gradlew :examples:seashell-island:spring-service:test` —
   passes; the BFF integration test still works after the
   `ShellFormMetadata.size` field's `NamedValue` arg-order
   fix. The Testcontainers Postgres IT seeds 100 shells,
@@ -387,9 +387,9 @@ Two library tasks and one example task run, all green:
   full wire shape; nothing changed in the entity or
   controller layers.
 
-The SDK regeneration (`./gradlew :examples:pagination:react-ui:generateTsClient`)
+The SDK regeneration (`./gradlew :examples:seashell-island:react-ui:generateTsClient`)
 succeeded and the regenerated
-`examples/pagination/react-ui/src/api/generated/default/types.gen.ts`
+`examples/seashell-island/react-ui/src/api/generated/default/types.gen.ts`
 now types `cardinality` as `"single" | "multiple"`
 (lowercase) — the cardinality wire-format fix is
 observable at the SDK boundary. The two outstanding

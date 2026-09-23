@@ -13,7 +13,7 @@ A follow-up edit tried to push the resolved `lombok.version` and `spring-boot.ve
 ## Recommended next steps
 
 - If a future Spring tier submodule needs deps that *aren't* shared with the rest of the island, declare them in that submodule's own `build.gradle` rather than in `core/spring/build.gradle`.
-- If a downstream consumer needs to override the version used by `archipelago.spring-lib` without editing their `gradle.properties` (e.g. from a `-Pspring-boot.version=…` CI flag), confirm the property flows through `findProperty` on the consumer's `Project` first — Gradle's `-P` flags land in the same hierarchy as `gradle.properties` and should already work, but it is worth a one-line smoke test in `examples/pagination/spring-service` if it ever becomes a real requirement.
+- If a downstream consumer needs to override the version used by `archipelago.spring-lib` without editing their `gradle.properties` (e.g. from a `-Pspring-boot.version=…` CI flag), confirm the property flows through `findProperty` on the consumer's `Project` first — Gradle's `-P` flags land in the same hierarchy as `gradle.properties` and should already work, but it is worth a one-line smoke test in `examples/seashell-island/spring-service` if it ever becomes a real requirement.
 
 ## Change log
 

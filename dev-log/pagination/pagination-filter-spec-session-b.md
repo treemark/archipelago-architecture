@@ -102,7 +102,7 @@ The React library's MUI-side mapping:
 
 The example's consumer:
 
-- `examples/pagination/react-ui/src/PaginationTableDemo.tsx` —
+- `examples/seashell-island/react-ui/src/PaginationTableDemo.tsx` —
   replaces the inline `COLUMNS` array entries with
   objects that pass a `filterOperators` field. The
   three string columns (`beach`, `species`, `color`)
@@ -139,8 +139,8 @@ The example's consumer:
   reflected in the consumer's generated `types.gen.ts`.
   The regenerate ran as part of Session C's
   verification:
-  `./gradlew :examples:pagination:spring-service:generateOpenApi
-  :examples:pagination:react-ui:generateTsClient`.
+  `./gradlew :examples:seashell-island:spring-service:generateOpenApi
+  :examples:seashell-island:react-ui:generateTsClient`.
 - **Add `IS_ANY_OF` on enum columns.** The
   `applyEnum` path explicitly rejects `IS_ANY_OF` for
   this session because the single-value
@@ -155,7 +155,7 @@ The example's consumer:
   `ShellRowColumnResolver` switch arm.
 - **Hand-validate the new operators end-to-end in
   the browser** when running
-  `:examples/pagination:react-ui:pnpm_dev`: confirm
+  `:examples/seashell-island:react-ui:pnpm_dev`: confirm
   the `species` column dropdown now shows
   `STARTS_WITH` and `ENDS_WITH` options that were
   previously dropped-with-warn.
@@ -242,14 +242,14 @@ the library, and the framework's wire contract is unchanged
 | `core/spring/jpa/src/main/java/com/archipelago/core/jpa/specification/OperatorPredicates.java` | 2026-08-25 12:00 | Six new predicate methods (LIKE/IN/ordering) |
 | `core/spring/jpa/src/test/java/com/archipelago/core/jpa/specification/OperatorPredicatesTest.java` | 2026-08-25 12:00 | New test file: LIKE escape, case-insensitivity, IN split, type-mismatch on new ordering operators |
 | `core/spring/pagination/README.md` | 2026-08-25 12:00 | New `Operator` enum members documented under "Consumer compatibility → Filter" |
-| `examples/pagination/spring-service/src/main/java/com/archipelago/pagination/example/shell/ShellRowColumnResolver.java` | 2026-08-25 12:00 | String + date + enum switches updated for the six new operators; Javadoc refreshed |
-| `examples/pagination/spring-service/src/test/java/com/archipelago/pagination/example/shell/ShellPaginationControllerIT.java` | 2026-08-25 12:00 | New `STARTS_WITH` IT case |
+| `examples/seashell-island/spring-service/src/main/java/com/archipelago/pagination/example/shell/ShellRowColumnResolver.java` | 2026-08-25 12:00 | String + date + enum switches updated for the six new operators; Javadoc refreshed |
+| `examples/seashell-island/spring-service/src/test/java/com/archipelago/pagination/example/shell/ShellPaginationControllerIT.java` | 2026-08-25 12:00 | New `STARTS_WITH` IT case |
 | `core/react/pagination/src/adapter.ts` | 2026-08-25 12:00 | Extended `FilterOperator` union; six new MUI mapping cases; new `archipelagoFilterOperators` helper |
 | `core/react/pagination/src/index.ts` | 2026-08-25 12:00 | Re-exports `MuiGridFilterOperator`, `archipelagoFilterOperators`, `ColumnType` |
 | `core/react/pagination/src/PaginatedTable.tsx` | 2026-08-25 12:00 | Session B comment block updated |
 | `core/react/pagination/src/test/adapter.test.ts` | 2026-08-25 12:00 | Six new mapping cases; no-warn case for new operators; `archipelagoFilterOperators` case; existing warn-and-drop case now uses a made-up string |
 | `core/react/pagination/README.md` | 2026-08-25 12:00 | `FilterOperator` union updated; new helper + `ColumnType` rows |
-| `examples/pagination/react-ui/src/PaginationTableDemo.tsx` | 2026-08-25 12:00 | Per-column `filterOperators` allowlist via `archipelagoFilterOperators`; Session A comment block removed |
+| `examples/seashell-island/react-ui/src/PaginationTableDemo.tsx` | 2026-08-25 12:00 | Per-column `filterOperators` allowlist via `archipelagoFilterOperators`; Session A comment block removed |
 | `dev-log/pagination/pagination-end-to-end-plan.md` | 2026-08-25 12:00 | "Missing MUI operators" bullet flipped to SHIPPED in Session B |
 | `dev-log/pagination/pagination-filter-spec-session-a.md` | 2026-08-25 12:00 | Pointer added to Session B dev-log |
 | `dev-log/pagination/pagination-filter-spec-session-b.md` | 2026-08-25 12:00 | This file |

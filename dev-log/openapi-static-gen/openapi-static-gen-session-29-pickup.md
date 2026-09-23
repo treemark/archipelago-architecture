@@ -12,7 +12,7 @@ example consumer's 13-file closure was complete (3 controllers + 4
 loose-class DTOs + 1 enum + 5 jar-extracted DTOs).
 
 The newly generated OpenAPI spec for the pagination example
-(`examples/pagination/spring-service/build/openapi/openapi.json`)
+(`examples/seashell-island/spring-service/build/openapi/openapi.json`)
 exposed the bugs as missing endpoints:
 
 - `ShellFormController` had 7 mapping-annotated methods
@@ -155,7 +155,7 @@ to pass. Test count is now 14 (`SyntheticClassEmitterTest`).
 unchanged (3 controllers + 4 loose-class DTOs + 1 enum + 5
 jar-extracted DTOs).
 
-`./gradlew :examples:pagination:spring-service:generateOpenApi --rerun-tasks` —
+`./gradlew :examples:seashell-island:spring-service:generateOpenApi --rerun-tasks` —
 succeeds. Pre-fix the spec had 2 paths (`/api/hello` and
 `/api/seashell/form/type-ahead`); post-fix it has 7
 consumer paths plus the bundled `/api/hello`:

@@ -441,11 +441,11 @@ constructor form to avoid the delegate ambiguity.
 
 ## Pickup session (2026-08-19)
 
-Wired the opt-in plugin to a real consumer — `examples/pagination:react-ui` (the standalone paginated-table BFF testbed) — and surfaced four latent bugs the unit-test suite never exercised. The plugin was previously tested only in isolation (ProjectBuilder + a hand-built extension); the testbed is the first end-to-end run, and the first consumer to use a nested project layout (`examples/pagination/react-ui`, two levels deep with a bare `react-ui` project name instead of the atoll-style `atoll-react-ui`).
+Wired the opt-in plugin to a real consumer — `examples/seashell-island:react-ui` (the standalone paginated-table BFF testbed) — and surfaced four latent bugs the unit-test suite never exercised. The plugin was previously tested only in isolation (ProjectBuilder + a hand-built extension); the testbed is the first end-to-end run, and the first consumer to use a nested project layout (`examples/seashell-island/react-ui`, two levels deep with a bare `react-ui` project name instead of the atoll-style `atoll-react-ui`).
 
 ### What was wired
 
-`examples/pagination/react-ui/build.gradle` now applies `id "archipelago.react-openapi-client"` and declares an `openapiClient { target = 'fetch+tanstack-query'; bffBaseUrl = 'http://localhost:8080' }` block. The plugin auto-provisions `openapi-ts.config.ts` (the `inputs: { default: '.../openapi.json' }` map) and patches `package.json` to add `@hey-api/openapi-ts: ^0.66.0` + a `generate:api` script. `generateReactApiClient` is registered with 1 input (`spring-service/build/openapi/openapi.json`) and 1 output subdir (`src/api/generated/default/`). The existing `generateApiClient` task (from `ApiClientSupport`) is also fixed by this session and now correctly resolves the BFF.
+`examples/seashell-island/react-ui/build.gradle` now applies `id "archipelago.react-openapi-client"` and declares an `openapiClient { target = 'fetch+tanstack-query'; bffBaseUrl = 'http://localhost:8080' }` block. The plugin auto-provisions `openapi-ts.config.ts` (the `inputs: { default: '.../openapi.json' }` map) and patches `package.json` to add `@hey-api/openapi-ts: ^0.66.0` + a `generate:api` script. `generateReactApiClient` is registered with 1 input (`spring-service/build/openapi/openapi.json`) and 1 output subdir (`src/api/generated/default/`). The existing `generateApiClient` task (from `ApiClientSupport`) is also fixed by this session and now correctly resolves the BFF.
 
 ### Bug 1 — `ApiClientSupport.deriveBffProjectName` was name-based, not path-based
 
@@ -472,24 +472,24 @@ The "works out of the box" ergonomics path documented on `OpenApiClientExtension
 ### Verification
 
 - `./gradlew :build-plugin:test --tests 'com.archipelago.plugins.react.OpenApiClientSupportTest'` — 16/16 green (was 14 before this session; 1 new test added).
-- `./gradlew :examples:pagination:react-ui:tasks --all` — both `generateApiClient` and `generateReactApiClient` are registered with the BFF correctly resolved.
+- `./gradlew :examples:seashell-island:react-ui:tasks --all` — both `generateApiClient` and `generateReactApiClient` are registered with the BFF correctly resolved.
 - `openapi-ts.config.ts` and `package.json` are provisioned, but reflect the `fetch` default (not `fetch+tanstack-query`) due to Bug 4.
-- `./gradlew :examples:pagination:react-ui:generateReactApiClient` was **not** run this session because Bug 4 means the wrong plugins / devDeps would be applied; running it would produce a typed client missing the TanStack Query hooks.
+- `./gradlew :examples:seashell-island:react-ui:generateReactApiClient` was **not** run this session because Bug 4 means the wrong plugins / devDeps would be applied; running it would produce a typed client missing the TanStack Query hooks.
 
 ### Recommended next steps
 
 1. **Bug 4 fix (high priority).** Refactor `OpenApiClientPlugin.apply()` to defer `configure()` + provisioning to `afterEvaluate`. Update the file-provisioning comment block ("at apply time so a fresh consumer clone has a working `./gradlew assemble`" — the new behaviour still satisfies this because `afterEvaluate` runs before the task graph is materialised). Add an integration test that builds the testbed's task graph and asserts the right `openapi-ts.config.ts` / `package.json` are produced.
 2. **Sibling-path relativizer.** Update `OpenApiClientSupport.relativize` (or add a `relativizeFromProject` helper) that walks up from both `baseDir` and `target` to find the common ancestor, then emits a `../`-prefixed relative path. Keep the existing descendant-only fast path for files inside the consumer's projectDir.
-3. **Testbed follow-throughs.** Once Bug 4 is fixed, re-run `./gradlew :examples:pagination:react-ui:generateReactApiClient` end-to-end, verify the generated client compiles against `tsc`, add a minimal `HelloPanel` consumer component that imports the SDK, and write a `examples/pagination/react-ui/README.md` that documents the BFF→UI contract from the consumer side.
+3. **Testbed follow-throughs.** Once Bug 4 is fixed, re-run `./gradlew :examples:seashell-island:react-ui:generateReactApiClient` end-to-end, verify the generated client compiles against `tsc`, add a minimal `HelloPanel` consumer component that imports the SDK, and write a `examples/seashell-island/react-ui/README.md` that documents the BFF→UI contract from the consumer side.
 4. **Testbed scope expansion.** Port the atoll shell consumers (currently commented out in `settings.gradle`) to the new opt-in plugin shape once Bug 4 is closed — they're the only other place the plugin was ever intended to run.
 
 ### Change log
 
 | File | Date/Time (EDT) | Description |
 |------|-----------------|-------------|
-| `examples/pagination/react-ui/build.gradle` | 2026-08-19 13:35 | Added `id "archipelago.react-openapi-client"` and an `openapiClient { target = 'fetch+tanstack-query'; bffBaseUrl = 'http://localhost:8080' }` block. |
-| `examples/pagination/react-ui/openapi-ts.config.ts` | 2026-08-19 13:35 | Auto-provisioned by the plugin (did not exist before this session). |
-| `examples/pagination/react-ui/package.json` | 2026-08-19 13:35 | Auto-patched: added `@hey-api/openapi-ts: ^0.66.0` to `devDependencies` and `generate:api` script. |
+| `examples/seashell-island/react-ui/build.gradle` | 2026-08-19 13:35 | Added `id "archipelago.react-openapi-client"` and an `openapiClient { target = 'fetch+tanstack-query'; bffBaseUrl = 'http://localhost:8080' }` block. |
+| `examples/seashell-island/react-ui/openapi-ts.config.ts` | 2026-08-19 13:35 | Auto-provisioned by the plugin (did not exist before this session). |
+| `examples/seashell-island/react-ui/package.json` | 2026-08-19 13:35 | Auto-patched: added `@hey-api/openapi-ts: ^0.66.0` to `devDependencies` and `generate:api` script. |
 | `build-plugin/src/main/groovy/com/archipelago/plugins/react/ApiClientSupport.groovy` | 2026-08-19 13:50 | Bugs 1 + 3: `deriveBffSpecFile` now uses `<parent-path>:spring-service` (no longer name-based). `registerGenerateApiClientTask`'s cross-project dependency uses the same convention and depends on `bff.tasks.named('generateOpenApi')` (was `generateOpenApiDocs`). Javadoc updated. |
 | `build-plugin/src/main/groovy/com/archipelago/plugins/react/OpenApiClientSupport.groovy` | 2026-08-19 13:50 | Bug 2: new `if (extTyped.specs.isEmpty())` branch in `configure()` that synthesizes a 'default' entry from `ApiClientSupport.deriveBffSpecFile`. Implements the "works out of the box" ergonomics path documented on the extension. |
 | `build-plugin/src/main/groovy/com/archipelago/plugins/react/ReactContainerPlugin.groovy` | 2026-08-19 13:50 | Bug 3: 3 Javadoc / comment `generateOpenApiDocs` → `generateOpenApi` updates. |
@@ -552,7 +552,7 @@ section documenting this contract.
 **Sibling-path relativizer.** The `relativize(baseDir, target)`
 helper only handled descendants of `baseDir`; a consumer whose BFF
 lives in a sibling directory (e.g. the testbed's
-`examples/pagination/react-ui` ↔ `examples/pagination/spring-service`)
+`examples/seashell-island/react-ui` ↔ `examples/seashell-island/spring-service`)
 ended up with a fully-qualified absolute path in
 `openapi-ts.config.ts`, which broke CI / cross-machine builds.
 
@@ -592,13 +592,13 @@ it; its Javadoc now points at the new helper).
   - `package.json` has both `@hey-api/openapi-ts: ^0.66.0` AND
     `@hey-api/tanstack-query: ^0.66.0` in `devDependencies` (was
     only the CLI package before the fix).
-- `./gradlew :examples:pagination:react-ui:tasks --all` reports
+- `./gradlew :examples:seashell-island:react-ui:tasks --all` reports
   both `generateApiClient` and `generateReactApiClient` registered
   with the BFF correctly resolved.
 
 ### One follow-up noted (not fixed in this session)
 
-`./gradlew :examples:pagination:react-ui:generateReactApiClient`
+`./gradlew :examples:seashell-island:react-ui:generateReactApiClient`
 end-to-end failed at `pnpm install` with `404 Not Found` for
 `@hey-api/tanstack-query`. The 2026 docs at
 `https://heyapi.dev/openapi-ts/plugins/tanstack-query` show that
@@ -622,11 +622,11 @@ Tracked here so the next session can pick it up without rediscovering.
    bare strings as listed in the 2026 Hey API docs). Update the
    testbed's expected `package.json` content in
    `patchPackageJson_addsDevDepsAndGenerateApiScript` and similar
-   tests. Re-run `./gradlew :examples:pagination:react-ui:generateReactApiClient`
+   tests. Re-run `./gradlew :examples:seashell-island:react-ui:generateReactApiClient`
    end-to-end once the names are correct.
 2. **Testbed `HelloPanel` consumer.** Once the npm packages install
    cleanly, add a minimal `HelloPanel` component under
-   `examples/pagination/react-ui/src/` that imports the generated
+   `examples/seashell-island/react-ui/src/` that imports the generated
    client SDK and renders a paginated table from the BFF. This
    is the "consumer-side" half of the BFF→UI contract story that
    completes the loop with the BFF-side coverage in
@@ -642,8 +642,8 @@ Tracked here so the next session can pick it up without rediscovering.
 | `build-plugin/src/main/groovy/com/archipelago/plugins/react/OpenApiClientPlugin.groovy` | 2026-08-19 14:07 | Bug 4 fix. `apply()` now (a) creates the `openapiClient` extension at apply time, (b) registers the `generateReactApiClient` task with a static description + `pnpmInstall` dependency + `ShellUtils.execute('pnpm run generate:api')` action, and (c) defers `configure()` + `provisionOpenApiTsConfig` + `patchPackageJson` to `project.afterEvaluate { }`. Inside the `afterEvaluate` block, the task's concrete `inputs` / `outputs` are wired through `taskBuilder.configure { task -> ... }`. New `import com.archipelago.plugins.shell.ShellUtils` and `import org.gradle.api.tasks.PathSensitivity` added. Class Javadoc has a new `<h2>Lifecycle ordering (Bug 4 fix)</h2>` section. |
 | `build-plugin/src/main/groovy/com/archipelago/plugins/react/OpenApiClientSupport.groovy` | 2026-08-19 14:07 | New public `static String relativizeFromProject(File projectDir, File target)` helper — sibling-aware path relativizer. Internal call sites in `provisionOpenApiTsConfig` switched to the new helper. The old private `relativize(...)` is kept (descendant fast path; Javadoc updated to point at the new helper). 16 → 20 tests. |
 | `build-plugin/src/test/groovy/com/archipelago/plugins/react/OpenApiClientSupportTest.groovy` | 2026-08-19 14:07 | 4 new tests: `relativizeFromProject_descendant` (fast path), `relativizeFromProject_siblingDirectory` (the Bug 4 case), `relativizeFromProject_cousinDirectory` (deeper sibling, documents that the helper isn't a "one level up" workaround), and `provisionOpenApiTsConfig_siblingSpecUsesRelativePath` (end-to-end integration test mirroring the testbed layout). 16 → 20 tests, all green. |
-| `examples/pagination/react-ui/openapi-ts.config.ts` | 2026-08-19 14:07 | Re-provisioned by the fixed plugin. Now has `default: '../spring-service/build/openapi/openapi.json'` (was the absolute macOS path) and `'@hey-api/tanstack-query'` in the plugins list (was missing). |
-| `examples/pagination/react-ui/package.json` | 2026-08-19 14:07 | Re-patched by the fixed plugin. `devDependencies` now contains both `@hey-api/openapi-ts: ^0.66.0` AND `@hey-api/tanstack-query: ^0.66.0` (was only the CLI package). |
+| `examples/seashell-island/react-ui/openapi-ts.config.ts` | 2026-08-19 14:07 | Re-provisioned by the fixed plugin. Now has `default: '../spring-service/build/openapi/openapi.json'` (was the absolute macOS path) and `'@hey-api/tanstack-query'` in the plugins list (was missing). |
+| `examples/seashell-island/react-ui/package.json` | 2026-08-19 14:07 | Re-patched by the fixed plugin. `devDependencies` now contains both `@hey-api/openapi-ts: ^0.66.0` AND `@hey-api/tanstack-query: ^0.66.0` (was only the CLI package). |
 | `dev-log/openapi-static-gen/react-openapi-client-pickup.md` | 2026-08-19 14:07 | This entry. Added the "Bug 4 fix session" section + change-log table. |
 
 ## Bug 5 fix session (2026-08-19 15:20 EDT)
@@ -724,7 +724,7 @@ package (which is on the v5 line). Both bugs are fixed below.
 ### One follow-up noted (not fixed in this session)
 
 `pnpm run generate:api` (the second step of
-`./gradlew :examples:pagination:react-ui:generateReactApiClient`)
+`./gradlew :examples:seashell-island:react-ui:generateReactApiClient`)
 now fails with `error: unknown option '--config'` from the
 `openapi-ts` CLI. This is a separate, downstream issue from
 Bug 5 — the install problem is fixed, but the `generate:api`
@@ -746,13 +746,13 @@ that Bug 5 was gating now succeeds; the failure is in the
 
 1. **Fix the `openapi-ts` CLI flag in the `generate:api` script.**
    Resolve the `unknown option '--config'` error so the
-   end-to-end `:examples:pagination:react-ui:generateReactApiClient`
+   end-to-end `:examples:seashell-island:react-ui:generateReactApiClient`
    task actually emits generated client code. This is the
    follow-up noted above; it blocks the BFF→UI contract story
    from closing.
 2. **Testbed `HelloPanel` consumer.** Once the CLI invocation
    works, add a minimal `HelloPanel` component under
-   `examples/pagination/react-ui/src/` that imports the generated
+   `examples/seashell-island/react-ui/src/` that imports the generated
    client SDK and renders a paginated table from the BFF. This
    is the "consumer-side" half of the BFF→UI contract story
    that completes the loop with the BFF-side coverage in
@@ -772,8 +772,8 @@ that Bug 5 was gating now succeeds; the failure is in the
 |------|-----------------|-------------|
 | `build-plugin/src/main/groovy/com/archipelago/plugins/react/OpenApiClientSupport.groovy` | 2026-08-19 15:20 | Bug 5 fix. `PLUGIN_TANSTACK` (`'@hey-api/tanstack-query'` → `'@tanstack/react-query'`) and `PLUGIN_ZOD` (`'@hey-api/zod'` → `'zod'`) renamed to the real npm package names per 2026 Hey API docs. New `TANSTACK_QUERY_VERSION = '^5.59.0'` and `ZOD_VERSION = '^3.23.0'` constants. New private `DEV_DEP_VERSIONS` map. `patchPackageJson` now looks up the per-dep version from the map instead of pinning every dep to `OPENAPI_TS_VERSION`. `pluginListFor` switched to use the renamed `PLUGIN_TANSTACK` / `PLUGIN_ZOD` constants. |
 | `build-plugin/src/test/groovy/com/archipelago/plugins/react/OpenApiClientSupportTest.groovy` | 2026-08-19 15:20 | Bug 5 fix. Three pre-existing assertions updated to use the new package name (`configure_singleSpec_explicitFile`, `patchPackageJson_addsDevDepsAndGenerateApiScript`, and the two `provisionOpenApiTsConfig_*` tests). Two new tests: `patchPackageJson_zodTargetUsesZodPackageAndVersion` (Zod path) and `patchPackageJson_allThreeDepsGetCorrectVersions` (all three deps get the right version pin in one go). 20 → 22 tests, all green. |
-| `examples/pagination/react-ui/openapi-ts.config.ts` | 2026-08-19 15:20 | Re-provisioned by the fixed plugin. Plugins list now has `'@tanstack/react-query'` (was `'@hey-api/tanstack-query'`, which is non-existent). |
-| `examples/pagination/react-ui/package.json` | 2026-08-19 15:20 | Re-patched by the fixed plugin. `devDependencies` now contains `"@tanstack/react-query": "^5.59.0"` (was `"@hey-api/tanstack-query": "^0.66.0"`, which was both the wrong package name AND a non-existent version of the correct package). |
+| `examples/seashell-island/react-ui/openapi-ts.config.ts` | 2026-08-19 15:20 | Re-provisioned by the fixed plugin. Plugins list now has `'@tanstack/react-query'` (was `'@hey-api/tanstack-query'`, which is non-existent). |
+| `examples/seashell-island/react-ui/package.json` | 2026-08-19 15:20 | Re-patched by the fixed plugin. `devDependencies` now contains `"@tanstack/react-query": "^5.59.0"` (was `"@hey-api/tanstack-query": "^0.66.0"`, which was both the wrong package name AND a non-existent version of the correct package). |
 | `atoll/atoll-react-ui/package.json` | 2026-08-19 15:20 | Hand-edit. The legacy line 26 `"@hey-api/tanstack-query": "^0.1.0"` (a manual migration from Session 1) is replaced with `"@tanstack/react-query": "^5.59.0"`. The CLI dep on line 25 is correct and left alone. |
 | `dev-log/openapi-static-gen/react-openapi-client-pickup.md` | 2026-08-19 15:20 | This entry. Added the "Bug 5 fix session" section + change-log table. |
 
@@ -837,7 +837,7 @@ rejects with `missing input - which OpenAPI specification should
 we use to generate your output?` (verified by running
 `./node_modules/.bin/openapi-ts -f ./openapi-ts.config.ts` against
 the testbed's pre-fix config — the message is identical to what
-`./gradlew :examples:pagination:react-ui:generateReactApiClient`
+`./gradlew :examples:seashell-island:react-ui:generateReactApiClient`
 produced).
 
 The fix: `buildOpenApiTsConfigTs` now emits
@@ -926,7 +926,7 @@ corruption in CI before the developer hits it locally.
   `patchPackageJson_clientFetchVersionIsFloatedTo0_1_x`).
 - `./gradlew :build-plugin:build` — `compileGroovy`, `test`,
   `validatePlugins`, `check`, `build` all green.
-- `./gradlew :examples:pagination:react-ui:generateReactApiClient`
+- `./gradlew :examples:seashell-island:react-ui:generateReactApiClient`
   end-to-end: `pnpm install` succeeds (downloading
   `@hey-api/client-fetch 0.1.14` + the existing
   `@hey-api/openapi-ts 0.66.7`), then
@@ -938,7 +938,7 @@ corruption in CI before the developer hits it locally.
   - `types.gen.ts` — `FilterCriteria`, `PaginationRequest`, `SortBy`, `PaginationResponseShellRow`, `ShellRow`, `HelloResponse`, etc.
   - `index.ts` — re-exports types + SDK
 - Idempotency: re-running
-  `:examples:pagination:react-ui:generateReactApiClient` is
+  `:examples:seashell-island:react-ui:generateReactApiClient` is
   `8 actionable tasks: 8 up-to-date` in ~600ms. The Gradle
   task graph + the openapi-ts CLI's up-to-date checks both
   work.
@@ -984,7 +984,7 @@ story.
    without a hand-written fetch wrapper.
 2. **Testbed `HelloPanel` consumer.** Add a minimal
    `HelloPanel` component under
-   `examples/pagination/react-ui/src/` that imports the
+   `examples/seashell-island/react-ui/src/` that imports the
    generated SDK (`./src/api/generated/sdk.gen.ts`) and
    renders a paginated table from the BFF using `getPage()`.
    This is the "consumer-side" half of the BFF→UI contract
@@ -1014,9 +1014,9 @@ story.
 |------|-----------------|-------------|
 | `build-plugin/src/main/groovy/com/archipelago/plugins/react/OpenApiClientSupport.groovy` | 2026-08-19 15:45 | Bug 6 + Bug 7 fix. `expectedScript` changed from `openapi-ts -o <output> --config ./openapi-ts.config.ts` to `openapi-ts -c @hey-api/client-fetch -f ./openapi-ts.config.ts` (drop the `-o` since the config carries `output`; replace `--config` with `-f`/`--file`; add `-c @hey-api/client-fetch` because v0.66.7's config-file loader doesn't propagate the `client` field). New `CLIENT_FETCH` constant + `CLIENT_FETCH_VERSION = '^0.1.0'` constant. `devDependenciesFor` now includes the runtime client package unconditionally. `DEV_DEP_VERSIONS` extended with the new pin. `buildOpenApiTsConfigTs` signature changed from `(Map inputsMap, String relOutput, List pluginList)` to `(String inputRel, String relOutput, List pluginList)` and the emitted config now uses `input: '<path>'` (singular) instead of `inputs: { name: '...' }` (map). The multi-spec branch in `provisionOpenApiTsConfig` warns at lifecycle time and emits only the first spec. Javadoc comments throughout updated to document the v0.66+ CLI behavior. |
 | `build-plugin/src/test/groovy/com/archipelago/plugins/react/OpenApiClientSupportTest.groovy` | 2026-08-19 15:45 | Bug 6 + Bug 7 fix. `provisionOpenApiTsConfig_writesFileWithInputsMap` renamed to `provisionOpenApiTsConfig_writesFileWithInputString` and rewritten to assert on the new `input: '<path>'` shape (using `Pattern.MULTILINE` line-anchored regexes so the Javadoc comment block doesn't false-positive). `provisionOpenApiTsConfig_siblingSpecUsesRelativePath` updated to assert on the new `input: '../spring-service/build/openapi/openapi.json'` shape (same `Pattern` approach). `configure_defaults_emptySpecsList` and `configure_singleSpec_explicitFile` updated to expect `@hey-api/client-fetch` in the devDependencies list. `patchPackageJson_addsDevDepsAndGenerateApiScript`, `patchPackageJson_zodTargetUsesZodPackageAndVersion`, and `patchPackageJson_allThreeDepsGetCorrectVersions` updated to expect `@hey-api/client-fetch` in the devDependencies. New test `patchPackageJson_clientFetchVersionIsFloatedTo0_1_x` asserts the version pin is in the 0.1.x → 0.13.x range (catches any future regression of the `^0.66.0` non-existent-version kind). New `import java.util.regex.Pattern` for the `Pattern.compile().matcher().find()` assertions. 22 → 23 tests, all green. |
-| `examples/pagination/react-ui/package.json` | 2026-08-19 15:45 | Re-patched by the fixed plugin. `devDependencies` now includes `"@hey-api/client-fetch": "^0.1.0"` (was missing, then was `^0.66.0` from this session's first buggy implementation; pre-existing JSON corruption in the `devDependencies` block — missing closing `}` — was repaired by hand in this session). The `generate:api` script is `openapi-ts -c @hey-api/client-fetch -f ./openapi-ts.config.ts`. |
-| `examples/pagination/react-ui/openapi-ts.config.ts` | 2026-08-19 15:45 | Re-provisioned by the fixed plugin (the previous file was deleted first to force the write; the provisioner is intentionally idempotent and only writes when the file does not exist). Now uses `input: '../spring-service/build/openapi/openapi.json'` (was `inputs: { default: '...' }`). Includes a long Javadoc comment block explaining the v0.66+ CLI quirks. |
-| `examples/pagination/react-ui/src/api/generated/{client,sdk,types,index}.gen.ts` | 2026-08-19 15:45 | NEW. Generated by the now-working end-to-end. `client.gen.ts` exports `createClient(createConfig({ baseUrl: 'http://localhost:8080/v3/api-docs' }))`. `sdk.gen.ts` exports `getPage(options)` (for `/api/seashell`) and `hello(options)` (for `/api/hello`). `types.gen.ts` defines `FilterCriteria`, `PaginationRequest`, `SortBy`, `PaginationResponseShellRow`, `ShellRow`, `HelloResponse`, etc. `index.ts` re-exports types + SDK. |
+| `examples/seashell-island/react-ui/package.json` | 2026-08-19 15:45 | Re-patched by the fixed plugin. `devDependencies` now includes `"@hey-api/client-fetch": "^0.1.0"` (was missing, then was `^0.66.0` from this session's first buggy implementation; pre-existing JSON corruption in the `devDependencies` block — missing closing `}` — was repaired by hand in this session). The `generate:api` script is `openapi-ts -c @hey-api/client-fetch -f ./openapi-ts.config.ts`. |
+| `examples/seashell-island/react-ui/openapi-ts.config.ts` | 2026-08-19 15:45 | Re-provisioned by the fixed plugin (the previous file was deleted first to force the write; the provisioner is intentionally idempotent and only writes when the file does not exist). Now uses `input: '../spring-service/build/openapi/openapi.json'` (was `inputs: { default: '...' }`). Includes a long Javadoc comment block explaining the v0.66+ CLI quirks. |
+| `examples/seashell-island/react-ui/src/api/generated/{client,sdk,types,index}.gen.ts` | 2026-08-19 15:45 | NEW. Generated by the now-working end-to-end. `client.gen.ts` exports `createClient(createConfig({ baseUrl: 'http://localhost:8080/v3/api-docs' }))`. `sdk.gen.ts` exports `getPage(options)` (for `/api/seashell`) and `hello(options)` (for `/api/hello`). `types.gen.ts` defines `FilterCriteria`, `PaginationRequest`, `SortBy`, `PaginationResponseShellRow`, `ShellRow`, `HelloResponse`, etc. `index.ts` re-exports types + SDK. |
 | `dev-log/openapi-static-gen/react-openapi-client-pickup.md` | 2026-08-19 15:45 | This entry. Added the "Bug 6 + Bug 7 fix session" section + change-log table. Forwarded the TanStack-Query-hook crash (Bug 8) and the devDep version-pin idempotency gap (Bug 9) to the next session. |
 
 ## Step 1: HelloPanel consumer session (2026-08-19 16:20 EDT)
@@ -1031,7 +1031,7 @@ idempotency) deferred to a later session.
 
 ### What was added
 
-- `examples/pagination/react-ui/src/HelloPanel.tsx` — a 90-line
+- `examples/seashell-island/react-ui/src/HelloPanel.tsx` — a 90-line
   React function component that calls the BFF's `GET /api/hello`
   via the **generated** `hello` SDK function and renders the
   response in JSX. Uses `useEffect` + `useState` (no TanStack
@@ -1040,12 +1040,12 @@ idempotency) deferred to a later session.
   Fetch SDK function) from `./api/generated`, closing the
   BFF→UI contract loop end-to-end. Re-exported from
   `src/index.ts` so the testbed is consumable as a library.
-- `examples/pagination/react-ui/package.json` — `devDependencies`
+- `examples/seashell-island/react-ui/package.json` — `devDependencies`
   extended with `@types/react@^18.2.0` and `@types/react-dom@^18.2.0`.
   The testbed previously had no React types installed, so any
   JSX would have been untyped; this was a blocker for verifying
   the new consumer with `tsc --noEmit`.
-- `examples/pagination/react-ui/src/index.ts` — added one line:
+- `examples/seashell-island/react-ui/src/index.ts` — added one line:
   `export { HelloPanel } from './HelloPanel';`. Existing
   `export {};` is preserved.
 
@@ -1066,7 +1066,7 @@ idempotency) deferred to a later session.
   has drifted its public surface from what the v0.66.7 generator
   emits), and are documented as **Bug 12** in the new
   "Recommended next steps" below.
-- `./gradlew :examples:pagination:react-ui:assemble` was run and
+- `./gradlew :examples:seashell-island:react-ui:assemble` was run and
   fails at `pnpmBuild` because the testbed's `pnpm run build`
   is `tsc` (with emit), which inherits the same 6 pre-existing
   generated-SDK errors. Same Bug 12, same root cause, same
@@ -1092,7 +1092,7 @@ implementing it. Both are now forwarded to the next session.
   `…/v3/api-docs/api/hello` and 404. The
   `archipelago.react-openapi-client` extension already accepts
   a `bffBaseUrl = 'http://localhost:8080'` config in
-  `examples/pagination/react-ui/build.gradle`, but the Gradle
+  `examples/seashell-island/react-ui/build.gradle`, but the Gradle
   plugin doesn't currently wire that value into the generated
   config (the generator's `input` field is the only thing the
   plugin customises today; `baseUrl` is whatever the upstream
@@ -1152,7 +1152,7 @@ implementing it. Both are now forwarded to the next session.
 1. **Fix Bug 10 (`baseUrl` in generated SDK).** Update
    `OpenApiClientSupport` to accept the `bffBaseUrl` extension
    field (already declared in
-   `examples/pagination/react-ui/build.gradle`) and pass it
+   `examples/seashell-island/react-ui/build.gradle`) and pass it
    through to the generated `client.gen.ts` instead of
    accepting Springdoc's `servers[0].url`. Then remove the
    per-call `baseUrl: 'http://localhost:8080'` workaround in
@@ -1183,10 +1183,10 @@ implementing it. Both are now forwarded to the next session.
 
 | File | Date/Time (EDT) | Description |
 |------|-----------------|-------------|
-| `examples/pagination/react-ui/src/HelloPanel.tsx` | 2026-08-19 16:20 | NEW. 90-line React function component. Calls `GET /api/hello` via the generated `hello` SDK function. Uses `useEffect` + `useState` (no TanStack Query — Bug 8). Passes `baseUrl: 'http://localhost:8080'` per call to work around Bug 10. Types the `.then` callback's `result` explicitly to work around Bug 12. Imports `HelloResponse` and `hello` from `./api/generated`. |
-| `examples/pagination/react-ui/src/index.ts` | 2026-08-19 16:20 | Added `export { HelloPanel } from './HelloPanel';` to the existing `export {};` entry point. |
-| `examples/pagination/react-ui/package.json` | 2026-08-19 16:20 | `devDependencies` extended with `@types/react@^18.2.0` and `@types/react-dom@^18.2.0`. The testbed previously had no React types installed, so any JSX would have been untyped; this was a blocker for verifying the new consumer with `tsc --noEmit`. Hand-edit (not via the plugin's `patchPackageJson` helper — that helper is idempotent on `devDependencies` per Bug 9, so a plugin-side fix would also need to add these two keys). |
-| `examples/pagination/react-ui/pnpm-lock.yaml` | 2026-08-19 16:20 | Re-generated by `pnpm install` after the `package.json` change. Resolves `@types/react@18.3.31`, `@types/react-dom@18.3.7`, `@types/prop-types@15.7.15`, `csstype@3.2.3`. |
+| `examples/seashell-island/react-ui/src/HelloPanel.tsx` | 2026-08-19 16:20 | NEW. 90-line React function component. Calls `GET /api/hello` via the generated `hello` SDK function. Uses `useEffect` + `useState` (no TanStack Query — Bug 8). Passes `baseUrl: 'http://localhost:8080'` per call to work around Bug 10. Types the `.then` callback's `result` explicitly to work around Bug 12. Imports `HelloResponse` and `hello` from `./api/generated`. |
+| `examples/seashell-island/react-ui/src/index.ts` | 2026-08-19 16:20 | Added `export { HelloPanel } from './HelloPanel';` to the existing `export {};` entry point. |
+| `examples/seashell-island/react-ui/package.json` | 2026-08-19 16:20 | `devDependencies` extended with `@types/react@^18.2.0` and `@types/react-dom@^18.2.0`. The testbed previously had no React types installed, so any JSX would have been untyped; this was a blocker for verifying the new consumer with `tsc --noEmit`. Hand-edit (not via the plugin's `patchPackageJson` helper — that helper is idempotent on `devDependencies` per Bug 9, so a plugin-side fix would also need to add these two keys). |
+| `examples/seashell-island/react-ui/pnpm-lock.yaml` | 2026-08-19 16:20 | Re-generated by `pnpm install` after the `package.json` change. Resolves `@types/react@18.3.31`, `@types/react-dom@18.3.7`, `@types/prop-types@15.7.15`, `csstype@3.2.3`. |
 | `dev-log/openapi-static-gen/react-openapi-client-pickup.md` | 2026-08-19 16:20 | This entry. Added the "Step 1: HelloPanel consumer session" section + change-log table. Forwarded Bug 10 (`baseUrl` mismatch) and Bug 12 (generated-SDK type rot) to the next session, alongside Bug 8 and Bug 9. |
 
 ## Step 2: Bug 10 fix + end-to-end proof session (2026-08-20 18:20 EDT)
@@ -1268,16 +1268,16 @@ no-op replacement) and defensive (logs a skip if the file
 doesn't exist yet — e.g. a clean repo on first run, or the
 pnpm step failed earlier).
 
-The testbed's `examples/pagination/react-ui/src/HelloPanel.tsx`
+The testbed's `examples/seashell-island/react-ui/src/HelloPanel.tsx`
 loses the per-call `baseUrl` workaround (the `BFF_BASE_URL`
 const is gone, the `hello({ baseUrl: BFF_BASE_URL })` call
 becomes `hello()`). The plugin-side fix replaces the runtime
 workaround.
 
-The testbed's `examples/pagination/spring-service/src/main/java/com/archipelago/pagination/example/PaginationExampleApplication.java`
+The testbed's `examples/seashell-island/spring-service/src/main/java/com/archipelago/seashell/example/SeashellIslandExampleApplication.java`
 gains a one-line fix: `@SpringBootApplication(scanBasePackages
 = "com.archipelago.core")` is widened to include
-`"com.archipelago.pagination.example"`, so the runtime
+`"com.archipelago.seashell.example"`, so the runtime
 `RequestMappingHandlerMapping` discovers the
 `HelloController` (and the eventual `ShellPaginationController`).
 This was a **pre-existing testbed bug** surfaced by the
@@ -1292,14 +1292,14 @@ verified until this session.
 ### End-to-end proof
 
 After the Bug 10 fix, the testbed BFF was started via
-`./gradlew :examples:pagination:spring-service:bootRun`
+`./gradlew :examples:seashell-island:spring-service:bootRun`
 (Postgres running in Docker on `localhost:5432`, Flyway
 migrated the schema successfully, Spring started on
 `http://localhost:8080`):
 
 ```bash
 $ curl -sS http://localhost:8080/api/hello
-{"message":"Hello from the pagination example BFF","service":"examples-pagination-spring-service"}
+{"message":"Hello from the pagination example BFF","service":"examples-seashell-island-spring-service"}
 $ curl -sS http://localhost:8080/v3/api-docs | python3 -m json.tool | grep '/api/'
         "/api/seashell": { ... },
         "/api/hello": { ... },
@@ -1319,14 +1319,14 @@ A standalone Node script that:
 2. Calls `GET ${baseUrl}/api/hello` and asserts the response
    matches the `HelloResponse` contract
    (`message === 'Hello from the pagination example BFF'`,
-   `service === 'examples-pagination-spring-service'`).
+   `service === 'examples-seashell-island-spring-service'`).
 
 Output:
 ```
 SDK baseUrl (post-Bug-10-fix): http://localhost:8080
 ✓ Bug 10 fix verified: client.gen.ts has the consumer bffBaseUrl
 Calling: http://localhost:8080/api/hello
-HTTP 200: {"message":"Hello from the pagination example BFF","service":"examples-pagination-spring-service"}
+HTTP 200: {"message":"Hello from the pagination example BFF","service":"examples-seashell-island-spring-service"}
 ✓ End-to-end /api/hello call succeeded
 PASS: Bug 10 fix is end-to-end correct against the live BFF
 ```
@@ -1395,8 +1395,8 @@ with the consumer's `bffBaseUrl` → the React UI's
 | `build-plugin/src/main/groovy/com/archipelago/plugins/react/OpenApiClientSupport.groovy` | 2026-08-20 18:20 | Bug 10 v2 fix. New public `static void rewriteClientGenBaseUrl(Project, OpenApiClientConfig, Logger)` method. Resolves the first spec's `bffBaseUrl` (per-entry value, then extension default, then hardcoded `'http://localhost:8080'` fallback in that order), then for each spec re-reads `outputDir/<entryName>/client.gen.ts` (multi-spec) or `outputDir/client.gen.ts` (single-spec — the v0.66.7 CLI's `output` config field is a literal directory, not a per-spec root) and rewrites the `baseUrl: '<old-url>'` literal via the regex `/baseUrl:\s*'[^']*'/`. Idempotent (matching the new value is a no-op replacement) and defensive (logs a skip if the file doesn't exist yet). `buildOpenApiTsConfigTs` signature changed from `(inputRel, relOutput, pluginList)` to `(inputRel, relOutput, pluginList, bffBaseUrl)` — the new param is accepted but the v0.66.7 runtime can't use the per-plugin object form (see Bug 10 v2 rationale in the Javadoc), so the emitted config still uses the bare-string plugin list. Javadoc throughout documents the v0.66.7 v0.99+ split. |
 | `build-plugin/src/main/groovy/com/archipelago/plugins/react/OpenApiClientPlugin.groovy` | 2026-08-20 18:20 | Bug 10 v2 fix. The `generateReactApiClient` task's `doLast` block now calls `OpenApiClientSupport.rewriteClientGenBaseUrl(project, cfg, project.logger)` immediately after the `pnpm run generate:api` shell call returns. The rewrite is the v0.66.7-compatible post-generation fix for the spec-derived `baseUrl` mismatch. |
 | `build-plugin/src/test/groovy/com/archipelago/plugins/react/OpenApiClientSupportTest.groovy` | 2026-08-20 18:20 | Bug 10 v2 fix. 4 new tests: `rewriteClientGenBaseUrl_replacesBaseUrlInClientGen` (positive case — write a fake `client.gen.ts` with the spec-derived `baseUrl` literal, run the rewrite, assert the new `bffBaseUrl` is in the file and the spec-derived value is gone), `rewriteClientGenBaseUrl_isIdempotent` (running on a file that already has the target `baseUrl` is a no-op), `rewriteClientGenBaseUrl_noBffBaseUrlIsNoOp` (when no `bffBaseUrl` is set anywhere, the spec-derived value is preserved — the v0.66+ default), and `rewriteClientGenBaseUrl_missingClientGenIsNoOp` (defensive — the rewrite logs a skip if the file doesn't exist yet, e.g. clean repo, and doesn't throw). The Bug 10 v1 tests (`provisionOpenApiTsConfig_emitsClientFetchPluginObjectWithBaseUrl`, `provisionOpenApiTsConfig_noBffBaseUrlEmitsBarePluginName`) were removed — they assumed the v0.66+ per-plugin object form works, which it doesn't in v0.66.7 (verified end-to-end in this session). 23 → 25 tests, all green. |
-| `examples/pagination/react-ui/src/HelloPanel.tsx` | 2026-08-20 18:20 | Removed the per-call `baseUrl` workaround. The `BFF_BASE_URL` const is gone; `hello({ baseUrl: BFF_BASE_URL })` becomes `hello()`. The plugin-side Bug 10 fix means the generated `client.gen.ts` has the correct `baseUrl: 'http://localhost:8080'` baked in, so the default client now points at the real BFF. Comment block at the top of the file updated to reflect the new design (the workaround is no longer needed; the `doLast` rewrite is what binds `baseUrl` to the consumer's `bffBaseUrl`). Bug 8 and Bug 12 comments retained. |
-| `examples/pagination/spring-service/src/main/java/com/archipelago/pagination/example/PaginationExampleApplication.java` | 2026-08-20 18:20 | Pre-existing testbed bug surfaced by the end-to-end curl: `@SpringBootApplication(scanBasePackages = "com.archipelago.core")` was not scanning the `web/` sub-package of the example, so the live BFF's `RequestMappingHandlerMapping` had zero entries and `/v3/api-docs` returned empty paths. Widened to `scanBasePackages = {"com.archipelago.core", "com.archipelago.pagination.example"}` (single-line because the Java compiler doesn't accept multi-line annotation array initialisers). The dev-log noted the issue ("the `HelloController` is intentionally a no-dependency placeholder so the static spec task has something to scan today") but the live runtime was never verified until this session. This is a one-line testbed fix that's a prerequisite for the end-to-end proof. |
+| `examples/seashell-island/react-ui/src/HelloPanel.tsx` | 2026-08-20 18:20 | Removed the per-call `baseUrl` workaround. The `BFF_BASE_URL` const is gone; `hello({ baseUrl: BFF_BASE_URL })` becomes `hello()`. The plugin-side Bug 10 fix means the generated `client.gen.ts` has the correct `baseUrl: 'http://localhost:8080'` baked in, so the default client now points at the real BFF. Comment block at the top of the file updated to reflect the new design (the workaround is no longer needed; the `doLast` rewrite is what binds `baseUrl` to the consumer's `bffBaseUrl`). Bug 8 and Bug 12 comments retained. |
+| `examples/seashell-island/spring-service/src/main/java/com/archipelago/pagination/example/PaginationExampleApplication.java` | 2026-08-20 18:20 | Pre-existing testbed bug surfaced by the end-to-end curl: `@SpringBootApplication(scanBasePackages = "com.archipelago.core")` was not scanning the `web/` sub-package of the example, so the live BFF's `RequestMappingHandlerMapping` had zero entries and `/v3/api-docs` returned empty paths. Widened to `scanBasePackages = {"com.archipelago.core", "com.archipelago.seashell.example"}` (single-line because the Java compiler doesn't accept multi-line annotation array initialisers). The dev-log noted the issue ("the `HelloController` is intentionally a no-dependency placeholder so the static spec task has something to scan today") but the live runtime was never verified until this session. This is a one-line testbed fix that's a prerequisite for the end-to-end proof. |
 | `dev-log/openapi-static-gen/react-openapi-client-pickup.md` | 2026-08-20 18:20 | This entry. Added the "Step 2: Bug 10 fix + end-to-end proof session" section + change-log table. Closed Bug 10 (the v0.66+ documented per-plugin object form is broken in v0.66.7, so the fix is a post-generation rewrite of `client.gen.ts`). Forwarded Bugs 8, 9, 12, plus Vitest and atoll-shell consumer porting, to the next session. |
 
 ## Step 3: Vite dev server session (2026-08-20 18:50 EDT)
@@ -1449,7 +1449,7 @@ fix carried over from the end-to-end proof in Step 2):
    postinstall). Without this, `pnpm install` exits with
    `[ERR_PNPM_IGNORED_BUILDS]` and the dev server can't
    transform TypeScript.
-5. **`examples/pagination/spring-service/src/main/java/com/archipelago/pagination/example/web/WebConfig.java`** —
+5. **`examples/seashell-island/spring-service/src/main/java/com/archipelago/pagination/example/web/WebConfig.java`** —
    minimal `WebMvcConfigurer` that adds CORS for `/api/**`.
    Open-origin allow-list (this is an example BFF; production
    deployments would scope to the actual UI origin). The
@@ -1473,11 +1473,11 @@ Session 1's `@types/react*` add.
 ```bash
 # terminal 1: BFF
 cd /Users/treemark/Development/git-repos/archipelago-architecture
-./gradlew :examples:pagination:spring-service:bootRun
+./gradlew :examples:seashell-island:spring-service:bootRun
 
 # terminal 2: Vite dev server (port 5173)
 cd /Users/treemark/Development/git-repos/archipelago-architecture
-./gradlew :examples:pagination:react-ui:pnpm_dev
+./gradlew :examples:seashell-island:react-ui:pnpm_dev
 
 # open in a browser
 open http://127.0.0.1:5173/
@@ -1521,7 +1521,7 @@ $ curl -sS -w '\n--- HTTP %{http_code}\n' http://127.0.0.1:5173/
 --- HTTP 200
 
 $ curl -sS -w '\n--- HTTP %{http_code}\n' http://127.0.0.1:5173/api/hello
-{"message":"Hello from the pagination example BFF","service":"examples-pagination-spring-service"}
+{"message":"Hello from the pagination example BFF","service":"examples-seashell-island-spring-service"}
 --- HTTP 200
 
 $ curl -sS http://127.0.0.1:5173/src/api/generated/client.gen.ts | tail -5
@@ -1623,14 +1623,14 @@ http://localhost:8080/api/hello` → HTTP 200 with
 
 | File | Date/Time (EDT) | Description |
 |------|-----------------|-------------|
-| `examples/pagination/react-ui/index.html` | 2026-08-20 18:50 | NEW. Vite's required entry HTML. `<div id="root">` + `<script type="module" src="/src/main.tsx">` + a `viewport` meta + a `title` tag. Comments at the top document the dev-shell role (Vite-mounted, not a standalone app). |
-| `examples/pagination/react-ui/src/main.tsx` | 2026-08-20 18:50 | NEW. React 18 `createRoot` mount. Renders `<StrictMode><HelloPanel /></StrictMode>`. Throws a clear error if the `#root` mount node is missing (defensive against future index.html drift). The HelloPanel is the only consumer for now; the eventual atoll-shell host will own routing / state / provider tree. |
-| `examples/pagination/react-ui/vite.config.ts` | 2026-08-20 18:50 | NEW. Vite + `@vitejs/plugin-react`, server on `127.0.0.1:5173` (Vite's default, localhost-only), `cors: true` for the dev server's own cross-origin requests, and `server.proxy['/api']: 'http://localhost:8080'` so the SDK's relative `/api/hello` calls resolve to the BFF without browser-side CORS. `preview` server on 4173 for `vite preview`. `build.target: 'es2022'` matches the `tsconfig.json` target. Modeled on `ScaffoldIslandPlugin`'s canonical `vite.config.ts` template (lines 330-360) but with the Module Federation bits dropped. |
-| `examples/pagination/react-ui/pnpm-workspace.yaml` | 2026-08-20 18:50 | NEW. pnpm 11+ configuration. `onlyBuiltDependencies: [esbuild, vite]` allowlist — required because pnpm 11 dropped the `pnpm.onlyBuiltDependencies` key from `package.json` (it now lives in `pnpm-workspace.yaml` even for non-workspace projects). Without this allowlist, `pnpm install` exits with `[ERR_PNPM_IGNORED_BUILDS]` because pnpm 11's supply-chain hardening blocks unapproved lifecycle scripts by default. |
-| `examples/pagination/react-ui/tsconfig.json` | 2026-08-20 18:50 | Added `"types": ["vite/client"]` to `compilerOptions`. The `vite/client` ambient types declare `import.meta.env`, `import.meta.hot`, and the CSS-module / static-asset helpers; the dev shell's `main.tsx` and `vite.config.ts` reference them. No other changes (the existing `target: 'ES2022'`, `module: 'ESNext'`, `moduleResolution: 'Bundler'`, `jsx: 'react-jsx'` are all Vite-compatible). |
-| `examples/pagination/react-ui/package.json` | 2026-08-20 18:50 | Added 4 npm scripts: `prebuild` (runs `pnpm run generate:api` before `tsc`), `build-vite` (`vite build` — kept separate from `build` because the lib-shape `tsc` build is still the default for `./gradlew :assemble` integration), `dev` (`vite` — the dev shell), `preview` (`vite preview`). `devDependencies` extended with `vite: ^5.4.0` and `@vitejs/plugin-react: ^4.3.0`. Hand-edit (the plugin's `patchPackageJson` is idempotent on existing keys, Bug 9, so it can't add new devDeps — same pattern as the `@types/react*` add in Session 1). The `pnpm.onlyBuiltDependencies` block was added then removed (pnpm 11 doesn't read it; the canonical home is `pnpm-workspace.yaml`). |
-| `examples/pagination/spring-service/src/main/java/com/archipelago/pagination/example/web/WebConfig.java` | 2026-08-20 18:50 | NEW. Minimal `WebMvcConfigurer` that adds CORS for `/api/**`. Open-origin allow-list (this is an example BFF; production deployments would scope to the actual UI origin). Defensive — the Vite dev server's `server.proxy['/api']` is the primary path; this CORS config is the fallback for anyone who disables the proxy or deploys the UI on a different origin from the BFF. Verified end-to-end: `curl -i -H 'Origin: http://127.0.0.1:5173' http://localhost:8080/api/hello` returns HTTP 200 with `Access-Control-Allow-Origin: http://127.0.0.1:5173`. |
-| `examples/pagination/react-ui/pnpm-lock.yaml` | 2026-08-20 18:50 | Re-generated. The pre-existing lockfile (lockfileVersion `9.0`, from pnpm 9) didn't re-resolve when the new devDeps + the new `pnpm-workspace.yaml` allowlist were added; pnpm 11's `pnpm install` against the old lockfile exited with `[ERR_PNPM_IGNORED_BUILDS]` and refused to re-resolve. **Workaround:** delete the lockfile once, re-run `pnpm install`, the new lockfile is in sync with the allowlist. This is a one-time fix per project. |
+| `examples/seashell-island/react-ui/index.html` | 2026-08-20 18:50 | NEW. Vite's required entry HTML. `<div id="root">` + `<script type="module" src="/src/main.tsx">` + a `viewport` meta + a `title` tag. Comments at the top document the dev-shell role (Vite-mounted, not a standalone app). |
+| `examples/seashell-island/react-ui/src/main.tsx` | 2026-08-20 18:50 | NEW. React 18 `createRoot` mount. Renders `<StrictMode><HelloPanel /></StrictMode>`. Throws a clear error if the `#root` mount node is missing (defensive against future index.html drift). The HelloPanel is the only consumer for now; the eventual atoll-shell host will own routing / state / provider tree. |
+| `examples/seashell-island/react-ui/vite.config.ts` | 2026-08-20 18:50 | NEW. Vite + `@vitejs/plugin-react`, server on `127.0.0.1:5173` (Vite's default, localhost-only), `cors: true` for the dev server's own cross-origin requests, and `server.proxy['/api']: 'http://localhost:8080'` so the SDK's relative `/api/hello` calls resolve to the BFF without browser-side CORS. `preview` server on 4173 for `vite preview`. `build.target: 'es2022'` matches the `tsconfig.json` target. Modeled on `ScaffoldIslandPlugin`'s canonical `vite.config.ts` template (lines 330-360) but with the Module Federation bits dropped. |
+| `examples/seashell-island/react-ui/pnpm-workspace.yaml` | 2026-08-20 18:50 | NEW. pnpm 11+ configuration. `onlyBuiltDependencies: [esbuild, vite]` allowlist — required because pnpm 11 dropped the `pnpm.onlyBuiltDependencies` key from `package.json` (it now lives in `pnpm-workspace.yaml` even for non-workspace projects). Without this allowlist, `pnpm install` exits with `[ERR_PNPM_IGNORED_BUILDS]` because pnpm 11's supply-chain hardening blocks unapproved lifecycle scripts by default. |
+| `examples/seashell-island/react-ui/tsconfig.json` | 2026-08-20 18:50 | Added `"types": ["vite/client"]` to `compilerOptions`. The `vite/client` ambient types declare `import.meta.env`, `import.meta.hot`, and the CSS-module / static-asset helpers; the dev shell's `main.tsx` and `vite.config.ts` reference them. No other changes (the existing `target: 'ES2022'`, `module: 'ESNext'`, `moduleResolution: 'Bundler'`, `jsx: 'react-jsx'` are all Vite-compatible). |
+| `examples/seashell-island/react-ui/package.json` | 2026-08-20 18:50 | Added 4 npm scripts: `prebuild` (runs `pnpm run generate:api` before `tsc`), `build-vite` (`vite build` — kept separate from `build` because the lib-shape `tsc` build is still the default for `./gradlew :assemble` integration), `dev` (`vite` — the dev shell), `preview` (`vite preview`). `devDependencies` extended with `vite: ^5.4.0` and `@vitejs/plugin-react: ^4.3.0`. Hand-edit (the plugin's `patchPackageJson` is idempotent on existing keys, Bug 9, so it can't add new devDeps — same pattern as the `@types/react*` add in Session 1). The `pnpm.onlyBuiltDependencies` block was added then removed (pnpm 11 doesn't read it; the canonical home is `pnpm-workspace.yaml`). |
+| `examples/seashell-island/spring-service/src/main/java/com/archipelago/pagination/example/web/WebConfig.java` | 2026-08-20 18:50 | NEW. Minimal `WebMvcConfigurer` that adds CORS for `/api/**`. Open-origin allow-list (this is an example BFF; production deployments would scope to the actual UI origin). Defensive — the Vite dev server's `server.proxy['/api']` is the primary path; this CORS config is the fallback for anyone who disables the proxy or deploys the UI on a different origin from the BFF. Verified end-to-end: `curl -i -H 'Origin: http://127.0.0.1:5173' http://localhost:8080/api/hello` returns HTTP 200 with `Access-Control-Allow-Origin: http://127.0.0.1:5173`. |
+| `examples/seashell-island/react-ui/pnpm-lock.yaml` | 2026-08-20 18:50 | Re-generated. The pre-existing lockfile (lockfileVersion `9.0`, from pnpm 9) didn't re-resolve when the new devDeps + the new `pnpm-workspace.yaml` allowlist were added; pnpm 11's `pnpm install` against the old lockfile exited with `[ERR_PNPM_IGNORED_BUILDS]` and refused to re-resolve. **Workaround:** delete the lockfile once, re-run `pnpm install`, the new lockfile is in sync with the allowlist. This is a one-time fix per project. |
 | `dev-log/openapi-static-gen/react-openapi-client-pickup.md` | 2026-08-20 18:50 | This entry. Added the "Step 3: Vite dev server session" section + change-log table. Answers the previous session's open question ("how do I start the front end pagination react-ui project from a bash shell, and what URL would I hit to see the HelloPanel?") — `pnpm run dev` → `http://127.0.0.1:5173/`. The Vite production build (`vite build`) is still broken on Bug 12; the dev server is fine. Forwarded Bug 12, Bugs 8/9, the plugin-side Vite scaffold (move the hand-edits into `ScaffoldIslandPlugin` / a new `ScaffoldContainerPlugin`), and Vitest setup for the testbed. |
 
 ## Step 4: Bug 12 fix + clickable HelloPanel session (2026-08-21 11:05 EDT)
@@ -1642,7 +1642,7 @@ call → rendered response).
 ### Background — what the user saw
 
 Step 3 left the user with `./gradlew
-:examples:pagination:react-ui:pnpm_dev` serving an empty page.
+:examples:seashell-island:react-ui:pnpm_dev` serving an empty page.
 Investigation: the v0.66.7 `@hey-api/openapi-ts` generator
 emits a `client.gen.ts` that imports `createConfig` and
 `TDataShape` from `@hey-api/client-fetch` and calls
@@ -1698,7 +1698,7 @@ does NOT depend on the regen task. So the existing
 `client.gen.ts` (which the previous session left with the
 broken wrapper) was hand-rewritten in this session to the
 runtime-compatible shape. The next `pnpm run generate:api` or
-`./gradlew :examples:pagination:react-ui:generateReactApiClient`
+`./gradlew :examples:seashell-island:react-ui:generateReactApiClient`
 will reproduce the same fix via the new `doLast` pass.
 
 ### UI — button-driven `HelloPanel`
@@ -1721,19 +1721,19 @@ SDK's own types are usable.
   **31/31 green** (was 27; +4 new tests for
   `rewriteClientGenCreateConfig`).
 - `./gradlew :build-plugin:build` — green.
-- `./gradlew :examples:pagination:react-ui:generateReactApiClient`
+- `./gradlew :examples:seashell-island:react-ui:generateReactApiClient`
   re-runs both `rewriteClientGenBaseUrl` and
   `rewriteClientGenCreateConfig` on the freshly-generated
   `client.gen.ts`. End-to-end: the served bundle (via Vite)
   contains `createClient({ baseUrl: "http://localhost:8080" })`
   and no `createConfig` reference.
 - BFF + Vite dev server smoke (this session):
-  1. `./gradlew :examples:pagination:spring-service:bootRun`
-     against the running `pagination-example-postgres` Docker
+  1. `./gradlew :examples:seashell-island:spring-service:bootRun`
+     against the running `seashell-island-example-postgres` Docker
      container. Spring Boot starts on `:8080`. `curl
      http://localhost:8080/api/hello` returns
-     `{"message":"Hello from the pagination example BFF","service":"examples-pagination-spring-service"}`.
-  2. `./gradlew :examples:pagination:react-ui:pnpm_dev`. Vite
+     `{"message":"Hello from the pagination example BFF","service":"examples-seashell-island-spring-service"}`.
+  2. `./gradlew :examples:seashell-island:react-ui:pnpm_dev`. Vite
      starts on `127.0.0.1:5173`. `curl
      http://localhost:5173/api/hello` (via the Vite proxy)
      returns the same BFF JSON. The served
@@ -1782,8 +1782,8 @@ SDK's own types are usable.
 | `build-plugin/src/main/groovy/com/archipelago/plugins/react/OpenApiClientSupport.groovy` | 2026-08-21 11:05 | New `static void rewriteClientGenCreateConfig(Project, OpenApiClientConfig, Logger)` method. Bug 12 fix. Runs after `rewriteClientGenBaseUrl` in the `doLast`; (1) drops the broken `createClient(createConfig<...>({...}))` wrapper and produces a direct `createClient({...})` call (which is what the pinned `^0.1.0` runtime accepts), and (2) strips the now-unused `createConfig` from the named-import list (so Node's strict ESM evaluator doesn't throw on the dead import). New private static helper `stripCreateConfigFromImportList(String)` does the comma-and-space-preserving token filter. Idempotent, defensive (skips missing file), multi-spec-aware (same shape as `rewriteClientGenBaseUrl`), future-proof (becomes a no-op when the team upgrades the toolchain). Comment on line 920 updated to mention both rewrites. |
 | `build-plugin/src/main/groovy/com/archipelago/plugins/react/OpenApiClientPlugin.groovy` | 2026-08-21 11:05 | The `generateReactApiClient` task's `doLast` now calls `OpenApiClientSupport.rewriteClientGenCreateConfig(project, cfg, project.logger)` immediately after `rewriteClientGenBaseUrl`. Javadoc on the new call explains the v0.1.x runtime's missing `createConfig` export and why the rewrite produces a direct `createClient({...})` call. |
 | `build-plugin/src/test/groovy/com/archipelago/plugins/react/OpenApiClientSupportTest.groovy` | 2026-08-21 11:05 | 4 new tests: `rewriteClientGenCreateConfig_stripsCreateConfigWrapper` (positive case — broken generator output → fixed; also asserts the import line has `createConfig` stripped), `rewriteClientGenCreateConfig_isIdempotent` (no-op on already-fixed file), `rewriteClientGenCreateConfig_missingClientGenIsNoOp` (defensive — skip on missing file), `rewriteClientGenCreateConfig_preservesBaseUrlInWrapper` (documents the ordering contract: the createConfig rewrite preserves whatever `baseUrl` literal is inside the wrapper; the baseUrl rewrite must run first if the consumer needs that to be the consumer's `bffBaseUrl`). The `FIXED_CLIENT_GEN` constant was updated to match the fully-fixed output (no `createConfig` in the import line either), so the idempotency test reflects the post-rewrite state. 27 → 31 tests, all green. |
-| `examples/pagination/react-ui/src/HelloPanel.tsx` | 2026-08-21 11:05 | Replaced the `useEffect` auto-call with a click-driven `<button>Call /api/hello</button>`. The onClick handler sets `status: 'loading'`, awaits `hello()`, then transitions to `ok` (with `data` rendered) or `error` (with `error` rendered). The button is disabled during the loading state and stays visible across all states so the user can retry. Removed the explicit `HelloResult` workaround type — the post-rewrite `client.gen.ts` makes the SDK's own types usable from the consumer. |
-| `examples/pagination/react-ui/src/api/generated/client.gen.ts` | 2026-08-21 11:05 | Hand-rewritten (in addition to the plugin-side fix) to drop the broken `createConfig<ClientOptions>({...})` wrapper and produce `createClient({ baseUrl: 'http://localhost:8080' })`. The import line no longer references `createConfig`. The next `pnpm run generate:api` or `gradlew :generateReactApiClient` will reproduce the same shape via the new `doLast` rewrite pass. |
+| `examples/seashell-island/react-ui/src/HelloPanel.tsx` | 2026-08-21 11:05 | Replaced the `useEffect` auto-call with a click-driven `<button>Call /api/hello</button>`. The onClick handler sets `status: 'loading'`, awaits `hello()`, then transitions to `ok` (with `data` rendered) or `error` (with `error` rendered). The button is disabled during the loading state and stays visible across all states so the user can retry. Removed the explicit `HelloResult` workaround type — the post-rewrite `client.gen.ts` makes the SDK's own types usable from the consumer. |
+| `examples/seashell-island/react-ui/src/api/generated/client.gen.ts` | 2026-08-21 11:05 | Hand-rewritten (in addition to the plugin-side fix) to drop the broken `createConfig<ClientOptions>({...})` wrapper and produce `createClient({ baseUrl: 'http://localhost:8080' })`. The import line no longer references `createConfig`. The next `pnpm run generate:api` or `gradlew :generateReactApiClient` will reproduce the same shape via the new `doLast` rewrite pass. |
 | `dev-log/openapi-static-gen/react-openapi-client-pickup.md` | 2026-08-21 12:10 | This entry. Closes Bug 12 (the v0.66.7 generator emits a `createConfig` call that the v0.1.x runtime can't resolve; the plugin-side `rewriteClientGenCreateConfig` pass drops the wrapper). Documents the click-driven `HelloPanel` and the end-to-end smoke verification (BFF + Vite + curl). |
 
 ## Step 5: Bug 8 — TanStack Query hook emission (partial fix session, 2026-08-21 12:10 EDT)
@@ -1878,11 +1878,11 @@ single import to the generated `useGetPage` /
 `getPageOptions` / `getPageQueryKey` hooks. No code change in
 this library is required.
 
-### Session 4 — `examples/pagination/react-ui` consumer pointer (added 2026-08-23)
+### Session 4 — `examples/seashell-island/react-ui` consumer pointer (added 2026-08-23)
 
 The MUI X DataGrid consumer of `POST /api/seashell/page`
 landed in Session 4 of the pagination end-to-end plan.
-`examples/pagination/react-ui/src/PaginationTableDemo.tsx`
+`examples/seashell-island/react-ui/src/PaginationTableDemo.tsx`
 is the new consumer component; it renders
 `<PaginatedTable<ShellRow>>` from the
 `core/react/pagination` library (Session 3) with a thin

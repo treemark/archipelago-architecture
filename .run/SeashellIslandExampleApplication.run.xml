@@ -1,0 +1,9 @@
+<component name="ProjectRunConfigurationManager">
+  <configuration default="false" name="SeashellIslandExampleApplication" type="SpringBootApplicationConfigurationType" factoryName="Spring Boot" nameIsGenerated="true">
+    <module name="archipelago-architecture.examples.seashell-island.spring-service.main" />
+    <option name="SPRING_BOOT_MAIN_CLASS" value="com.archipelago.seashell.example.SeashellIslandExampleApplication" />
+    <method v="2">
+      <option name="Make" enabled="true" />
+    </method>
+  </configuration>
+</component>

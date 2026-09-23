@@ -80,13 +80,13 @@ core:spring:authentication:google    ← provider-specific (first sibling)
    google/  GoogleAuthenticationProvider, GoogleAuthenticationProperties
    GoogleAuthenticationAutoConfiguration
 
-examples:pagination:spring-service   ← consumer (this session)
+examples:seashell-island:spring-service   ← consumer (this session)
    security/  PaginationSecurityConfig  (new, Session A)
               MeController, MeResponse  (new, Session B)
    build.gradle  ← adds :core:spring:authentication:google dep (Session A)
    application.yml  ← adds archipelago.security.google block (Session A)
 
-examples:pagination:react-ui         ← consumer (this session)
+examples:seashell-island:react-ui         ← consumer (this session)
    auth/  AuthProvider.tsx, useBearerToken.ts,
           GoogleSignInButton.tsx  (new, Session D)
    api/  client.ts  ← Bearer-injection middleware (new, Session D)
@@ -112,7 +112,7 @@ file's Change log once they land).
 
 ### Session A — BFF dep + SecurityConfig + first run (≥1 act-mode session)
 
-**Scope:** `examples/pagination/spring-service/`.
+**Scope:** `examples/seashell-island/spring-service/`.
 
 - `build.gradle` — add
   `implementation project(':core:spring:authentication:google')`.
@@ -154,7 +154,7 @@ file's Change log once they land).
         # audience (aud) on incoming ID tokens. Required
         # for production; optional in development (the
         # provider still validates signature + iss + exp).
-        # See examples/pagination/README.md "Authentication"
+        # See examples/seashell-island/README.md "Authentication"
         # for setup steps.
         # client-id: your-google-oauth-client-id.apps.googleusercontent.com
   ```
@@ -175,7 +175,7 @@ file's Change log once they land).
     that returns a hard-coded `AuthenticatedUser` so this case
     works without a real Google network call.
 
-**Verify:** `./gradlew :examples:pagination:spring-service:test`.
+**Verify:** `./gradlew :examples:seashell-island:spring-service:test`.
 The existing `ExampleApplicationIT` and
 `ShellPaginationControllerIT` must still pass — they currently
 make unprotected requests; with auth now active they'll all
@@ -203,7 +203,7 @@ existing pagination assertions intact and adds the auth wire
 shape to the same IT in one pass.
 
 **Output:** A green
-`./gradlew :examples:pagination:spring-service:test` run with
+`./gradlew :examples:seashell-island:spring-service:test` run with
 the framework's filter chain protecting every `/api/**`
 endpoint, an IT that pins the 401 envelope, and an IT that
 pins the 200 success path with a stubbed provider. The existing
@@ -211,7 +211,7 @@ pagination assertions still pass.
 
 ### Session B — `me` controller + DTO (provider-agnostic)
 
-**Scope:** `examples/pagination/spring-service/`.
+**Scope:** `examples/seashell-island/spring-service/`.
 
 - New `security/MeController.java`:
 
@@ -258,12 +258,12 @@ pagination assertions still pass.
 
 **Verify:** the BFF's static OpenAPI spec regenerates with
 `/api/me` on the `me` tag (the existing
-`staticOpenApi.controllerPackages = ['com.archipelago.pagination.example']`
+`staticOpenApi.controllerPackages = ['com.archipelago.seashell.example']`
 already scans the example's package — no DSL change needed).
 
 ### Session C — Real Google OAuth in the SPA (no UI redesign)
 
-**Scope:** `examples/pagination/react-ui/`.
+**Scope:** `examples/seashell-island/react-ui/`.
 
 - `package.json` — add a React wrapper around Google
   Identity Services (GIS). GIS itself ships as a
@@ -302,7 +302,7 @@ already scans the example's package — no DSL change needed).
   `vite.config.ts` get a corresponding entry (`.env` files
   are gitignored by the existing `.gitignore`).
 
-- Update `examples/pagination/README.md` §"Authentication"
+- Update `examples/seashell-island/README.md` §"Authentication"
   with the local-dev setup checklist: create a Google Cloud
   project, configure OAuth consent screen, create a Web
   application client ID, copy it to `react-ui/.env.local`
@@ -311,7 +311,7 @@ already scans the example's package — no DSL change needed).
   `archipelago.security.google.client-id`.
 
 **Verify:** `pnpm run dev` (or
-`./gradlew :examples:pagination:react-ui:dev`) → the SPA
+`./gradlew :examples:seashell-island:react-ui:dev`) → the SPA
 renders the Google sign-in button → clicking it pops the
 Google account chooser → after picking an account, the
 SPA has an ID token in `AuthProvider` context → `MePanel`
@@ -320,7 +320,7 @@ renders the user's email.
 
 ### Session D — React-side `AuthProvider` + Bearer injection + `MePanel`
 
-**Scope:** `examples/pagination/react-ui/`.
+**Scope:** `examples/seashell-island/react-ui/`.
 
 - New `src/auth/AuthProvider.tsx` — a React context that
   exposes `{ user: AuthenticatedUser | null, signIn(token),
@@ -382,7 +382,7 @@ real Google OAuth in Session C:
 
 ### Session E — Dev experience, docs, and the production hardening checklist
 
-**Scope:** `examples/pagination/`.
+**Scope:** `examples/seashell-island/`.
 
 - `README.md` §"Authentication" — new section documenting:
 

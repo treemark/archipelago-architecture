@@ -1,0 +1,107 @@
+plugins {
+    id "archipelago.react-container"
+    // Opt-in: see dev-log/pagination-java-velocity-generator.md.
+    // Replaces the old archipelago.react-openapi-client
+    // (Hey API v0.66 + post-generation rewrites for Bugs
+    // 5/7/8/10/12). The new plugin reads the BFF's
+    // openapi.json in-JVM via swagger-parser, renders a
+    // Velocity template, and writes three files per spec
+    // into src/api/generated/<specName>/:
+    //   - default.d.ts  — paths / components / operations
+    //                     type surface (openapi-typescript
+    //                     v7 shape)
+    //   - sdk.gen.ts    — per-operation openapi-fetch SDK
+    //                     functions
+    //   - index.ts      — barrel re-export
+    // The runtime createClient singleton lives in the
+    // hand-maintained src/api/client.ts (not generated).
+    // A QueryClientProvider mount in src/main.tsx is the
+    // documented expectation for the eventual atoll-shell
+    // host, which will own the provider tree.
+    id "archipelago.react-typescript-client"
+}
+
+tsClient {
+    // The 'default' spec is auto-resolved from the sibling
+    // spring-service BFF (see
+    // ApiClientSupport.deriveBffSpecFile). The base URL
+    // is consumer code in src/api/client.ts; the DSL no
+    // longer carries a bffBaseUrl field.
+    mode = 'types+fetch-client+react-query'
+}
+
+// `dev` task — starts the Vite dev server (`pnpm run dev`).
+//
+// Symmetric to the framework's `pnpmBuild` task (which is
+// registered by `archipelago.react-container`): same
+// `ShellUtils.execute` + `resolvePnpmExec` plumbing, same
+// `dependsOn 'pnpmInstall'`. The alias `pnpmDev` makes the
+// shape obvious next to `pnpmBuild`.
+//
+// The dev server is a long-running process; Gradle blocks on
+// the child until it exits (which `vite` does not do on its
+// own — Ctrl-C in the terminal is the expected way to stop
+// it). This is identical to the way the developer currently
+// invokes `pnpm run dev` directly, just with Gradle as the
+// entry point so they don't have to `cd` into the directory
+// or remember the path.
+//
+// Run from the repo root:
+//
+//   ./gradlew :examples:seashell-island:react-ui:dev
+//
+// Or, equivalently:
+//
+//   ./gradlew :examples:seashell-island:react-ui:pnpmDev
+//
+// Then open http://localhost:5173/. The Vite dev server's
+// `/api` proxy (see vite.config.ts) routes the SDK's
+// `/api/hello` and `/api/seashell/page` fetches to the BFF
+// on http://localhost:8080/, so a running
+// `./gradlew :examples:seashell-island:spring-service:bootRun`
+// in another terminal is what serves the data.
+import com.archipelago.plugins.publish.github.NpmGithubPackagesPublishPlugin
+import com.archipelago.plugins.shell.ShellUtils
+
+def devTask = tasks.register('dev') {
+    group = 'application'
+    description = "Start the Vite dev server (pnpm run dev) for ${project.name}. Long-running; Ctrl-C to stop."
+    dependsOn 'pnpmInstall'
+    doLast {
+        def pnpmExec = NpmGithubPackagesPublishPlugin.resolvePnpmExec(project)
+        def devToken = NpmGithubPackagesPublishPlugin.resolveToken(project)
+        try {
+            ShellUtils.execute(
+                [pnpmExec, 'run', 'dev'] as String[],
+                project.projectDir,
+                devToken ? ['GITHUB_TOKEN': devToken] : [:]
+            )
+        } catch (RuntimeException e) {
+            throw new GradleException("pnpm run dev failed: ${e.message}", e)
+        }
+    }
+}
+
+// `pnpmDev` alias — symmetric with the framework's
+// `pnpmBuild` task so the dev/build pair is obvious from
+// `./gradlew tasks`. Just forwards to `dev`.
+tasks.register('pnpmDev') {
+    group = 'application'
+    description = "Alias for 'dev'. Symmetric with 'pnpmBuild'."
+    dependsOn devTask
+}
+
+// Treat the benign `[ERR_PNPM_IGNORED_BUILDS]` warning
+// from pnpm 9.5 as exit-0. Without this override,
+// `pnpm install` exits non-zero on every fresh checkout
+// because pnpm refuses to run the `esbuild` and `vite`
+// postinstall scripts by default (a supply-chain
+// hardening measure added in pnpm 9.4). The allow-list
+// lives in `pnpm-workspace.yaml`'s `onlyBuiltDependencies`
+// block, but pnpm 9.5 still exits 1 when the list is
+// present and a dep needs the allow-list; only pnpm 10+
+// honors it as exit-0. Same rationale as
+// `core/react/form/build.gradle` lines 28-32.
+pnpmInstall {
+    ignoreExitValue = true
+}

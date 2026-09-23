@@ -1,4 +1,4 @@
-# Add `HomePage` to `examples/pagination/react-ui` (pre-Session 3)
+# Add `HomePage` to `examples/seashell-island/react-ui` (pre-Session 3)
 
 ## Summary
 
@@ -63,11 +63,11 @@ Decisions, in-session:
 
 | File | Date/Time (EDT) | Description |
 |------|-----------------|-------------|
-| `examples/pagination/react-ui/src/HomePage.tsx` | 2026-08-23 11:00 | New. Top-level component for the dev shell. Hash-routed nav (`#/`, `#/hello`, `#/pagination`) with active-link styling. Renders `<HelloPanel />` or `<PaginationPanel />` based on the current segment. Exports a `useHashRoute()` hook for testability. |
-| `examples/pagination/react-ui/src/PaginationPanel.tsx` | 2026-08-23 11:00 | New placeholder. Renders a heading + paragraph explaining that the MUI X DataGrid consumer ships in Session 4. No `useQuery`, no MUI dep, no SDK import. Intended to be replaced by Session 4. |
-| `examples/pagination/react-ui/src/main.tsx` | 2026-08-23 11:00 | Replaced the direct `<HelloPanel />` mount with `<HomePage />`. Removed the now-unused `HelloPanel` import. Kept the `QueryClientProvider` at the root (the eventual `<PaginationPanel />` will need it). |
-| `examples/pagination/react-ui/src/index.ts` | 2026-08-23 11:00 | Replaced the auto-generated placeholder export with real exports of `HomePage`, `HelloPanel`, and `PaginationPanel`. |
-| `examples/pagination/react-ui/index.html` | 2026-08-23 11:00 | Updated the mount-node comment to point at `HomePage` as the new default mount, while keeping the `<div id="root">` and `<script src="/src/main.tsx">` unchanged. |
-| `examples/pagination/README.md` | 2026-08-23 11:00 | Appended a "Home page" section to the Status section noting the `HomePage` + hash router + placeholder `<PaginationPanel />`. |
+| `examples/seashell-island/react-ui/src/HomePage.tsx` | 2026-08-23 11:00 | New. Top-level component for the dev shell. Hash-routed nav (`#/`, `#/hello`, `#/pagination`) with active-link styling. Renders `<HelloPanel />` or `<PaginationPanel />` based on the current segment. Exports a `useHashRoute()` hook for testability. |
+| `examples/seashell-island/react-ui/src/PaginationPanel.tsx` | 2026-08-23 11:00 | New placeholder. Renders a heading + paragraph explaining that the MUI X DataGrid consumer ships in Session 4. No `useQuery`, no MUI dep, no SDK import. Intended to be replaced by Session 4. |
+| `examples/seashell-island/react-ui/src/main.tsx` | 2026-08-23 11:00 | Replaced the direct `<HelloPanel />` mount with `<HomePage />`. Removed the now-unused `HelloPanel` import. Kept the `QueryClientProvider` at the root (the eventual `<PaginationPanel />` will need it). |
+| `examples/seashell-island/react-ui/src/index.ts` | 2026-08-23 11:00 | Replaced the auto-generated placeholder export with real exports of `HomePage`, `HelloPanel`, and `PaginationPanel`. |
+| `examples/seashell-island/react-ui/index.html` | 2026-08-23 11:00 | Updated the mount-node comment to point at `HomePage` as the new default mount, while keeping the `<div id="root">` and `<script src="/src/main.tsx">` unchanged. |
+| `examples/seashell-island/README.md` | 2026-08-23 11:00 | Appended a "Home page" section to the Status section noting the `HomePage` + hash router + placeholder `<PaginationPanel />`. |
 | `dev-log/pagination/pagination-end-to-end-plan.md` | 2026-08-23 11:00 | Appended a "Pre-Session-3" row to the Change log. |
 | `dev-log/misc/pre-session3-home-page.md` | 2026-08-23 11:00 | New dev-log file (this file). Per AGENTS.md §5. |

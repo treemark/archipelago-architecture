@@ -99,7 +99,7 @@ unintended classpath-driven bean discovery.
 
 The current `StubbingListableBeanFactory` (in
 `build-plugin/src/main/java/com/archipelago/plugins/spring/`,
-in `examples/pagination/spring-service/.../stubbing/`, and
+in `examples/seashell-island/spring-service/.../stubbing/`, and
 in the new `examples/openAPI-service/.../StubbingListableBeanFactory.java`)
 is **overkill for the new approach**. Its chokepoint, eviction
 pass, positive-list whitelist, JDK proxy / Mockito mock
@@ -274,7 +274,7 @@ Java's implicit `super()` no-arg constructor on
    symptom the user reported.**
 
 For comparison, the sibling
-`examples/pagination/spring-service/.../stubbing/StubbingServletWebApplicationContext.java`
+`examples/seashell-island/spring-service/.../stubbing/StubbingServletWebApplicationContext.java`
 (the working copy that
 `StubbingExampleApplication` uses) has a non-empty
 constructor that does the two things the empty class
@@ -632,7 +632,7 @@ The follow-on session (your "move on to adding specific @RestController annotate
 ### Verification
 
 - `./gradlew :build-plugin:jar` → produces `build-plugin.jar` with `openAPI-service-0.0.1-main-SNAPSHOT.jar` as a resource entry (verified with `unzip -l`).
-- `./gradlew :examples:pagination:spring-service:generateOpenApiDocsStaticFromBase` → child JVM boots the bundled fat jar in 0.934s, `StubbingOpenApiApplication` exits after writing `build/openapi-base/openapi.{json,yaml}`. The spec contains `paths./api/hello.get` with `tags: [hello]`, `summary: "Returns a greeting identifying the service"`, and the `HelloResponse` schema component. No consumer classes on the classpath, so the spec is entirely the openAPI-service's own endpoints.
+- `./gradlew :examples:seashell-island:spring-service:generateOpenApiDocsStaticFromBase` → child JVM boots the bundled fat jar in 0.934s, `StubbingOpenApiApplication` exits after writing `build/openapi-base/openapi.{json,yaml}`. The spec contains `paths./api/hello.get` with `tags: [hello]`, `summary: "Returns a greeting identifying the service"`, and the `HelloResponse` schema component. No consumer classes on the classpath, so the spec is entirely the openAPI-service's own endpoints.
 
 ### Recommended next steps (Session 16+)
 
@@ -653,8 +653,8 @@ This Session 15 block is ~6 KB, well under the 16 KB `replace_in_file` ceiling. 
 | `build-plugin/src/main/groovy/com/archipelago/plugins/spring/SpringOpenApiBaseTask.groovy` | 2026-08-17 16:34 | New. `DefaultTask` subclass that extracts the bundled jar resource to a temp file, forks a child JVM with the temp file as the classpath + `org.springframework.boot.loader.launch.JarLauncher` as the main class, passes `--output-dir <outputDir>` as the arg, and cleans up in a `finally` block. |
 | `build-plugin/src/main/groovy/com/archipelago/plugins/spring/SpringOpenApiPlugin.groovy` | 2026-08-17 16:34 | Added `boolean generateFromBase = true` field to `StaticOpenApiExtension`. Registered `generateOpenApiDocsStaticFromBase` task (gated on the DSL field) with `outputDir` defaulting to `build/openapi-base/`. |
 | `build-plugin/build.gradle` | 2026-08-17 16:34 | No changes needed (the bundled jar is a `processResources` input, automatically picked up). |
-| `examples/pagination/spring-service/build/openapi-base/openapi.json` | 2026-08-17 16:35 | New (generated). Well-formed OpenAPI 3.1.0 spec. `paths./api/hello.get` is populated with the `HelloController` endpoint (tags, summary, operationId, request/response schemas). `components.schemas.HelloResponse` is present. |
-| `examples/pagination/spring-service/build/openapi-base/openapi.yaml` | 2026-08-17 16:35 | New (generated). YAML form of the same spec. |
+| `examples/seashell-island/spring-service/build/openapi-base/openapi.json` | 2026-08-17 16:35 | New (generated). Well-formed OpenAPI 3.1.0 spec. `paths./api/hello.get` is populated with the `HelloController` endpoint (tags, summary, operationId, request/response schemas). `components.schemas.HelloResponse` is present. |
+| `examples/seashell-island/spring-service/build/openapi-base/openapi.yaml` | 2026-08-17 16:35 | New (generated). YAML form of the same spec. |
 | `dev-log/openapi-static-gen/openapi-hello-base-approach.md` | 2026-08-17 16:35 | This Session 15 block. Documents the bundling, the new task, the two open issues + fixes (Spring Boot 3.4 `JarLauncher` FQCN change, the rebuild dance to pick up the Session 12 fix), the verification, the recommended next steps (consumer-class add, freshness dep, mirror `openapiJson(...)` switch in `SpringOpenApiMain`). |
 
 ### Session 16 — consumer-class add via package-restricted auto-scan (added 2026-08-17)
@@ -681,7 +681,7 @@ session delivered:
 - **DSL shape** in `archipelago.spring-service-openapi`:
   ```groovy
   staticOpenApi {
-      controllerPackages = ['com.archipelago.pagination.example']
+      controllerPackages = ['com.archipelago.seashell.example']
   }
   ```
   The plugin wrapper auto-adds the consumer's `project.group`
@@ -727,7 +727,7 @@ session delivered:
   arg, and `StubbingOpenApiApplication` logs every successful
   registration:
   ```
-  StubbingOpenApiApplication: registered consumer @RestController bean 'consumer.com.archipelago.pagination.example.web.HelloController'
+  StubbingOpenApiApplication: registered consumer @RestController bean 'consumer.com.archipelago.seashell.example.web.HelloController'
   ```
 - The child JVM starts (no `ClassNotFoundException` for the
   controller FQCN, the `Class.forName` resolves against the
@@ -739,7 +739,7 @@ session delivered:
    bundled base has a `HelloController` at
    `com.archielago.openAPI.HelloController`; the consumer
    has a `HelloController` at
-   `com.archipelago.pagination.example.web.HelloController`.
+   `com.archipelago.seashell.example.web.HelloController`.
    Both auto-derive the bean name `helloController` from
    Spring's `@Component` convention. The
    `ClassPathBeanDefinitionScanner` (Spring Boot's
@@ -836,5 +836,5 @@ follow-ons are documented.
 | `build-plugin/src/main/groovy/com/archipelago/plugins/spring/SpringOpenApiBaseTask.groovy` | 2026-08-17 16:46 | New inputs: `@Input @Optional ListProperty<String> controllerPackages`, `@InputFiles @Optional ConfigurableFileCollection consumerClasspath`, `@InputFiles @Optional ConfigurableFileCollection consumerRuntimeClasspath`. New private helpers: `scanForRestControllers`, `scanDirectory`, `scanJar`, `classHasRestController`, `packageMatches`, `pathToFqcn`, `nameToFqcn`. `generate()` updated: classpath composition includes consumer entries when `controllerPackages` is set; `--controllers` arg appended; system-property belt set when `controllersArg` is non-empty. |
 | `build-plugin/src/main/groovy/com/archipelago/plugins/spring/SpringOpenApiPlugin.groovy` | 2026-08-17 16:46 | New DSL field `List<String> controllerPackages` on `StaticOpenApiExtension`. The `generateOpenApiDocsStaticFromBase` task registration wires `controllerPackages` (with `project.group` auto-add), `consumerClasspath` (`sourceSets.main.runtimeClasspath`), and `consumerRuntimeClasspath` (`configurations.runtimeClasspath`). Added `dependsOn 'compileJava', 'processResources'`. |
 | `examples/openAPI-service/src/main/java/com/archielago/openAPI/StubbingOpenApiApplication.java` | 2026-08-17 16:46 | New CLI arg `--controllers <f1>,<f2>,...`. `parseControllers` and `stripKnownArgs` helpers. `createStubbingContext` converted from static to instance method to read `pendingControllers` instance state. Bean registration via `BeanDefinitionRegistry.registerBeanDefinition("consumer." + fqcn, def)`. `Class.forName` failures logged at WARN and skipped (no abort). |
-| `examples/pagination/spring-service/build.gradle` | 2026-08-17 16:46 | `staticOpenApi { ... controllerPackages = ['com.archipelago.pagination.example'] }` (self-documenting; the plugin wrapper would auto-add the project group). |
+| `examples/seashell-island/spring-service/build.gradle` | 2026-08-17 16:46 | `staticOpenApi { ... controllerPackages = ['com.archipelago.seashell.example'] }` (self-documenting; the plugin wrapper would auto-add the project group). |
 | `dev-log/openapi-static-gen/openapi-hello-base-approach.md` | 2026-08-17 17:03 | This Session 16 block. |

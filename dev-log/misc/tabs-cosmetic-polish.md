@@ -1,6 +1,6 @@
 # tabs-cosmetic-polish
 
-Stylistic tweak to the 3-link nav in `examples/pagination/react-ui`'s
+Stylistic tweak to the 3-link nav in `examples/seashell-island/react-ui`'s
 dev shell: turn it from "anchors with no padding" into a row of
 tab-like clickable surfaces with the selected one highlighted.
 
@@ -65,9 +65,9 @@ tabs, with the selected tab visibly highlighted.
 
 | File | Date/Time (EDT) | Description |
 |------|-----------------|-------------|
-| `examples/pagination/react-ui/src/styles.css` | 2026-09-22 15:00 | New. First CSS file in the project. Styles for `.home-page`, `.home-page__nav`, `.home-page__tab`, `.home-page__tab--active`, `.home-page__tab:hover`, `.home-page__tab:focus-visible`, `.home-page__main`, `.home-page__landing`. Tab-like appearance: row of rounded-top buttons with a 2px bottom indicator that flips colour on the active one. |
-| `examples/pagination/react-ui/src/main.tsx` | 2026-09-22 15:00 | Added `import './styles.css';` after the React / react-query / `HomePage` imports. No JSX changes. |
-| `examples/pagination/react-ui/src/HomePage.tsx` | 2026-09-22 15:00 | Renamed the link class from `home-page__link` to `home-page__tab` (and the active modifier from `home-page__link--active` to `home-page__tab--active`) so the CSS rule names match the visual vocabulary. No other behavioural changes — anchors, hash routes, accessibility label, and component shape are all unchanged. |
+| `examples/seashell-island/react-ui/src/styles.css` | 2026-09-22 15:00 | New. First CSS file in the project. Styles for `.home-page`, `.home-page__nav`, `.home-page__tab`, `.home-page__tab--active`, `.home-page__tab:hover`, `.home-page__tab:focus-visible`, `.home-page__main`, `.home-page__landing`. Tab-like appearance: row of rounded-top buttons with a 2px bottom indicator that flips colour on the active one. |
+| `examples/seashell-island/react-ui/src/main.tsx` | 2026-09-22 15:00 | Added `import './styles.css';` after the React / react-query / `HomePage` imports. No JSX changes. |
+| `examples/seashell-island/react-ui/src/HomePage.tsx` | 2026-09-22 15:00 | Renamed the link class from `home-page__link` to `home-page__tab` (and the active modifier from `home-page__link--active` to `home-page__tab--active`) so the CSS rule names match the visual vocabulary. No other behavioural changes — anchors, hash routes, accessibility label, and component shape are all unchanged. |
 | `dev-log/misc/pre-session3-home-page.md` | 2026-09-22 15:00 | Updated the "no new file" CSS bullet to record the new convention (kebab-case classNames, one project-wide `src/styles.css` imported from `main.tsx`), and corrected the class list from `home-page__link`/`home-page__link--active` to `home-page__tab`/`home-page__tab--active`. |
 | `dev-log/misc/README.md` | 2026-09-22 15:00 | Added `tabs-cosmetic-polish.md` to the chronology. |
 | `dev-log/misc/tabs-cosmetic-polish.md` | 2026-09-22 15:00 | New dev-log file (this file). Per AGENTS.md §5. |

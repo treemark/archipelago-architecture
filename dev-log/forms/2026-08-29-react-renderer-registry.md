@@ -87,7 +87,7 @@ follow-up session.
 The OpenAPI SDK regeneration is also out of scope. The
 library is generator-agnostic; consumers pass
 `ShellFormMetadata.DEFINITION` (or its wire-shape equivalent)
-as a prop. The `examples/pagination/react-ui` consumer's
+as a prop. The `examples/seashell-island/react-ui` consumer's
 `seashell.gen.ts` is still on the old schema and will need a
 regen in a future session — flagged in the change log and in
 `forms-end-to-end-plan.md` "Recommended next steps".
@@ -191,12 +191,12 @@ regen in a future session — flagged in the change log and in
   the `<Form>` wrapper (the wrapper is the only caller).
 
 - **OpenAPI SDK regeneration.** The example's
-  `examples/pagination/react-ui/src/api/generated/default/`
+  `examples/seashell-island/react-ui/src/api/generated/default/`
   is still on the old `FormFieldType` schema (the regen
   happened before `6cf5c88 refactor form datamodel`). The
   regen picks up the four-axis metadata model. Single
-  command (`./gradlew :examples:pagination:spring-service:generateOpenApi`
-  + `:examples:pagination:react-ui:generateTsClient`); the
+  command (`./gradlew :examples:seashell-island:spring-service:generateOpenApi`
+  + `:examples:seashell-island:react-ui:generateTsClient`); the
   library is generator-agnostic, so the consumer's code
   doesn't need to change beyond a possibly-new service
   method name.
@@ -234,7 +234,7 @@ regen in a future session — flagged in the change log and in
 This session ran `./gradlew assemble` from the repo root as
 part of post-build verification (the polyglot end-to-end
 sanity check) and hit a failure in
-`:examples:pagination:spring-service:generateOpenApi` —
+`:examples:seashell-island:spring-service:generateOpenApi` —
 `NoClassDefFoundError: org/springframework/data/repository/config/RepositoryConfigurationSource`
 inside the bundled-base child JVM. The failure **reproduces
 on a clean `main` without this session's changes** (verified

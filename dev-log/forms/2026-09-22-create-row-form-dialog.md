@@ -35,7 +35,7 @@ the prior forms sessions:
   ShellForm })` exists and types its request body as `ShellForm`.
 
 The "Edit seashell" modal that already ships
-(`examples/pagination/react-ui/src/EditSeashellDialog.tsx`) was the
+(`examples/seashell-island/react-ui/src/EditSeashellDialog.tsx`) was the
 right foundation to extend — its load + render + submit + error-map
 shape is the same on create except for three decisions: load vs. not
 load, PUT vs. POST, and drop the conflict `<Alert>`.
@@ -78,7 +78,7 @@ discriminated union. One dialog element, both modes.
   narrowing) don't surface new issues on the create path but the
   regenerated SDK would benefit from the narrowing when the next
   consumer picks it up.
-- **Example-side Vitest harness.** The `examples/pagination/react-ui/`
+- **Example-side Vitest harness.** The `examples/seashell-island/react-ui/`
   side has no Jest/Vitest setup today; the only verification is the
   Gradle `assemble` (type-check). A future session that wants
   component-level coverage would add a Vitest mirror of
@@ -95,9 +95,9 @@ discriminated union. One dialog element, both modes.
 | File | Date/Time (EDT) | Description |
 |------|-----------------|-------------|
 | `dev-log/forms/2026-09-22-create-row-form-dialog.md` | 2026-09-22 12:45 | New. This file. |
-| `examples/pagination/react-ui/src/EditSeashellDialog.tsx` | 2026-09-22 12:45 | Renamed export `EditSeashellDialog` → `SeashellDialog`; added `mode: 'edit' \| 'create'` prop (`shellId` now optional and only used when `mode === 'edit'`); broadened the docblock; branched the load `useEffect` on `isEdit` (create skips the `getSeashellFormById` GET and seeds RHF with the create-mode defaults); branched the `onSubmit` handler (create calls `postSeashellForm`, edit calls `putSeashellFormById`); suppressed the `FormConflictErrorResponse` branch and the conflict `<Alert>` JSX in create mode; added the `formatDateForInput` helper for `discoveredOn`'s create default; build-time fix: in create mode the request body omits `id` / `version` rather than sending `null` (the SDK types them as `id?: string`, not `string \| null`). |
-| `examples/pagination/react-ui/src/PaginationTableDemo.tsx` | 2026-09-22 12:45 | Replaced `editingRowId: string \| null` state with a tri-state `dialogState: { kind: 'closed' } \| { kind: 'edit'; id: string } \| { kind: 'create' }` discriminated union; added a top-of-table toolbar with a single "Create seashell" button; updated the explanatory `<p>` caption; updated the docblock; updated the dialog import to `SeashellDialog` and the prop wiring to read `mode` + optional `shellId` from `dialogState`; added the `Stack` MUI import for the toolbar. |
-| `examples/pagination/react-ui/src/index.ts` | 2026-09-22 12:45 | Re-export renamed from `EditSeashellDialog` to `SeashellDialog` (the file path stays `EditSeashellDialog.tsx` for diff churn). |
-| `examples/pagination/README.md` | 2026-09-22 12:45 | Rewrote the "Edit-row modal" §"Status" paragraph as "Edit + Create modals" describing both affordances and the dual-mode dialog contract; cross-references the new dev-log. |
+| `examples/seashell-island/react-ui/src/EditSeashellDialog.tsx` | 2026-09-22 12:45 | Renamed export `EditSeashellDialog` → `SeashellDialog`; added `mode: 'edit' \| 'create'` prop (`shellId` now optional and only used when `mode === 'edit'`); broadened the docblock; branched the load `useEffect` on `isEdit` (create skips the `getSeashellFormById` GET and seeds RHF with the create-mode defaults); branched the `onSubmit` handler (create calls `postSeashellForm`, edit calls `putSeashellFormById`); suppressed the `FormConflictErrorResponse` branch and the conflict `<Alert>` JSX in create mode; added the `formatDateForInput` helper for `discoveredOn`'s create default; build-time fix: in create mode the request body omits `id` / `version` rather than sending `null` (the SDK types them as `id?: string`, not `string \| null`). |
+| `examples/seashell-island/react-ui/src/PaginationTableDemo.tsx` | 2026-09-22 12:45 | Replaced `editingRowId: string \| null` state with a tri-state `dialogState: { kind: 'closed' } \| { kind: 'edit'; id: string } \| { kind: 'create' }` discriminated union; added a top-of-table toolbar with a single "Create seashell" button; updated the explanatory `<p>` caption; updated the docblock; updated the dialog import to `SeashellDialog` and the prop wiring to read `mode` + optional `shellId` from `dialogState`; added the `Stack` MUI import for the toolbar. |
+| `examples/seashell-island/react-ui/src/index.ts` | 2026-09-22 12:45 | Re-export renamed from `EditSeashellDialog` to `SeashellDialog` (the file path stays `EditSeashellDialog.tsx` for diff churn). |
+| `examples/seashell-island/README.md` | 2026-09-22 12:45 | Rewrote the "Edit-row modal" §"Status" paragraph as "Edit + Create modals" describing both affordances and the dual-mode dialog contract; cross-references the new dev-log. |
 | `dev-log/forms/README.md` | 2026-09-22 12:45 | Chronology gained a one-line entry pointing at this file (and incidentally restored the missing 2026-09-22 extend-data-types entry that had been omitted from the prior session). |
 

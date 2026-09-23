@@ -64,7 +64,7 @@ assistive tech announces the error when it appears.
 
 ### Why no example-side change
 
-`examples/pagination/react-ui`'s seashell form uses only
+`examples/seashell-island/react-ui`'s seashell form uses only
 `string / number / date / reference` field shapes (see
 `pagination-edit-row-form-dialog.md` and the registry test
 annotations on rows 80-83, 105-110). The example never

@@ -81,5 +81,5 @@ load-bearing arguments (locked-in design decisions):
 | `core/spring/form/src/main/java/com/archipelago/core/form/model/FormFieldDefinition.java` | 2026-08-28 22:00 | Rewritten. New components: `dataType`, `valueSource`, `cardinality`, `required`, `label`, `placeholder`, `constraints`, `ui`. Old components and nested types deleted. |
 | `core/spring/form/src/main/java/com/archipelago/core/form/model/FormFieldType.java` | 2026-08-28 22:00 | Deleted. |
 | `core/spring/form/README.md` | 2026-08-28 22:00 | Edited. Class-summary table, wire-shape example, and "Custom field types" section rewritten. |
-| `examples/pagination/spring-service/src/main/java/com/archipelago/pagination/example/form/ShellFormMetadata.java` | 2026-08-28 22:00 | Rewritten. All six field entries migrate to the new model. |
+| `examples/seashell-island/spring-service/src/main/java/com/archipelago/pagination/example/form/ShellFormMetadata.java` | 2026-08-28 22:00 | Rewritten. All six field entries migrate to the new model. |
 | `dev-log/forms/forms-end-to-end-plan.md` | 2026-08-28 22:00 | Edited. New "Framework follow-up: open value-source / cardinality / data-type model" subsection appended + change-log row. |

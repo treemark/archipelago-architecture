@@ -90,7 +90,7 @@ for the full design, the failure trail, and the change log.
     — plugin wrapper.
   - `build-plugin/src/main/groovy/com/archipelago/plugins/spring/SpringServicePlugin.groovy`
     — one-line comment on `configureOpenApiGeneration(project)`.
-  - `examples/pagination/spring-service/build.gradle` — added
+  - `examples/seashell-island/spring-service/build.gradle` — added
     the new plugin id, added
     `runtimeOnly 'org.springdoc:springdoc-openapi-starter-common:2.8.8'`,
     added `spring-boot-starter-web` and
@@ -230,7 +230,7 @@ correctly. Two rules:
 public static void main(String[] args) {
     // 1. Read --main-class (the consumer's @SpringBootApplication),
     //    --base-packages, --output-dir.
-    String mainClass = ...;  // e.g. "com.archipelago.pagination.example.ExampleApplication"
+    String mainClass = ...;  // e.g. "com.archipelago.seashell.example.ExampleApplication"
 
     // 2. Set Spring properties to disable startup side-effects
     //    (belt-and-suspenders alongside the stubbing):
@@ -262,8 +262,8 @@ DSL. Add:
 
 ```groovy
 staticOpenApi {
-    basePackages = ['com.archipelago.pagination.example']
-    mainClass    = 'com.archipelago.pagination.example.ExampleApplication'
+    basePackages = ['com.archipelago.seashell.example']
+    mainClass    = 'com.archipelago.seashell.example.ExampleApplication'
 
     // Optional: types to ALWAYS stub (even if registered).
     // Default: empty. Use this if a real bean is doing something
@@ -343,7 +343,7 @@ staticOpenApi {
    pagination example. If it works, generalize. If it
    doesn't, fall back. Is that the right read?
    - **Recommendation: yes.** Scope the next session to
-     "make `:examples:pagination:spring-service:generateOpenApiDocsStatic`
+     "make `:examples:seashell-island:spring-service:generateOpenApiDocsStatic`
      produce a valid `openapi.json` with no DB / no external
      services running." Generalize into
      `archipelago.spring-service-static-openapi` once
@@ -480,7 +480,7 @@ DSL:
 
 ```groovy
 staticOpenApi {
-    mainClass         = 'com.archipelago.pagination.example.ExampleApplication'
+    mainClass         = 'com.archipelago.seashell.example.ExampleApplication'
     realBeanPrefixes += ['com.mycompany.shared.integrations']
     realBeanTypes    += [MyConcreteService.class]
 }
@@ -576,14 +576,14 @@ system properties are for the per-key knobs.
   and `compileOnly 'org.springframework:spring-context:6.2.5'`
   (for the `DefaultListableBeanFactory` /
   `AnnotationConfigWebApplicationContext` supertypes).
-- Updated `examples/pagination/spring-service/build.gradle`
+- Updated `examples/seashell-island/spring-service/build.gradle`
   to set `mainClass` in the `staticOpenApi { }` block.
 - Change log entries in this dev-log for every file
   written or modified.
 
 ### Verification
 
-- `./gradlew :examples:pagination:spring-service:generateOpenApiDocsStatic`
+- `./gradlew :examples:seashell-island:spring-service:generateOpenApiDocsStatic`
   must succeed without a Postgres, Redis, Kafka, or any other
   external service running.
 - `build/openapi/openapi.json` and `build/openapi/openapi.yaml`
@@ -599,7 +599,7 @@ system properties are for the per-key knobs.
 
 The design above was implemented in a single follow-up session.
 Result: the example's
-`:examples:pagination:spring-service:generateOpenApiDocsStatic`
+`:examples:seashell-island:spring-service:generateOpenApiDocsStatic`
 task **succeeds end-to-end** without a Postgres, Redis, Kafka,
 servlet container, or any other external service. The produced
 `build/openapi/openapi.{json,yaml}` is a well-formed
@@ -693,9 +693,9 @@ time, the iteration playbook is:
 | `build-plugin/src/main/groovy/com/archipelago/plugins/spring/StaticOpenApiGenTask.groovy` | 2026-08-06 14:00 | New `mainClass` + `realBeanPrefixes` input properties. Adds the consumer's main source-set to the child JVM classpath. Uses `delegate.mainClass` + hoisted local to avoid the Groovy closure name collision. |
 | `build-plugin/src/main/groovy/com/archipelago/plugins/spring/StaticOpenApiGenPlugin.groovy` | 2026-08-06 14:00 | New DSL: `mainClass` (required), `basePackages` (deprecated), `realBeanPrefixes` (auto-includes the project group). Adds `dependsOn compileJava, processResources`. |
 | `build-plugin/build.gradle` | 2026-08-06 14:00 | Added `compileOnly` deps: `spring-beans:6.2.5`, `spring-context:6.2.5`, `spring-test:6.2.6`, `jakarta.servlet:jakarta.servlet-api:6.0.0`. |
-| `examples/pagination/spring-service/build.gradle` | 2026-08-06 14:00 | Set `mainClass` in the `staticOpenApi { }` block. Added `runtimeOnly 'org.springframework:spring-test:6.2.6'` for the MockServletContext path. |
-| `examples/pagination/spring-service/build/openapi/openapi.json` | 2026-08-06 14:09 | New (generated). Well-formed OpenAPI 3.0.1 spec. Paths and components are empty (example has no @RestController). |
-| `examples/pagination/spring-service/build/openapi/openapi.yaml` | 2026-08-06 14:09 | New (generated). YAML form of the same spec. |
+| `examples/seashell-island/spring-service/build.gradle` | 2026-08-06 14:00 | Set `mainClass` in the `staticOpenApi { }` block. Added `runtimeOnly 'org.springframework:spring-test:6.2.6'` for the MockServletContext path. |
+| `examples/seashell-island/spring-service/build/openapi/openapi.json` | 2026-08-06 14:09 | New (generated). Well-formed OpenAPI 3.0.1 spec. Paths and components are empty (example has no @RestController). |
+| `examples/seashell-island/spring-service/build/openapi/openapi.yaml` | 2026-08-06 14:09 | New (generated). YAML form of the same spec. |
 
 ### Session 3 — formalisation (added 2026-08-06)
 
@@ -722,7 +722,7 @@ plugin adds them), and keeps the `spring-test:6.2.6`
 
 ### Verification
 
-`./gradlew :examples:pagination:spring-service:generateOpenApiDocsStatic`
+`./gradlew :examples:seashell-island:spring-service:generateOpenApiDocsStatic`
 should still succeed without a Postgres / Redis / Kafka
 running. The produced `build/openapi/openapi.{json,yaml}` is
 expected to match Session 2's output verbatim: a
@@ -770,7 +770,7 @@ and `components` (the example has no `@RestController` yet).
 | `build-plugin/src/main/groovy/com/archipelago/plugins/spring/StaticOpenApiGenPlugin.groovy` | 2026-08-06 14:33 | Deleted (replaced by `SpringOpenApiPlugin.groovy`). |
 | `build-plugin/src/main/groovy/com/archipelago/plugins/spring/StaticOpenApiGenTask.groovy` | 2026-08-06 14:33 | Deleted (replaced by `SpringOpenApiTask.groovy`). |
 | `build-plugin/src/main/java/com/archipelago/plugins/spring/StaticOpenApiGenMain.java` | 2026-08-06 14:33 | Deleted (replaced by `SpringOpenApiMain.java`). |
-| `examples/pagination/spring-service/build.gradle` | 2026-08-06 14:37 | Plugin id: `archipelago.spring-service-openapi-poc` → `archipelago.spring-service-openapi`. Dropped the explicit `implementation "org.springframework.boot:spring-boot-starter-web:..."` and `implementation "org.springdoc:springdoc-openapi-starter-webmvc-ui:..."` (the new plugin adds them). Dropped `runtimeOnly 'org.springdoc:springdoc-openapi-starter-common:2.8.8'` (transitive of the webmvc UI starter now). Kept `runtimeOnly 'org.springframework:spring-test:6.2.6'` (still needed by the child JVM for `MockServletContext`). Stripped "PoC" comment tags. |
+| `examples/seashell-island/spring-service/build.gradle` | 2026-08-06 14:37 | Plugin id: `archipelago.spring-service-openapi-poc` → `archipelago.spring-service-openapi`. Dropped the explicit `implementation "org.springframework.boot:spring-boot-starter-web:..."` and `implementation "org.springdoc:springdoc-openapi-starter-webmvc-ui:..."` (the new plugin adds them). Dropped `runtimeOnly 'org.springdoc:springdoc-openapi-starter-common:2.8.8'` (transitive of the webmvc UI starter now). Kept `runtimeOnly 'org.springframework:spring-test:6.2.6'` (still needed by the child JVM for `MockServletContext`). Stripped "PoC" comment tags. |
 | `dev-log/openapi-static-gen/openapi-static-gen-poc-pickup.md` | 2026-08-06 14:38 | Appended this Session 3 block. Updated "Recommended next steps" (dropped the "decide whether to promote the PoC plugin" item — that decision is made: it's a separate opt-in plugin). |
 
 ### Session 4 — `HelloController` added; static spec still empty (added 2026-08-08)
@@ -804,7 +804,7 @@ session can pick up the diagnostic thread.
   land alongside the `SeaShellControllerIT` in the next session
   (which will need a real MockMvc + Testcontainers Postgres
   combo anyway, so the test infrastructure is set up once).
-- **`examples/pagination/spring-service/README.md`** — the
+- **`examples/seashell-island/spring-service/README.md`** — the
   "Why no controller yet" heading is gone; replaced with an
   "Endpoints" table that lists `GET /api/hello`. The deferred
   `SeaShellController` note is preserved as a paragraph under
@@ -827,11 +827,11 @@ piece in the next session.
 
 #### Verification — partial success; a real regression was surfaced
 
-- `./gradlew :examples:pagination:spring-service:generateOpenApiDocsStatic`
+- `./gradlew :examples:seashell-island:spring-service:generateOpenApiDocsStatic`
   **succeeds** without a Postgres / Redis / Kafka running. The
   child JVM boots, the stubbing context refreshes, the build
   exits 0.
-- `./gradlew :examples:pagination:spring-service:compileJava`
+- `./gradlew :examples:seashell-island:spring-service:compileJava`
   still passes. The new controller compiles against the existing
   springdoc + spring-web classpath; no new annotation-processor
   entries are needed.
@@ -972,10 +972,10 @@ session to test is the right call.
 
 | File | Date/Time (EDT) | Description |
 |------|-----------------|-------------|
-| `examples/pagination/spring-service/src/main/java/com/archipelago/pagination/example/web/HelloController.java` | 2026-08-08 11:12 | New. `@RestController` at `/api/hello` returning a `HelloResponse` record. Springdoc `@Tag` / `@Operation` annotated so the static spec has a meaningful entry. |
-| `examples/pagination/spring-service/README.md` | 2026-08-08 11:12 | Replaced the "Why no controller yet" section with an "Endpoints" table listing `GET /api/hello`. Preserved the deferred-`SeaShellController` note as a paragraph under the table. |
-| `examples/pagination/spring-service/build/openapi/openapi.json` | 2026-08-08 11:12 | Regenerated. Still empty (`paths: {}`, `components: {}`). The framework's static spec generator is producing an empty spec despite the new controller being registered as a real bean — see "Diagnosis" above for the three hypotheses. |
-| `examples/pagination/spring-service/build/openapi/openapi.yaml` | 2026-08-08 11:12 | Regenerated. YAML form of the same spec (empty `paths: {}`, `components: {}`). |
+| `examples/seashell-island/spring-service/src/main/java/com/archipelago/pagination/example/web/HelloController.java` | 2026-08-08 11:12 | New. `@RestController` at `/api/hello` returning a `HelloResponse` record. Springdoc `@Tag` / `@Operation` annotated so the static spec has a meaningful entry. |
+| `examples/seashell-island/spring-service/README.md` | 2026-08-08 11:12 | Replaced the "Why no controller yet" section with an "Endpoints" table listing `GET /api/hello`. Preserved the deferred-`SeaShellController` note as a paragraph under the table. |
+| `examples/seashell-island/spring-service/build/openapi/openapi.json` | 2026-08-08 11:12 | Regenerated. Still empty (`paths: {}`, `components: {}`). The framework's static spec generator is producing an empty spec despite the new controller being registered as a real bean — see "Diagnosis" above for the three hypotheses. |
+| `examples/seashell-island/spring-service/build/openapi/openapi.yaml` | 2026-08-08 11:12 | Regenerated. YAML form of the same spec (empty `paths: {}`, `components: {}`). |
 | `dev-log/openapi-static-gen/openapi-static-gen-poc-pickup.md` | 2026-08-08 11:32 | This Session 4 block. Documents the static spec regression, the diagnostic data, and three hypotheses for the next session to test. No build-plugin code change ships from this session. |
 
 ### Session 5 — control arm of the stubbing-factory experiment (added 2026-08-08)
@@ -1027,7 +1027,7 @@ result enables.
   `SpringOpenApiPlugin.StaticOpenApiExtension`. Default =
   `'stubbing'`. Most consumers never set it.
 - **`StubbingExampleApplication` marker class** in
-  `examples/pagination/spring-service/src/main/java/com/archipelago/pagination/example/`.
+  `examples/seashell-island/spring-service/src/main/java/com/archipelago/pagination/example/`.
   Functionally identical to `ExampleApplication`
   (`@SpringBootApplication` + the same package's
   `@ComponentScan`); used as the `mainClass` for the
@@ -1038,7 +1038,7 @@ result enables.
   original `ExampleApplication` is used by the new
   `generateOpenApiDocsStaticControl` task.
 - **New `generateOpenApiDocsStaticControl` task** registered
-  manually in `examples/pagination/spring-service/build.gradle`.
+  manually in `examples/seashell-island/spring-service/build.gradle`.
   Uses the original `ExampleApplication` +
   `beanFactory = 'real'`; writes to
   `build/openapi-control/openapi.{json,yaml}`. Intentionally
@@ -1174,13 +1174,13 @@ section landed correctly.
 | `build-plugin/src/main/java/com/archipelago/plugins/spring/SpringOpenApiMain.java` | 2026-08-08 12:10 | Added `--bean-factory` CLI arg + `BeanFactoryMode` enum. New `createContext(...)` helper that returns a `StubbingWebApplicationContext` for `stubbing` mode or a plain `AnnotationConfigWebApplicationContext` for `real` mode. Refactored `main(...)` to type the local as `AnnotationConfigWebApplicationContext` (the least-specific supertype both arms share) so `register(...)` / `setServletContext(...)` / `refresh()` / `close()` resolve correctly. |
 | `build-plugin/src/main/groovy/com/archipelago/plugins/spring/SpringOpenApiTask.groovy` | 2026-08-08 12:10 | Added `beanFactory` `@Input @Optional Property<String>` input. Hoisted to a local (`consumerBeanFactory`) in the same pattern as `mainClass` to avoid the Groovy closure name collision. Passed through to the child JVM as `--bean-factory <value>` (always, with `'stubbing'` as the default). |
 | `build-plugin/src/main/groovy/com/archipelago/plugins/spring/SpringOpenApiPlugin.groovy` | 2026-08-08 12:10 | Added `beanFactory` field to `StaticOpenApiExtension` DSL (default = `'stubbing'`). Wired into the task registration with `beanFactory.set(ext.beanFactory)`. |
-| `examples/pagination/spring-service/src/main/java/com/archipelago/pagination/example/StubbingExampleApplication.java` | 2026-08-08 12:08 | New. Functionally identical to `ExampleApplication` (`@SpringBootApplication` in the same package). Used as the `mainClass` for the stubbing arm of the diagnostic experiment. |
-| `examples/pagination/spring-service/build.gradle` | 2026-08-08 12:09 | Re-pointed `staticOpenApi { mainClass }` at `StubbingExampleApplication`. Registered a second task `generateOpenApiDocsStaticControl` directly (not via the plugin's helper) with `mainClass = '...ExampleApplication'`, `beanFactory = 'real'`, `outputDir = build/openapi-control/`. NOT added to `archives` or `bootJar.dependsOn` (diagnostic task, not production). |
+| `examples/seashell-island/spring-service/src/main/java/com/archipelago/pagination/example/StubbingExampleApplication.java` | 2026-08-08 12:08 | New. Functionally identical to `ExampleApplication` (`@SpringBootApplication` in the same package). Used as the `mainClass` for the stubbing arm of the diagnostic experiment. |
+| `examples/seashell-island/spring-service/build.gradle` | 2026-08-08 12:09 | Re-pointed `staticOpenApi { mainClass }` at `StubbingExampleApplication`. Registered a second task `generateOpenApiDocsStaticControl` directly (not via the plugin's helper) with `mainClass = '...ExampleApplication'`, `beanFactory = 'real'`, `outputDir = build/openapi-control/`. NOT added to `archives` or `bootJar.dependsOn` (diagnostic task, not production). |
 | `dev-log/openapi-static-gen/openapi-static-gen-poc-pickup.md` | 2026-08-08 12:12 | This Session 5 block. Documents the experiment's design, the byte-identical spec outputs, the conclusion that the stubbing factory is NOT the cause, and four new hypotheses for the next session to test. |
-| `examples/pagination/spring-service/build/openapi/openapi.json` | 2026-08-08 12:11 | Regenerated by the stubbing arm. Byte-identical to the Session 4 output (empty `paths: {}`, `components.schemas: null`). |
-| `examples/pagination/spring-service/build/openapi/openapi.yaml` | 2026-08-08 12:11 | Regenerated by the stubbing arm. Byte-identical to the Session 4 output. |
-| `examples/pagination/spring-service/build/openapi-control/openapi.json` | 2026-08-08 12:11 | New (control arm, real bean factory). Byte-identical to the stubbing arm's `openapi.json`. **This is the diagnostic finding**: the bean factory is not the cause of the empty spec. |
-| `examples/pagination/spring-service/build/openapi-control/openapi.yaml` | 2026-08-08 12:11 | New (control arm). YAML form of the same spec. |
+| `examples/seashell-island/spring-service/build/openapi/openapi.json` | 2026-08-08 12:11 | Regenerated by the stubbing arm. Byte-identical to the Session 4 output (empty `paths: {}`, `components.schemas: null`). |
+| `examples/seashell-island/spring-service/build/openapi/openapi.yaml` | 2026-08-08 12:11 | Regenerated by the stubbing arm. Byte-identical to the Session 4 output. |
+| `examples/seashell-island/spring-service/build/openapi-control/openapi.json` | 2026-08-08 12:11 | New (control arm, real bean factory). Byte-identical to the stubbing arm's `openapi.json`. **This is the diagnostic finding**: the bean factory is not the cause of the empty spec. |
+| `examples/seashell-island/spring-service/build/openapi-control/openapi.yaml` | 2026-08-08 12:11 | New (control arm). YAML form of the same spec. |
 
 ### Session 6 — IDE-boot sanity test wired up (added 2026-08-08)
 
@@ -1209,10 +1209,10 @@ was never installed in that boot path.** This is the bug Session
 #### What landed
 
 - **Local copy of the four stubbing classes** in
-  `examples/pagination/spring-service/src/main/java/com/archipelago/pagination/example/stubbing/`:
+  `examples/seashell-island/spring-service/src/main/java/com/archipelago/pagination/example/stubbing/`:
   - `StubbingListableBeanFactory.java` (copied verbatim from
     `build-plugin/...`, package renamed to
-    `com.archipelago.pagination.example.stubbing`).
+    `com.archipelago.seashell.example.stubbing`).
   - `StubbingConnection.java` (same).
   - `StubbingDataSource.java` (same).
   - `StubbingServletWebApplicationContext.java` (new local
@@ -1228,7 +1228,7 @@ was never installed in that boot path.** This is the bug Session
   `SpringApplicationBuilder.contextFactory(...)` with a
   static helper method that returns
   `new StubbingServletWebApplicationContext(
-  List.of("com.archipelago.pagination.example."))`. The
+  List.of("com.archipelago.seashell.example."))`. The
   constructor argument adds the consumer's own package to the
   real-bean whitelist so `HelloController` resolves to a real
   bean (not a stub proxy), which is what Spring MVC needs to
@@ -1274,14 +1274,14 @@ dev-log captures the path, not just the destination)
   `IncludedBuildTaskReference` doesn't expose `.outputs`. The
   user cut this thread at "I think the easiest way to test
   this hypothesis is simply to copy the
-  StubbingListableBeanFactory to the examples/pagination
+  StubbingListableBeanFactory to the examples/seashell-island
   project" — right call.
 
 - **`StubbingListableBeanFactory` package handling:** the
   copied classes originally had
   `package com.archipelago.plugins.spring;`; a `sed -i` pass
   rewrote them to
-  `package com.archipelago.pagination.example.stubbing;`. No
+  `package com.archipelago.seashell.example.stubbing;`. No
   cross-package imports inside the three files (the proxy
   handler is an inner class) so the rename is sufficient.
 
@@ -1302,7 +1302,7 @@ dev-log captures the path, not just the destination)
 #### Expected outcomes once you run the IDE-boot experiment
 
 The experiment is now a one-click run: set the run config to
-`com.archipelago.pagination.example.StubbingExampleApplication`,
+`com.archipelago.seashell.example.StubbingExampleApplication`,
 hit Run, observe. Two outcomes are possible:
 
 1. **Clean boot, no Flyway exception, with Postgres down.**
@@ -1381,12 +1381,12 @@ replace_in_file ceiling.
 
 | File | Date/Time (EDT) | Description |
 |------|-----------------|-------------|
-| `examples/pagination/spring-service/src/main/java/com/archipelago/pagination/example/stubbing/StubbingListableBeanFactory.java` | 2026-08-08 14:21 | New (copy of build-plugin's, with `package com.archipelago.plugins.spring` rewritten to `com.archipelago.pagination.example.stubbing`). The IDE-boot experiment is self-contained. |
-| `examples/pagination/spring-service/src/main/java/com/archipelago/pagination/example/stubbing/StubbingConnection.java` | 2026-08-08 14:21 | New (same shape as the build-plugin's; package renamed). |
-| `examples/pagination/spring-service/src/main/java/com/archipelago/pagination/example/stubbing/StubbingDataSource.java` | 2026-08-08 14:21 | New (same shape as the build-plugin's; package renamed). |
-| `examples/pagination/spring-service/src/main/java/com/archipelago/pagination/example/stubbing/StubbingServletWebApplicationContext.java` | 2026-08-08 14:21 | New (local copy; extends `GenericWebApplicationContext`, passes the stubbing factory to the super constructor; the build-plugin's original was deleted earlier in the session). |
-| `examples/pagination/spring-service/src/main/java/com/archipelago/pagination/example/StubbingExampleApplication.java` | 2026-08-08 14:21 | Rewritten. `main` now uses `SpringApplicationBuilder.contextFactory(...)` to install `StubbingServletWebApplicationContext` with the consumer's own group (`com.archipelago.pagination.example.`) on the real-bean whitelist. The static helper method `createStubbingContext(WebApplicationType)` carries the exact `ConfigurableApplicationContext` return type so the `contextFactory` hook's generics unify. |
-| `examples/pagination/spring-service/build.gradle` | 2026-08-08 14:21 | Cleaned up: dropped the Session 5 control-arm task registration and the composite-build classpath injection (replaced by the local stubbing files in the example). The `staticOpenApi { mainClass }` block still points at `StubbingExampleApplication`. |
+| `examples/seashell-island/spring-service/src/main/java/com/archipelago/pagination/example/stubbing/StubbingListableBeanFactory.java` | 2026-08-08 14:21 | New (copy of build-plugin's, with `package com.archipelago.plugins.spring` rewritten to `com.archipelago.seashell.example.stubbing`). The IDE-boot experiment is self-contained. |
+| `examples/seashell-island/spring-service/src/main/java/com/archipelago/pagination/example/stubbing/StubbingConnection.java` | 2026-08-08 14:21 | New (same shape as the build-plugin's; package renamed). |
+| `examples/seashell-island/spring-service/src/main/java/com/archipelago/pagination/example/stubbing/StubbingDataSource.java` | 2026-08-08 14:21 | New (same shape as the build-plugin's; package renamed). |
+| `examples/seashell-island/spring-service/src/main/java/com/archipelago/pagination/example/stubbing/StubbingServletWebApplicationContext.java` | 2026-08-08 14:21 | New (local copy; extends `GenericWebApplicationContext`, passes the stubbing factory to the super constructor; the build-plugin's original was deleted earlier in the session). |
+| `examples/seashell-island/spring-service/src/main/java/com/archipelago/pagination/example/StubbingExampleApplication.java` | 2026-08-08 14:21 | Rewritten. `main` now uses `SpringApplicationBuilder.contextFactory(...)` to install `StubbingServletWebApplicationContext` with the consumer's own group (`com.archipelago.seashell.example.`) on the real-bean whitelist. The static helper method `createStubbingContext(WebApplicationType)` carries the exact `ConfigurableApplicationContext` return type so the `contextFactory` hook's generics unify. |
+| `examples/seashell-island/spring-service/build.gradle` | 2026-08-08 14:21 | Cleaned up: dropped the Session 5 control-arm task registration and the composite-build classpath injection (replaced by the local stubbing files in the example). The `staticOpenApi { mainClass }` block still points at `StubbingExampleApplication`. |
 | `build-plugin/src/main/java/com/archipelago/plugins/spring/StubbingServletWebApplicationContext.java` | 2026-08-08 14:21 | Deleted. The Session 5 attempt to make this a cross-project class consumed ~20 minutes of composite-build gymnastics and was abandoned; the local copy in the example is sufficient for the IDE-boot experiment. |
 | `dev-log/openapi-static-gen/openapi-static-gen-poc-pickup.md` | 2026-08-08 14:23 | This Session 6 block. Documents the IDE-boot experiment's design, the local-copy approach, the path-not-just-destination narration of the failed cross-project attempts, the two possible outcomes of the experiment, and the four next-step recommendations. |
 
@@ -1429,8 +1429,8 @@ Only 2 evictions fired for the pagination example. The reason: most of the autoc
 
 - **`build-plugin/src/main/java/com/archipelago/plugins/spring/StubbingListableBeanFactory.java`** (the version the static-spec child JVM uses): added the `EvictingPostProcessor` inner class, the `DEFAULT_EVICT_BEAN_PREFIXES` list, and the registration of the post-processor as a static bean in the constructor. Imports updated to include `BeanDefinition`, `BeanDefinitionRegistry`, `BeanDefinitionRegistryPostProcessor`, `RootBeanDefinition`, and `slf4j`.
 - **`build-plugin/src/main/java/com/archipelago/plugins/spring/StubbingWebApplicationContext.java`** (the static-spec context): updated the `createBeanFactory()` call to pass both the real-bean whitelist and the `DEFAULT_EVICT_BEAN_PREFIXES` to the factory constructor.
-- **`examples/pagination/spring-service/src/main/java/com/archipelago/pagination/example/stubbing/StubbingListableBeanFactory.java`** (the local copy in the example for the IDE-boot experiment): same change.
-- **`examples/pagination/spring-service/src/main/java/com/archipelago/pagination/example/stubbing/StubbingServletWebApplicationContext.java`**: updated the super-constructor call to pass both whitelists.
+- **`examples/seashell-island/spring-service/src/main/java/com/archipelago/pagination/example/stubbing/StubbingListableBeanFactory.java`** (the local copy in the example for the IDE-boot experiment): same change.
+- **`examples/seashell-island/spring-service/src/main/java/com/archipelago/pagination/example/stubbing/StubbingServletWebApplicationContext.java`**: updated the super-constructor call to pass both whitelists.
 - **`build-plugin/src/main/java/com/archipelago/plugins/spring/SpringOpenApiMain.java`**: tried adding `springdoc.api-docs.enabled=false` to test Session 4 hypothesis #1 (cachedOpenAPI pre-scan). It broke the build: `OpenAPIService` is not registered when that property is false. Reverted. The empty-spec symptom is downstream of the eviction working correctly; the diagnosis is no longer "the stubbing factory is broken" but "the static-spec child's MockServletContext + Springdoc's OpenApiResource handler resolution path is broken" — a separate Session 8 problem.
 
 #### Why this changes the Session 5 finding
@@ -1444,7 +1444,7 @@ The Session 4 hypotheses #1 (cachedOpenAPI pre-scan) and #4 (`springdoc.api-docs
 1. **Run `StubbingExampleApplication.main` from the IDE with Postgres down.** This is the critical test. The eviction pass should prevent the Hikari `HikariPool-1 - Starting...` log line, the `flywayInitializer` exception, and the JPA metamodel failure. The service should boot, no real DataSource should be created, and `GET /api/hello` should return a greeting. If it does, the factory is correct and the empty-spec bug is purely a static-spec child JVM problem (Session 8). If it doesn't, the eviction list is missing a class — capture the new class name and add it to `DEFAULT_EVICT_BEAN_PREFIXES`.
 2. **Session 8: diagnose the static-spec child's empty spec.** Likely candidates: the `MockServletContext` not satisfying `OpenApiResource`'s handler resolution, or a Springdoc 2.x filter that strips out beans in a stubbing context. Set up a debug-instrumented child JVM that prints `RequestMappingHandlerMapping.getHandlerMethods()` and `OpenAPIService.build()` output. Diff against Session 4's debug output.
 3. **Drop `generateOpenApiDocsStaticControl` and the `--bean-factory` flag** once the empty-spec bug is fixed. The eviction pass is the right answer; the two bean-factory modes were a diagnostic rathole.
-4. **Replace the local stubbing files in `examples/pagination/spring-service/.../stubbing/` with a build-plugin dep** once the IDE-boot experiment is green. The example shouldn't carry its own copy of the factory; it should depend on the build-plugin as a library. (Cross-project dep is a separate workstream; revisit when the example is being used by other consumers.)
+4. **Replace the local stubbing files in `examples/seashell-island/spring-service/.../stubbing/` with a build-plugin dep** once the IDE-boot experiment is green. The example shouldn't carry its own copy of the factory; it should depend on the build-plugin as a library. (Cross-project dep is a separate workstream; revisit when the example is being used by other consumers.)
 
 ### Change log (session 7)
 
@@ -1452,8 +1452,8 @@ The Session 4 hypotheses #1 (cachedOpenAPI pre-scan) and #4 (`springdoc.api-docs
 |------|-----------------|-------------|
 | `build-plugin/src/main/java/com/archipelago/plugins/spring/StubbingListableBeanFactory.java` | 2026-08-08 15:06 | Added `EvictingPostProcessor` inner class + `DEFAULT_EVICT_BEAN_PREFIXES` list + registration of the post-processor as a static bean in the factory's constructor. Imports updated to include slf4j + the post-processor Spring types. |
 | `build-plugin/src/main/java/com/archipelago/plugins/spring/StubbingWebApplicationContext.java` | 2026-08-08 15:06 | Updated `createBeanFactory()` to pass both whitelists (real-bean + evict) to the factory constructor. |
-| `examples/pagination/spring-service/src/main/java/com/archipelago/pagination/example/stubbing/StubbingListableBeanFactory.java` | 2026-08-08 15:06 | Local copy in the example, same change as the build-plugin's. Imports updated. |
-| `examples/pagination/spring-service/src/main/java/com/archipelago/pagination/example/stubbing/StubbingServletWebApplicationContext.java` | 2026-08-08 15:06 | Updated the super-constructor call to pass both whitelists. |
+| `examples/seashell-island/spring-service/src/main/java/com/archipelago/pagination/example/stubbing/StubbingListableBeanFactory.java` | 2026-08-08 15:06 | Local copy in the example, same change as the build-plugin's. Imports updated. |
+| `examples/seashell-island/spring-service/src/main/java/com/archipelago/pagination/example/stubbing/StubbingServletWebApplicationContext.java` | 2026-08-08 15:06 | Updated the super-constructor call to pass both whitelists. |
 | `build-plugin/src/main/java/com/archipelago/plugins/spring/SpringOpenApiMain.java` | 2026-08-08 15:08 | Tried adding `springdoc.api-docs.enabled=false`; reverted (broke the build). Documented the discovery: the empty spec is downstream of the eviction working correctly. |
 | `dev-log/openapi-static-gen/openapi-static-gen-poc-pickup.md` | 2026-08-08 15:08 | This Session 7 block. Documents the eviction pass, the diagnostic confirmation (only 2 evictions fired in the pagination example, which is correct), the Session 5 reanalysis, and the updated next-step recommendations. |
 
@@ -1512,7 +1512,7 @@ The eviction pass was introduced in Session 7 as defense in depth on top of the 
 #### Recommended next steps (updated)
 
 1. **Run `StubbingExampleApplication.main` from the IDE with Postgres down.** This is the critical test. Expectation: clean boot, no Flyway exception, no Hibernate connection failure, `GET /api/hello` returns a greeting. If it does, the design is confirmed. If it doesn't, the stack trace points at a new interface that needs either (a) extending `defaultFor` to handle the return type, or (b) being added to the autoconfig exclude list in a future IDE-boot startup-side-effect helper.
-2. **Once the IDE-boot is green, mirror the three edits into the build-plugin's `StubbingListableBeanFactory`.** The build-plugin's `StubbingWebApplicationContext.createBeanFactory()` and the `SpringOpenApiMain.Args` parser need the same single-arg-constructor treatment. After that, re-run `:examples:pagination:spring-service:generateOpenApiDocsStatic` and observe the `openapi.json` output — the Session 4 empty-spec bug should re-test against the new design.
+2. **Once the IDE-boot is green, mirror the three edits into the build-plugin's `StubbingListableBeanFactory`.** The build-plugin's `StubbingWebApplicationContext.createBeanFactory()` and the `SpringOpenApiMain.Args` parser need the same single-arg-constructor treatment. After that, re-run `:examples:seashell-island:spring-service:generateOpenApiDocsStatic` and observe the `openapi.json` output — the Session 4 empty-spec bug should re-test against the new design.
 3. **Add a startup-side-effect helper to `StubbingExampleApplication.main`.** The build-plugin's `SpringOpenApiMain.applyStartupSideEffectSuppressions()` is the canonical list (Flyway off, JPA ddl-auto=none, Kafka/Redis off, `spring.autoconfigure.exclude` for the unconditional ones). The IDE-boot path should apply the same belt in a small helper class so the two arms are behaviorally aligned.
 4. **`SeaShellController`** is still deferred until the static-spec child JVM produces a populated spec (Session 9+).
 5. **Drop the Session 5 `generateOpenApiDocsStaticControl` task** once the static-spec's empty-spec bug is fixed. The two bean-factory modes were a diagnostic rathole; the design's resolution is the positive-list defense, which doesn't need a control arm.
@@ -1525,9 +1525,9 @@ The Session 8 block is ~9 KB, well under the 16 KB `replace_in_file` ceiling. Th
 
 | File | Date/Time (EDT) | Description |
 |------|-----------------|-------------|
-| `examples/pagination/spring-service/src/main/java/com/archipelago/pagination/example/stubbing/StubbingListableBeanFactory.java` | 2026-08-08 15:19 | Removed `EvictingPostProcessor` inner class, `DEFAULT_EVICT_BEAN_PREFIXES` constant, and the second constructor argument (`evictBeanPrefixes`). Constructors now take only `realBeanPrefixes`. Class Javadoc rewritten to describe the positive-list-only defense and the rationale for removing the blacklist. Imports for `BeanDefinition` / `BeanDefinitionRegistry` / `BeanDefinitionRegistryPostProcessor` / `RootBeanDefinition` removed. |
-| `examples/pagination/spring-service/src/main/java/com/archipelago/pagination/example/stubbing/StubbingServletWebApplicationContext.java` | 2026-08-08 15:19 | Dropped the `evictBeanPrefixes` constructor argument. Super-constructor call passes only the real-bean whitelist to the new single-arg `StubbingListableBeanFactory` constructor. Javadoc comment updated to reflect the new positive-list-only design. |
-| `examples/pagination/spring-service/src/main/java/com/archipelago/pagination/example/StubbingExampleApplication.java` | 2026-08-08 15:19 | `createStubbingContext(...)` updated to use the single-arg `StubbingServletWebApplicationContext(prefixes)` constructor. Added a comment block explaining why the second `evictBeanPrefixes` argument is gone. |
+| `examples/seashell-island/spring-service/src/main/java/com/archipelago/pagination/example/stubbing/StubbingListableBeanFactory.java` | 2026-08-08 15:19 | Removed `EvictingPostProcessor` inner class, `DEFAULT_EVICT_BEAN_PREFIXES` constant, and the second constructor argument (`evictBeanPrefixes`). Constructors now take only `realBeanPrefixes`. Class Javadoc rewritten to describe the positive-list-only defense and the rationale for removing the blacklist. Imports for `BeanDefinition` / `BeanDefinitionRegistry` / `BeanDefinitionRegistryPostProcessor` / `RootBeanDefinition` removed. |
+| `examples/seashell-island/spring-service/src/main/java/com/archipelago/pagination/example/stubbing/StubbingServletWebApplicationContext.java` | 2026-08-08 15:19 | Dropped the `evictBeanPrefixes` constructor argument. Super-constructor call passes only the real-bean whitelist to the new single-arg `StubbingListableBeanFactory` constructor. Javadoc comment updated to reflect the new positive-list-only design. |
+| `examples/seashell-island/spring-service/src/main/java/com/archipelago/pagination/example/StubbingExampleApplication.java` | 2026-08-08 15:19 | `createStubbingContext(...)` updated to use the single-arg `StubbingServletWebApplicationContext(prefixes)` constructor. Added a comment block explaining why the second `evictBeanPrefixes` argument is gone. |
 | `dev-log/openapi-static-gen/openapi-static-gen-poc-pickup.md` | 2026-08-08 15:19 | This Session 8 block. Documents the failure mode (Hibernate's name-typed `getBean(String)` after the eviction pass), the design shift to positive-list-only defense, the build-plugin follow-up note, and the updated next-step recommendations. |
 
 
@@ -1565,7 +1565,7 @@ The system-property belt + `spring.autoconfigure.exclude` list (which the build-
 - **`StubbingListableBeanFactory.resolveTargetClass(RootBeanDefinition, String)`** — handles both the direct `beanClass` case and the `factoryBeanName` + `factoryMethodName` case. Uses reflection to find the `@Bean` method's return type for the autoconfig layer's `@Bean` methods.
 - **`StubbingListableBeanFactory.findFactoryMethod(Class<?>, String)`** — walks the factory bean's class hierarchy (superclasses + interfaces) looking for a no-arg method matching the given name. Returns the first match, or `null`.
 - **`StubbingListableBeanFactory.isFrameworkPostProcessor(Class<?>)`** — safety guard for `BeanPostProcessor` / `BeanFactoryPostProcessor` types.
-- **`examples/pagination/spring-service/build.gradle`** — added `implementation 'org.mockito:mockito-core:5.14.2'` for the runtime Mockito dep. The `mockito-inline` artifact was attempted first but doesn't exist in Mockito 5+; the inline mock-maker is built into `mockito-core`.
+- **`examples/seashell-island/spring-service/build.gradle`** — added `implementation 'org.mockito:mockito-core:5.14.2'` for the runtime Mockito dep. The `mockito-inline` artifact was attempted first but doesn't exist in Mockito 5+; the inline mock-maker is built into `mockito-core`.
 - **Build-plugin side intentionally untouched.** The same `createBean(...)` override + the `mockito-core` dep promotion need to land in the build-plugin's `StubbingListableBeanFactory` for the static-spec child JVM (`generateOpenApiDocsStatic` task) to inherit the new design. Per the user's standing rule, the example is the canary — the build-plugin change lands once the example is confirmed green.
 
 #### What's still uncertain
@@ -1578,7 +1578,7 @@ The system-property belt + `spring.autoconfigure.exclude` list (which the build-
 #### Recommended next steps (updated)
 
 1. **Re-run `StubbingExampleApplication.main` from the IDE with Postgres down.** This is the critical test. Expectation: clean boot, no Flyway exception, no Hibernate connection failure, no real `HikariDataSource` created. The `HibernateJpaConfiguration` bean should be a Mockito mock, the `flywayInitializer` should be a Mockito mock, the `entityManagerFactory` should be a Mockito mock — and the `getConnection()` probe on the mock `DataSource` should return `null` and trigger a clear error, or (if the `DataSource` special case in `stubOrRethrow` fires) return a `StubbingConnection` whose `isValid()` returns `false` and Hibernate skips validation. `GET /api/hello` should return the JSON greeting.
-2. **If the IDE-boot is green, mirror the changes into the build-plugin's `StubbingListableBeanFactory`.** The build-plugin's `StubbingWebApplicationContext.createBeanFactory()` needs to use the new factory design, and the `build-plugin/build.gradle` needs the `mockito-core` dep promotion. After that, re-run `:examples:pagination:spring-service:generateOpenApiDocsStatic` and observe the `openapi.json` output.
+2. **If the IDE-boot is green, mirror the changes into the build-plugin's `StubbingListableBeanFactory`.** The build-plugin's `StubbingWebApplicationContext.createBeanFactory()` needs to use the new factory design, and the `build-plugin/build.gradle` needs the `mockito-core` dep promotion. After that, re-run `:examples:seashell-island:spring-service:generateOpenApiDocsStatic` and observe the `openapi.json` output.
 3. **If the IDE-boot surfaces a new failure mode** (e.g. a Mockito mock returning `null` for a method that the autoconfig layer's `@PostConstruct` callback doesn't handle gracefully), the fix is either: (a) extend `Mockito.mock(...)` to use a custom answer that returns safe defaults for the specific bean type, or (b) add the bean type's package to the whitelist (defensive: "this bean is okay to instantiate as a real bean because its startup path is stubbing-friendly"). Document the new rule in the factory's Javadoc.
 4. **`SeaShellController`** is still deferred until the static-spec child JVM produces a populated spec (Session 10+).
 5. **Drop the Session 5 `generateOpenApiDocsStaticControl` task** once the static-spec's empty-spec bug is fixed (separate Session 10+ diagnostic). The chokepoint design supersedes the two-bean-factory-modes experiment.
@@ -1591,8 +1591,8 @@ The Session 9 block is ~9 KB, well under the 16 KB `replace_in_file` ceiling. Th
 
 | File | Date/Time (EDT) | Description |
 |------|-----------------|-------------|
-| `examples/pagination/spring-service/src/main/java/com/archipelago/pagination/example/stubbing/StubbingListableBeanFactory.java` | 2026-08-08 15:36 | Added `createBean(String, RootBeanDefinition, Object[])` override — the chokepoint enforcement. New helpers: `resolveTargetClass(...)` (handles direct `beanClass` + `factoryBeanName` + `factoryMethodName` cases), `findFactoryMethod(...)` (reflection walk for the `@Bean` method's return type), `isFrameworkPostProcessor(...)` (safety guard for `BeanPostProcessor` / `BeanFactoryPostProcessor` types), `stubOrCreate(...)` (JDK proxy for interfaces, `Mockito.mock(Class)` for concrete classes), `isAutoconfigLayerClass(...)` (log-only filter for INFO-level stubbing events). Class Javadoc rewritten to describe the chokepoint design and the honest retraction of the Session 8 "lookup vs. instantiation" misread. |
-| `examples/pagination/spring-service/build.gradle` | 2026-08-08 15:36 | Added `implementation 'org.mockito:mockito-core:5.14.2'` for the runtime Mockito dep. The `mockito-inline` artifact was attempted first but doesn't exist in Mockito 5+; the inline mock-maker is built into `mockito-core` by default. |
+| `examples/seashell-island/spring-service/src/main/java/com/archipelago/pagination/example/stubbing/StubbingListableBeanFactory.java` | 2026-08-08 15:36 | Added `createBean(String, RootBeanDefinition, Object[])` override — the chokepoint enforcement. New helpers: `resolveTargetClass(...)` (handles direct `beanClass` + `factoryBeanName` + `factoryMethodName` cases), `findFactoryMethod(...)` (reflection walk for the `@Bean` method's return type), `isFrameworkPostProcessor(...)` (safety guard for `BeanPostProcessor` / `BeanFactoryPostProcessor` types), `stubOrCreate(...)` (JDK proxy for interfaces, `Mockito.mock(Class)` for concrete classes), `isAutoconfigLayerClass(...)` (log-only filter for INFO-level stubbing events). Class Javadoc rewritten to describe the chokepoint design and the honest retraction of the Session 8 "lookup vs. instantiation" misread. |
+| `examples/seashell-island/spring-service/build.gradle` | 2026-08-08 15:36 | Added `implementation 'org.mockito:mockito-core:5.14.2'` for the runtime Mockito dep. The `mockito-inline` artifact was attempted first but doesn't exist in Mockito 5+; the inline mock-maker is built into `mockito-core` by default. |
 | `dev-log/openapi-static-gen/openapi-static-gen-poc-pickup.md` | 2026-08-08 15:36 | This Session 9 block. Documents the regression, the user's correction (factory is the enforcement point), the `createBean(...)` chokepoint design, the Mockito dep change, the honest retraction of the Session 8 "lookup vs. instantiation" misread, and the updated next-step recommendations. |
 
 
@@ -1652,7 +1652,7 @@ Without the whitelist expansion, the chokepoint would delegate to `super.createB
 #### Recommended next steps (updated)
 
 1. **Re-run `StubbingExampleApplication.main` from the IDE with Postgres down.** This is the critical test. Expectation: clean boot, no `BeanCreationException` for the framework's internal post-processors, no `HikariPool-1 - Starting...` log line, no Flyway exception. The `internalConfigurationAnnotationProcessor` and the three other `internal*` post-processors are now real (whitelist), the autoconfig layer's external-service beans are stubbed (chokepoint), and the context refreshes. `GET /api/hello` should return the JSON greeting.
-2. **If the IDE-boot is green, mirror the two fixes into the build-plugin's `StubbingListableBeanFactory`.** Same defensive `resolveTargetClass(...)` + same expanded `DEFAULT_REAL_BEAN_PREFIXES`. After that, re-run `:examples:pagination:spring-service:generateOpenApiDocsStatic` and observe the `openapi.json` output.
+2. **If the IDE-boot is green, mirror the two fixes into the build-plugin's `StubbingListableBeanFactory`.** Same defensive `resolveTargetClass(...)` + same expanded `DEFAULT_REAL_BEAN_PREFIXES`. After that, re-run `:examples:seashell-island:spring-service:generateOpenApiDocsStatic` and observe the `openapi.json` output.
 3. **If the IDE-boot surfaces a new framework bean that the chokepoint stubs incorrectly** (e.g. a future Spring Boot version adds a new framework package that's not on the whitelist), the fix is to add the package to `DEFAULT_REAL_BEAN_PREFIXES`. Document the new rule in the factory's Javadoc + this dev-log.
 4. **`SeaShellController`** is still deferred until the static-spec child JVM produces a populated spec (Session 10+).
 5. **Drop the Session 5 `generateOpenApiDocsStaticControl` task** once the static-spec's empty-spec bug is fixed (separate Session 10+ diagnostic).
@@ -1665,7 +1665,7 @@ The Session 9.1 block is ~7 KB, well under the 16 KB `replace_in_file` ceiling. 
 
 | File | Date/Time (EDT) | Description |
 |------|-----------------|-------------|
-| `examples/pagination/spring-service/src/main/java/com/archipelago/pagination/example/stubbing/StubbingListableBeanFactory.java` | 2026-08-08 15:48 | Two fixes: (1) defensive `resolveTargetClass(...)` — uses `mbd.hasBeanClass()` to avoid `IllegalStateException` on factory-method-style bean definitions, with explicit null-handling throughout the factory-method branch (`getType` returning null, `findFactoryMethod` returning null, `Object.class` return type). Comment block added: "any unresolvable target class is treated as 'let super.createBean(...) handle it'." (2) `DEFAULT_REAL_BEAN_PREFIXES` expanded with 13 Spring framework packages (`org.springframework.beans.`, `org.springframework.context.`, `org.springframework.core.`, `org.springframework.aop.`, `org.springframework.dao.`, `org.springframework.cache.`, `org.springframework.transaction.`, `org.springframework.orm.`, `org.springframework.scheduling.`, `org.springframework.validation.`, `org.springframework.expression.`, `org.springframework.scripting.`, `org.springframework.jndi.`) so Spring's own framework infrastructure beans (`ConfigurationClassPostProcessor`, `AutowiredAnnotationBeanPostProcessor`, `CommonAnnotationBeanPostProcessor`, `EventListenerMethodProcessor`, etc.) are real, not stubs. |
+| `examples/seashell-island/spring-service/src/main/java/com/archipelago/pagination/example/stubbing/StubbingListableBeanFactory.java` | 2026-08-08 15:48 | Two fixes: (1) defensive `resolveTargetClass(...)` — uses `mbd.hasBeanClass()` to avoid `IllegalStateException` on factory-method-style bean definitions, with explicit null-handling throughout the factory-method branch (`getType` returning null, `findFactoryMethod` returning null, `Object.class` return type). Comment block added: "any unresolvable target class is treated as 'let super.createBean(...) handle it'." (2) `DEFAULT_REAL_BEAN_PREFIXES` expanded with 13 Spring framework packages (`org.springframework.beans.`, `org.springframework.context.`, `org.springframework.core.`, `org.springframework.aop.`, `org.springframework.dao.`, `org.springframework.cache.`, `org.springframework.transaction.`, `org.springframework.orm.`, `org.springframework.scheduling.`, `org.springframework.validation.`, `org.springframework.expression.`, `org.springframework.scripting.`, `org.springframework.jndi.`) so Spring's own framework infrastructure beans (`ConfigurationClassPostProcessor`, `AutowiredAnnotationBeanPostProcessor`, `CommonAnnotationBeanPostProcessor`, `EventListenerMethodProcessor`, etc.) are real, not stubs. |
 | `dev-log/openapi-static-gen/openapi-static-gen-poc-pickup.md` | 2026-08-08 15:48 | This Session 9.1 block. Documents the regression, the user's diagnosis (defensive + whitelist), the two complementary fixes, the build-plugin follow-up note, and the updated next-step recommendations. |
 
 
@@ -1720,7 +1720,7 @@ The Session 9.1 expansion added Spring's own framework packages (`org.springfram
 **The whitelist now expresses this policy explicitly:**
 - `org.springframework.*` — Spring's own framework infrastructure (real).
 - `org.springframework.boot.autoconfigure.*` — Spring Boot's autoconfig layer (real).
-- `com.archipelago.pagination.example.*` (added by the `StubbingServletWebApplicationContext` constructor) — the consumer's own code (real).
+- `com.archipelago.seashell.example.*` (added by the `StubbingServletWebApplicationContext` constructor) — the consumer's own code (real).
 - `org.springdoc.*`, `io.swagger.v3.*`, `com.fasterxml.jackson.*` — OpenAPI / Jackson (real, for the static-spec generation to work).
 - Everything else — the chokepoint's stub. This includes `com.zaxxer.hikari.*` (HikariDataSource), `org.flywaydb.*` (FlywayInitializer), `org.springframework.orm.jpa.*`'s `LocalContainerEntityManagerFactoryBean` (concrete EMF class), and the framework's `org.springframework.context.support.*` (PropertySourcesPlaceholderConfigurer, etc.). The chokepoint stubs these because they're the actual external-service beans.
 
@@ -1729,7 +1729,7 @@ The Session 9.1 expansion added Spring's own framework packages (`org.springfram
 #### Recommended next steps (updated)
 
 1. **Re-run `StubbingExampleApplication.main` from the IDE with Postgres down.** This is the critical test. Expectation: clean boot, no `BeanNotOfRequiredTypeException`, no `HikariPool-1 - Starting...` log line, no Flyway exception, no Hibernate connection failure. The `propertySourcesPlaceholderConfigurer` is now a real bean (its autoconfig class is real, the factory method returns a real `PropertySourcesPlaceholderConfigurer` — wait, no, the chokepoint stubs the return type because `org.springframework.context.support.` isn't on the whitelist, so the `@Bean` method's bean is a Mockito mock of `PropertySourcesPlaceholderConfigurer`. The autoconfig class is real, but the `@Bean` method's bean is stubbed. That's fine — `PropertySourcesPlaceholderConfigurer.postProcessBeanFactory(...)` is a no-op on a Mockito mock). `GET /api/hello` should return the JSON greeting.
-2. **If the IDE-boot is green, mirror the `org.springframework.boot.autoconfigure.` whitelist entry into the build-plugin's `StubbingListableBeanFactory`.** Same expansion as the example. After that, re-run `:examples:pagination:spring-service:generateOpenApiDocsStatic` and observe the `openapi.json` output.
+2. **If the IDE-boot is green, mirror the `org.springframework.boot.autoconfigure.` whitelist entry into the build-plugin's `StubbingListableBeanFactory`.** Same expansion as the example. After that, re-run `:examples:seashell-island:spring-service:generateOpenApiDocsStatic` and observe the `openapi.json` output.
 3. **If the IDE-boot surfaces a new failure mode** (e.g., a Mockito mock returning `null` for a method that the autoconfig layer's `@PostConstruct` callback doesn't handle gracefully), the fix is either: (a) extend `Mockito.mock(...)` to use a custom answer that returns safe defaults for the specific bean type, or (b) add the bean type's package to the whitelist (defensive: "this bean is okay to instantiate as a real bean because its startup path is stubbing-friendly"). Document the new rule in the factory's Javadoc.
 4. **`SeaShellController`** is still deferred until the static-spec child JVM produces a populated spec (Session 10+).
 5. **Drop the Session 5 `generateOpenApiDocsStaticControl` task** once the static-spec's empty-spec bug is fixed (separate Session 10+ diagnostic). The chokepoint design supersedes the two-bean-factory-modes experiment.
@@ -1742,7 +1742,7 @@ The Session 9.2 block is ~7 KB, well under the 16 KB `replace_in_file` ceiling. 
 
 | File | Date/Time (EDT) | Description |
 |------|-----------------|-------------|
-| `examples/pagination/spring-service/src/main/java/com/archipelago/pagination/example/stubbing/StubbingListableBeanFactory.java` | 2026-08-08 16:06 | Added `"org.springframework.boot.autoconfigure."` to `DEFAULT_REAL_BEAN_PREFIXES` (with a comment block explaining the design). The autoconfig classes themselves are now real beans; the chokepoint still stubs the `@Bean` method return values (whose return types' packages are not on the whitelist). |
+| `examples/seashell-island/spring-service/src/main/java/com/archipelago/pagination/example/stubbing/StubbingListableBeanFactory.java` | 2026-08-08 16:06 | Added `"org.springframework.boot.autoconfigure."` to `DEFAULT_REAL_BEAN_PREFIXES` (with a comment block explaining the design). The autoconfig classes themselves are now real beans; the chokepoint still stubs the `@Bean` method return values (whose return types' packages are not on the whitelist). |
 | `dev-log/openapi-static-gen/openapi-static-gen-poc-pickup.md` | 2026-08-08 16:06 | This Session 9.2 block. Documents the `propertySourcesPlaceholderConfigurer` regression, the analysis (the autoconfig class is itself a `@Configuration` class registered as a bean, and stubbing it breaks the `@Bean` method factory-method resolution), the fix (add `org.springframework.boot.autoconfigure.` to the whitelist), and the explicit "roots vs. leaves" framing for the whitelist policy. |
 
 
@@ -1832,7 +1832,7 @@ and pass that as the `realBeanPrefixes` argument to
 `new StubbingServletWebApplicationContext(prefixes)` in
 `StubbingExampleApplication.createStubbingContext(...)`. The
 current argument is just
-`List.of("com.archipelago.pagination.example.")` — the
+`List.of("com.archipelago.seashell.example.")` — the
 consumer's own group only — so the IDE-boot currently stubs
 most of the Spring web / Springdoc / Jackson beans. The new
 list will let the IDE-boot boot the hello example as the

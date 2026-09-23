@@ -4,12 +4,12 @@
 
 Session 33 ended with the BFS Phase 1b (sealed / nest /
 `@JsonSubTypes` inner-class expansion) landed and the
-`:build-plugin:test` + `:examples:pagination:spring-service:build`
+`:build-plugin:test` + `:examples:seashell-island:spring-service:build`
 chain GREEN. The forms dev-log Session A was also
 resolved. The user reopened the
 `org/springframework/http/ResponseEntity` log-line
 question: when running
-`:examples:pagination:spring-service:generateOpenApi`,
+`:examples:seashell-island:spring-service:generateOpenApi`,
 the lifecycle log emits one
 `emitted synthetic stub for org/springframework/http/ResponseEntity [DTO] (omitted fields, dropped superclass chain)`
 line per framework type the BFS visits as a DTO / superclass
@@ -43,7 +43,7 @@ suggestion and built on Spring Boot 3.4's public
 **First attempt (reverted before commit):** use
 `LaunchedClassLoader` directly. The unit test passed (the
 test JVM is fresh; `Handlers.register()` worked), but the
-production `:examples:pagination:spring-service:generateOpenApi`
+production `:examples:seashell-island:spring-service:generateOpenApi`
 run failed with:
 
 ```
@@ -178,7 +178,7 @@ needed is now **not** used; reverted the
 - `./gradlew :build-plugin:test` — **GREEN** (125 tests,
   0 failures; the 119-test session 33 baseline + 6 new
   `ChildJvmClasspathTest` cases).
-- `./gradlew :examples:pagination:spring-service:build` —
+- `./gradlew :examples:seashell-island:spring-service:build` —
   **GREEN** (including `generateOpenApi` + the
   `ShellPaginationControllerIT` integration test).
 - The generated `openapi.json` is **byte-identical** to
@@ -187,7 +187,7 @@ needed is now **not** used; reverted the
   The change is observable only in the lifecycle log
   and the temp-dir contents.
 
-## Observed effect on the `:examples:pagination:spring-service:generateOpenApi` log
+## Observed effect on the `:examples:seashell-island:spring-service:generateOpenApi` log
 
 Pre-session-34 log (one line per framework-type BFS
 visit, every one reading `(omitted fields, dropped
@@ -230,7 +230,7 @@ SpringOpenApiBaseTask: wrote 26 .class file(s) to /var/folders/.../openapi-servi
   exit. The build-plugin test asserts the per-helper
   count stays bounded (`isOnClasspath_isCachedAcrossCalls`
   is the unit-level guard; the integration is the
-  `:examples:pagination:spring-service:build` GREEN
+  `:examples:seashell-island:spring-service:build` GREEN
   status).
 - **Risk 2 (low):** the `URLClassLoader` extraction
   reads nested-jar bytes once and caches the

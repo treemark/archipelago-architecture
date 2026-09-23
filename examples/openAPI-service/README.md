@@ -78,7 +78,7 @@ cp examples/openAPI-service/build/libs/openAPI-service-0.0.1-main-SNAPSHOT.jar \
 ```
 
 Skipping the re-copy step means the next `./gradlew
-:examples:pagination:spring-service:generateOpenApi` will run the
+:examples:seashell-island:spring-service:generateOpenApi` will run the
 stale jar (the consumer sees the old spec).
 
 ## Auto-config exclusion (Session 22 + 23)

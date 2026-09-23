@@ -24,7 +24,7 @@ future module (likely `:core:spring:authentication:rbac`).
   classes entirely when the user flagged the conflation.
 - `authentication-pagination-integration-plan.md` —
   session 2 (plan-only). Wires the foundation-session modules
-  into the `examples:pagination` BFF + SPA across five
+  into the `examples:seashell-island` BFF + SPA across five
   follow-up act-mode sessions (A–E): (A) BFF dep +
   `SecurityFilterChain` + first IT, (B) `MeController` +
   `MeResponse` DTO, (C) Google Identity Services in the SPA

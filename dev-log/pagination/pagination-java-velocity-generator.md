@@ -41,7 +41,7 @@ rather than adding a new dependency.
 
 **In scope** (this session):
 
-- The `examples/pagination` example. The `atoll` island is
+- The `examples/seashell-island` example. The `atoll` island is
   offline, largely empty, and explicitly excluded per the
   Session 3b brief.
 - The new plugin: `archipelago.react-typescript-client` (own
@@ -57,7 +57,7 @@ rather than adding a new dependency.
   (real npm deps, moved from devDeps to dependencies on the
   consumer's `package.json`). `@tanstack/react-query` moves
   to dependencies too. No Zod.
-- A `QueryClientProvider` mount in `examples/pagination:react-ui/src/main.tsx`,
+- A `QueryClientProvider` mount in `examples/seashell-island:react-ui/src/main.tsx`,
   with the documented expectation that the eventual atoll-shell
   host will own the provider tree.
 - A golden test that pins the generator's output shape to the
@@ -105,12 +105,12 @@ rather than adding a new dependency.
 | `build-plugin/src/test/groovy/com/archipelago/plugins/react/typescript/OpenApiModelTest.groovy` | new | Model edge cases (empty `paths`, `oneOf`, enums, `$ref` cycles). |
 | `build-plugin/src/test/resources/typescript/fixtures/pagination-bff.openapi.json` | new | Frozen copy of the live pagination BFF `openapi.json` (5,351 bytes). |
 | `build-plugin/src/test/resources/typescript/fixtures/pagination-bff.openapi.d.ts.golden` | new | Expected `openapi-typescript` v7 output. Hand-written once, committed, regression net. |
-| `examples/pagination/react-ui/build.gradle` | modified | Drop `archipelago.react-openapi-client` plugin and `openapiClient { }` block. Add `archipelago.react-typescript-client` and `tsClient { }` block. |
-| `examples/pagination/react-ui/package.json` | modified | Drop `@hey-api/*` devDeps. Add `openapi-fetch`, `openapi-react-query`, `@tanstack/react-query` to `dependencies`. Drop `generate:api` and `prebuild` scripts. |
-| `examples/pagination/react-ui/src/HelloPanel.tsx` | modified | Rewrite to `openapi-fetch` + `useQuery` (per the swap plan). |
-| `examples/pagination/react-ui/src/main.tsx` | modified | Add `QueryClientProvider` mount. |
-| `examples/pagination/react-ui/openapi-ts.config.ts` | deleted | Hey API config file no longer needed. |
-| `examples/pagination/react-ui/src/api/generated/{client,sdk,types,index}.gen.ts` | deleted | Hey API artifacts; replaced by the new generator's `default.d.ts`. |
+| `examples/seashell-island/react-ui/build.gradle` | modified | Drop `archipelago.react-openapi-client` plugin and `openapiClient { }` block. Add `archipelago.react-typescript-client` and `tsClient { }` block. |
+| `examples/seashell-island/react-ui/package.json` | modified | Drop `@hey-api/*` devDeps. Add `openapi-fetch`, `openapi-react-query`, `@tanstack/react-query` to `dependencies`. Drop `generate:api` and `prebuild` scripts. |
+| `examples/seashell-island/react-ui/src/HelloPanel.tsx` | modified | Rewrite to `openapi-fetch` + `useQuery` (per the swap plan). |
+| `examples/seashell-island/react-ui/src/main.tsx` | modified | Add `QueryClientProvider` mount. |
+| `examples/seashell-island/react-ui/openapi-ts.config.ts` | deleted | Hey API config file no longer needed. |
+| `examples/seashell-island/react-ui/src/api/generated/{client,sdk,types,index}.gen.ts` | deleted | Hey API artifacts; replaced by the new generator's `default.d.ts`. |
 | `dev-log/pagination/pagination-java-velocity-generator.md` | new | This entry. |
 
 
@@ -129,7 +129,7 @@ rather than adding a new dependency.
   propose-and-land cycle: the new convention is introduced
   in `build-plugin/.../typescript/`, and the example
   consumes it via the new plugin.
-- **examples/pagination** (per `examples/pagination/README.md`):
+- **examples/seashell-island** (per `examples/seashell-island/README.md`):
   the example's BFF exposes `GET /api/hello` and
   `POST /api/seashell/page`. The React UI is a small dev
   shell that mounts `<HelloPanel />`. The BFF's
@@ -309,7 +309,7 @@ re-export `./default`).
   original Session 3b commit, plus 2 new SDK
   tests, plus 1 new barrel test, plus 1 unchanged
   `OpenApiModelTest`).
-- `./gradlew :examples:pagination:react-ui:generateTsClient`
+- `./gradlew :examples:seashell-island:react-ui:generateTsClient`
   — runs the new generator; produces three files
   (`default.d.ts`, `sdk.gen.ts`, `index.ts`) under
   `src/api/generated/default/`.
@@ -383,16 +383,16 @@ that table with the real shape:
 | `build-plugin/src/test/resources/typescript/fixtures/pagination-bff.sdk.gen.ts.golden` | new | Frozen output of `sdk.gen.ts.vm` against the pagination BFF fixture. |
 | `build-plugin/src/test/resources/typescript/fixtures/pagination-bff.index.ts.golden` | new | Frozen output of `index.ts.vm` against the pagination BFF fixture. |
 | `build-plugin/src/test/groovy/com/archipelago/plugins/react/typescript/TypescriptClientSupportTest.groovy` | modified | `configureDefaultsAreApplied` no longer asserts on `cfg.bffBaseUrl`; the two `patchPackageJson*` tests no longer pass `bffBaseUrl` in `SpecEntry`. |
-| `examples/pagination/react-ui/build.gradle` | modified | Drop `archipelago.react-openapi-client` + `openapiClient { }`; add `archipelago.react-typescript-client` + `tsClient { }` (no `bffBaseUrl`). |
-| `examples/pagination/react-ui/package.json` | modified | Drop `@hey-api/*` devDeps. Add `openapi-fetch` (^0.13.0), `openapi-react-query` (^0.5.0), `@tanstack/react-query` (^5.59.0) to `dependencies`. Drop `prebuild` and `generate:api` scripts. Jackson-style formatting preserved. |
-| `examples/pagination/react-ui/openapi-ts.config.ts` | deleted | Hey API config file; not used by the new plugin. |
-| `examples/pagination/react-ui/src/api/generated/client.gen.ts` | deleted | Hey API runtime client; replaced by the hand-maintained `src/api/client.ts`. |
-| `examples/pagination/react-ui/src/api/generated/sdk.gen.ts` | deleted | Hey API SDK; replaced by the new generator's `sdk.gen.ts`. |
-| `examples/pagination/react-ui/src/api/generated/types.gen.ts` | deleted | Hey API types; replaced by the new generator's `default.d.ts`. |
-| `examples/pagination/react-ui/src/api/generated/index.ts` | deleted | Hey API barrel; replaced by the new generator's `index.ts` (per-spec, under `default/`). |
-| `examples/pagination/react-ui/src/api/client.ts` | new | Hand-maintained `createClient<paths>({ baseUrl })` singleton. Reads `import.meta.env.VITE_BFF_URL` with a `http://localhost:8080` fallback. |
-| `examples/pagination/react-ui/src/HelloPanel.tsx` | modified | Rewritten to use the new `hello()` SDK function + `useQuery` + `select: (res) => res.data as helloResponse`. State machine: `idle` → `loading` → `ok`/`error` with the button visible in all states. |
-| `examples/pagination/react-ui/src/main.tsx` | modified | Added `QueryClientProvider` mount per Session 3b row 111. The eventual atoll-shell host will own the provider tree; the dev shell mounts its own. |
+| `examples/seashell-island/react-ui/build.gradle` | modified | Drop `archipelago.react-openapi-client` + `openapiClient { }`; add `archipelago.react-typescript-client` + `tsClient { }` (no `bffBaseUrl`). |
+| `examples/seashell-island/react-ui/package.json` | modified | Drop `@hey-api/*` devDeps. Add `openapi-fetch` (^0.13.0), `openapi-react-query` (^0.5.0), `@tanstack/react-query` (^5.59.0) to `dependencies`. Drop `prebuild` and `generate:api` scripts. Jackson-style formatting preserved. |
+| `examples/seashell-island/react-ui/openapi-ts.config.ts` | deleted | Hey API config file; not used by the new plugin. |
+| `examples/seashell-island/react-ui/src/api/generated/client.gen.ts` | deleted | Hey API runtime client; replaced by the hand-maintained `src/api/client.ts`. |
+| `examples/seashell-island/react-ui/src/api/generated/sdk.gen.ts` | deleted | Hey API SDK; replaced by the new generator's `sdk.gen.ts`. |
+| `examples/seashell-island/react-ui/src/api/generated/types.gen.ts` | deleted | Hey API types; replaced by the new generator's `default.d.ts`. |
+| `examples/seashell-island/react-ui/src/api/generated/index.ts` | deleted | Hey API barrel; replaced by the new generator's `index.ts` (per-spec, under `default/`). |
+| `examples/seashell-island/react-ui/src/api/client.ts` | new | Hand-maintained `createClient<paths>({ baseUrl })` singleton. Reads `import.meta.env.VITE_BFF_URL` with a `http://localhost:8080` fallback. |
+| `examples/seashell-island/react-ui/src/HelloPanel.tsx` | modified | Rewritten to use the new `hello()` SDK function + `useQuery` + `select: (res) => res.data as helloResponse`. State machine: `idle` → `loading` → `ok`/`error` with the button visible in all states. |
+| `examples/seashell-island/react-ui/src/main.tsx` | modified | Added `QueryClientProvider` mount per Session 3b row 111. The eventual atoll-shell host will own the provider tree; the dev shell mounts its own. |
 | `documentation/architecture/archipelago-frontend-architecture.md` | modified | Line 85 (TypeScript client principle), the toolchain table, the workflow diagram, the per-island task pattern, and the API client layer row all updated to reference the new plugin. |
 | `dev-log/pagination/pagination-java-velocity-generator.md` | modified | This entry. Replaces the "Files written / modified" table with the real state. |
 
@@ -412,16 +412,16 @@ that table with the real shape:
 | `build-plugin/src/test/resources/typescript/fixtures/pagination-bff.sdk.gen.ts.golden` | 2026-08-22 12:30 | New frozen golden. |
 | `build-plugin/src/test/resources/typescript/fixtures/pagination-bff.index.ts.golden` | 2026-08-22 12:30 | New frozen golden. |
 | `build-plugin/src/test/groovy/com/archipelago/plugins/react/typescript/TypescriptClientSupportTest.groovy` | 2026-08-22 12:30 | Updated to drop `bffBaseUrl` assertions. |
-| `examples/pagination/react-ui/build.gradle` | 2026-08-22 12:30 | Migrated to `archipelago.react-typescript-client`. |
-| `examples/pagination/react-ui/package.json` | 2026-08-22 12:30 | Dropped `@hey-api/*` devDeps; added `openapi-fetch` + `openapi-react-query` + `@tanstack/react-query` to `dependencies`. |
-| `examples/pagination/react-ui/openapi-ts.config.ts` | 2026-08-22 12:30 | Deleted (Hey API config). |
-| `examples/pagination/react-ui/src/api/generated/client.gen.ts` | 2026-08-22 12:30 | Deleted (Hey API). |
-| `examples/pagination/react-ui/src/api/generated/sdk.gen.ts` | 2026-08-22 12:30 | Deleted (Hey API). |
-| `examples/pagination/react-ui/src/api/generated/types.gen.ts` | 2026-08-22 12:30 | Deleted (Hey API). |
-| `examples/pagination/react-ui/src/api/generated/index.ts` | 2026-08-22 12:30 | Deleted (Hey API). |
-| `examples/pagination/react-ui/src/api/client.ts` | 2026-08-22 12:30 | New hand-maintained `createClient<paths>` singleton. |
-| `examples/pagination/react-ui/src/HelloPanel.tsx` | 2026-08-22 12:30 | Rewritten to use the new `hello()` SDK function + `useQuery` + `select`. |
-| `examples/pagination/react-ui/src/main.tsx` | 2026-08-22 12:30 | Added `QueryClientProvider` mount. |
+| `examples/seashell-island/react-ui/build.gradle` | 2026-08-22 12:30 | Migrated to `archipelago.react-typescript-client`. |
+| `examples/seashell-island/react-ui/package.json` | 2026-08-22 12:30 | Dropped `@hey-api/*` devDeps; added `openapi-fetch` + `openapi-react-query` + `@tanstack/react-query` to `dependencies`. |
+| `examples/seashell-island/react-ui/openapi-ts.config.ts` | 2026-08-22 12:30 | Deleted (Hey API config). |
+| `examples/seashell-island/react-ui/src/api/generated/client.gen.ts` | 2026-08-22 12:30 | Deleted (Hey API). |
+| `examples/seashell-island/react-ui/src/api/generated/sdk.gen.ts` | 2026-08-22 12:30 | Deleted (Hey API). |
+| `examples/seashell-island/react-ui/src/api/generated/types.gen.ts` | 2026-08-22 12:30 | Deleted (Hey API). |
+| `examples/seashell-island/react-ui/src/api/generated/index.ts` | 2026-08-22 12:30 | Deleted (Hey API). |
+| `examples/seashell-island/react-ui/src/api/client.ts` | 2026-08-22 12:30 | New hand-maintained `createClient<paths>` singleton. |
+| `examples/seashell-island/react-ui/src/HelloPanel.tsx` | 2026-08-22 12:30 | Rewritten to use the new `hello()` SDK function + `useQuery` + `select`. |
+| `examples/seashell-island/react-ui/src/main.tsx` | 2026-08-22 12:30 | Added `QueryClientProvider` mount. |
 | `documentation/architecture/archipelago-frontend-architecture.md` | 2026-08-22 12:30 | Updated TypeScript client principle, toolchain table, workflow diagram, per-island task pattern, and API client layer row to reference the new plugin. |
 | `dev-log/pagination/pagination-java-velocity-generator.md` | 2026-08-22 12:30 | This entry. Adds the Session 3b+ pickup section + this change log. |
 
@@ -455,7 +455,7 @@ has each operation indexed by URL + method).
 This is the first half of the request captured in
 `dev-log/...` note "the open API spec will eventually
 contain hundreds if not thousands of endpoints and placing
-them all in the single file examples/pagination/react-ui/src/
+them all in the single file examples/seashell-island/react-ui/src/
 api/generated/default/sdk.gen.ts as const functions will
 inevitably cause naming conflicts and confusion. I'd like
 to use the first tag from the openAPI spec to create a
@@ -646,9 +646,9 @@ follow-up session picks it up without confusion.
 
 ### Consumer migration
 
-`examples/pagination/react-ui/src/api/generated/default/sdk.gen.ts`
+`examples/seashell-island/react-ui/src/api/generated/default/sdk.gen.ts`
 was regenerated by running
-`./gradlew :examples:pagination:react-ui:generateTsClient`.
+`./gradlew :examples:seashell-island:react-ui:generateTsClient`.
 The new `postPageInit` now has a **required** `body:` slot
 plus the `headers?:` and `signal?:` escape hatches;
 `helloInit` is unchanged in semantic shape (still just
@@ -678,7 +678,7 @@ header-param template logic.
 | `build-plugin/src/test/resources/typescript/fixtures/pagination-bff.openapi.d.ts.golden` | modified | Regenerated from the extended fixture. New `paths['/api/seashell/{shellId}']` and `operations.getShell` entries. |
 | `build-plugin/src/test/groovy/com/archipelago/plugins/react/typescript/SdkGenTemplateTest.groovy` | modified | `hasOneFunctionPerOperation` asserts `getShell` is exported. Two new tests: `getShellInitExposesPathQueryAndHeaderParams` and `postPageBodySlotIsRequired`. |
 | `build-plugin/src/test/groovy/com/archipelago/plugins/react/typescript/SwaggerOpenApiParserTest.groovy` | modified | `parsesPaginationBffFixture` now expects 3 paths and asserts `getShell`'s path / query / header param lists are populated with the expected names, required flags, and sizes. |
-| `examples/pagination/react-ui/src/api/generated/default/sdk.gen.ts` | regenerated | New `${op}Init` shape applied to the BFF's two real operations. |
+| `examples/seashell-island/react-ui/src/api/generated/default/sdk.gen.ts` | regenerated | New `${op}Init` shape applied to the BFF's two real operations. |
 | `dev-log/pagination/pagination-java-velocity-generator.md` | modified | This entry. |
 
 ### Verification
@@ -688,10 +688,10 @@ header-param template logic.
   and `postPageBodySlotIsRequired` tests, plus all the
   Session 3b+ tests, plus the updated
   `SwaggerOpenApiParserTest.parsesPaginationBffFixture`).
-- `./gradlew :examples:pagination:react-ui:generateTsClient`
+- `./gradlew :examples:seashell-island:react-ui:generateTsClient`
   — succeeds; the BFF's `springdoc-openapi` task runs and
   the consumer's `sdk.gen.ts` is regenerated.
-- `cd examples/pagination/react-ui && ./node_modules/.bin/tsc --noEmit`
+- `cd examples/seashell-island/react-ui && ./node_modules/.bin/tsc --noEmit`
   — clean. The existing `HelloPanel.tsx` consumer
   typechecks against the new `postPageInit` (which has
   `body:` required and `signal?:` optional) and
@@ -757,7 +757,7 @@ header-param template logic.
 | `build-plugin/src/test/resources/typescript/fixtures/pagination-bff.openapi.d.ts.golden` | 2026-08-22 14:35 | Regenerated. New `paths['/api/seashell/{shellId}']` and `operations.getShell` entries. |
 | `build-plugin/src/test/groovy/com/archipelago/plugins/react/typescript/SdkGenTemplateTest.groovy` | 2026-08-22 14:35 | `hasOneFunctionPerOperation` extended to 3 consts. New `getShellInitExposesPathQueryAndHeaderParams` and `postPageBodySlotIsRequired` tests. |
 | `build-plugin/src/test/groovy/com/archipelago/plugins/react/typescript/SwaggerOpenApiParserTest.groovy` | 2026-08-22 14:35 | `parsesPaginationBffFixture` updated to expect 3 paths + `getShell` param lists. |
-| `examples/pagination/react-ui/src/api/generated/default/sdk.gen.ts` | 2026-08-22 14:35 | Regenerated. `postPageInit` now has required `body:` + `headers?:` + `signal?:`; `helloInit` unchanged in semantic shape. |
+| `examples/seashell-island/react-ui/src/api/generated/default/sdk.gen.ts` | 2026-08-22 14:35 | Regenerated. `postPageInit` now has required `body:` + `headers?:` + `signal?:`; `helloInit` unchanged in semantic shape. |
 | `dev-log/pagination/pagination-java-velocity-generator.md` | 2026-08-22 14:35 | This entry. Adds the Session 3b++ pickup section + this change log. |
 
 ## Session 3b+++ pickup — controller-mirror SDK signatures
@@ -991,7 +991,7 @@ export const getShell = async (
 
 ### Consumer migration
 
-`examples/pagination/react-ui/src/HelloPanel.tsx` drops
+`examples/seashell-island/react-ui/src/HelloPanel.tsx` drops
 two things:
 1. The `import type { helloResponse }` line — the
    response body type is now `Promise<helloResponse>`'s
@@ -1037,8 +1037,8 @@ unchanged.
 | `build-plugin/src/test/resources/typescript/fixtures/pagination-bff.sdk.gen.ts.golden` | modified | Regenerated. New function signature: positional required + `options?` + `Promise<...>`. |
 | `build-plugin/src/test/groovy/com/archipelago/plugins/react/typescript/OpenApiTypescriptGeneratorGoldenTest.groovy` | modified | New `operationsGetShellParametersHasRealTypes` regression test for the Session 3b+++ `operations.parameters` fix. |
 | `build-plugin/src/test/groovy/com/archipelago/plugins/react/typescript/SdkGenTemplateTest.groovy` | modified | Updated for the new shape. Nine new assertions: `postPageSignatureMirrorsController`, `helloSignatureHasNoPositionalArgs`, `getShellSignatureExposesPathParamAsPositional`, the three `*ReturnTypeIsSuccessBody` tests, the two `*UnwrapsResponse` tests, and `getShellForwardsOptionalQueryAndHeader`. Replaces the Session 3b++ `getShellInitExposesPathQueryAndHeaderParams` and `postPageBodySlotIsRequired` tests (the Session 3b++ `${op}Init` shape is gone). |
-| `examples/pagination/react-ui/src/api/generated/default/sdk.gen.ts` | regenerated | New shape applied to the BFF's two real operations (`hello`, `postPage`). The BFF doesn't have a `getShell` operation yet — that's still in the build-plugin's test fixture only. |
-| `examples/pagination/react-ui/src/HelloPanel.tsx` | modified | Drops the `select` cast and the `helloResponse` import. `data` is now `HelloResponse \| undefined` directly. |
+| `examples/seashell-island/react-ui/src/api/generated/default/sdk.gen.ts` | regenerated | New shape applied to the BFF's two real operations (`hello`, `postPage`). The BFF doesn't have a `getShell` operation yet — that's still in the build-plugin's test fixture only. |
+| `examples/seashell-island/react-ui/src/HelloPanel.tsx` | modified | Drops the `select` cast and the `helloResponse` import. `data` is now `HelloResponse \| undefined` directly. |
 | `dev-log/pagination/pagination-java-velocity-generator.md` | modified | This entry. |
 
 ### Verification
@@ -1052,10 +1052,10 @@ unchanged.
   tests are `operationsGetShellParametersHasRealTypes`
   and the controller-mirror shape suite
   (`postPageSignatureMirrorsController`, etc.).
-- `cd examples/pagination && ./gradlew :react-ui:generateTsClient`
+- `cd examples/seashell-island && ./gradlew :react-ui:generateTsClient`
   — succeeds; the BFF's `springdoc-openapi` task runs
   and the consumer's `sdk.gen.ts` is regenerated.
-- `cd examples/pagination/react-ui && ./node_modules/.bin/tsc --noEmit`
+- `cd examples/seashell-island/react-ui && ./node_modules/.bin/tsc --noEmit`
   — clean. The new SDK shape typechecks against the
   consumer's `HelloPanel.tsx` (which now uses
   `data.message` directly without a `select` cast). This
@@ -1065,7 +1065,7 @@ unchanged.
   `client.METHOD(url, { params: { path: { shellId } } })`
   call site.
 - Manually inspect
-  `examples/pagination/react-ui/src/api/generated/default/sdk.gen.ts`:
+  `examples/seashell-island/react-ui/src/api/generated/default/sdk.gen.ts`:
   - `postPage` signature: `(request: components["schemas"]["PaginationRequest"], options?: { signal?: AbortSignal }): Promise<NonNullable<operations["postPage"]["responses"][200]>>`
   - `hello` signature: `(options?: { signal?: AbortSignal }): Promise<NonNullable<operations["hello"]["responses"][200]>>`
 
@@ -1114,6 +1114,6 @@ unchanged.
 | `build-plugin/src/test/resources/typescript/fixtures/pagination-bff.sdk.gen.ts.golden` | 2026-08-22 15:30 | Regenerated. New controller-mirror shape. |
 | `build-plugin/src/test/groovy/com/archipelago/plugins/react/typescript/OpenApiTypescriptGeneratorGoldenTest.groovy` | 2026-08-22 15:30 | New `operationsGetShellParametersHasRealTypes` regression test. |
 | `build-plugin/src/test/groovy/com/archipelago/plugins/react/typescript/SdkGenTemplateTest.groovy` | 2026-08-22 15:30 | Replaced Session 3b++ `*Init` tests with nine new controller-mirror shape tests. |
-| `examples/pagination/react-ui/src/api/generated/default/sdk.gen.ts` | 2026-08-22 15:30 | Regenerated. New shape applied to `hello` and `postPage`. |
-| `examples/pagination/react-ui/src/HelloPanel.tsx` | 2026-08-22 15:30 | Migrated to the new shape. Drops `select` cast and `helloResponse` import. |
+| `examples/seashell-island/react-ui/src/api/generated/default/sdk.gen.ts` | 2026-08-22 15:30 | Regenerated. New shape applied to `hello` and `postPage`. |
+| `examples/seashell-island/react-ui/src/HelloPanel.tsx` | 2026-08-22 15:30 | Migrated to the new shape. Drops `select` cast and `helloResponse` import. |
 | `dev-log/pagination/pagination-java-velocity-generator.md` | 2026-08-22 15:30 | This entry. Adds the Session 3b+++ pickup section + this change log. |
