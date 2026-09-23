@@ -281,6 +281,66 @@ example has its final name.
 
 ---
 
+
+## Known issues inherited from `main`
+
+`./gradlew assemble` from the repo root fails on the last
+task, `:examples:seashell-island:react-ui:pnpmBuild`, with
+**6 pre-existing TypeScript errors** in
+`examples/seashell-island/react-ui/src/PaginationTableDemo.tsx`:
+
+- Line 140: `error TS2321: Excessive stack depth comparing
+  types ...`
+- Lines 146, 152, 158, 164, 170: `error TS2322: Type
+  'GridFilterOperator<any, any, any>[]' is not assignable
+  to type 'readonly GridFilterOperator<ShellRow, any, any>[]'.`
+
+**These errors pre-date Session 2.** Verified by checking out
+`feb708c` (the commit immediately before `2d0110b`) on a
+temporary `temp-prerename` branch and running
+`./gradlew :examples:pagination:react-ui:pnpmBuild` — the
+same 6 errors appear at the same source lines (with two
+extra transient `TS2307` "Cannot find module
+'./api/generated/default*'" errors on a fresh checkout, which
+go away once `generateTsClient` runs).
+
+The root cause is `core/react/pagination/src/adapter.ts`
+line 559: `archipelagoFilterOperators` returns a non-generic
+`GridFilterOperator[]` rather than
+`GridFilterOperator<R, any, any>[]`. The example annotates
+its column constant as `GridColDef<ShellRow>[]`, and the
+wide return type forces the filter operators to
+`GridFilterOperator<any, any, any>[]`, which doesn't satisfy
+`GridFilterOperator<ShellRow, any, any>[]` under MUI X
+DataGrid v7's generic types. The library was previously
+called via `<PaginatedTable columns={COLUMNS}>` which
+inferred `columns` from the constant's own type (not from
+`GridColDef<ShellRow>[]`), so the strictness never engaged.
+
+There are two on-record acknowledgements of this latent bug
+that pre-date Session 2:
+
+- `examples/seashell-island/react-ui/src/PaginationTableDemo.tsx`
+  lines 175–184 (an inline `NOTE` comment in the file).
+- `dev-log/pagination/pagination-edit-row-form-dialog.md`
+  lines 340–365 (a previous session's dev-log entry that
+  flagged the bug for the future).
+
+Fixing this requires a library change to
+`core/react/pagination/src/adapter.ts` (make
+`archipelagoFilterOperators` generic over the row type).
+Per `examples/README.md` §Conventions, examples **must not**
+add new framework conventions — this is a `core/` change, so
+it belongs to a **follow-up library session**, not Session 2.
+
+The follow-up is tracked by
+`dev-log/core/react-pagination-filter-operators-generic.md`
+(new file). That session will land the library fix; this
+session (Session 2) ships the rename with the assemble
+failure scoped out as a known issue.
+
+---
+
 ## Original stub plan (Session 0)
 
 The text below is the original stub plan that Session 0
