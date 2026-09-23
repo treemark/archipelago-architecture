@@ -8,3 +8,39 @@ scaffolding phase through samples planning.
 - `atoll-scaffolding.md` — initial scaffolding
 - `atoll-open-questions.md` — open questions / decisions log
 - `plan-atoll-samples-split.md` — plan to split out the samples island
+- `atoll-fundamentals-revisited.md` — pre-implementation
+  reconciliation: re-grounds atoll in the post-auth-foundation
+  foundation, defines the router/federation/mount/remote-
+  discovery contracts, closes Open Question #2 (cross-island
+  remote discovery: dev `remotes.json` + production BFF-mediated
+  SSM lookup).
+- `atoll-host-shell-mvp-plan.md` — Session A plan: atoll SPA
+  becomes a real MF host with `react-router-dom` v6, a
+  `RemoteMount`, a placeholder BFF `MeController`, and a
+  `remotes.json`. Atoll README's rotted "via Webpack Module
+  Federation" line is corrected.
+- `atoll-pagination-federation-plan.md` — Session B plan: the
+  pagination example becomes an MF remote, exposes
+  `./HomePage`, keeps its hash router scoped inside the
+  federation boundary.
+- `atoll-terminology-and-restructure-plan.md` — Session 0
+  plan: defines the canonical atoll/island/horizontal-concern
+  terminology in `documentation/architecture/fundamentals.md`,
+  lifts the consumer-isolation principle into a documented
+  framework value, rewrites the four files above with new
+  terms, documents the three follow-up sessions (1, 2, 3)
+  that prepare the ground for Sessions A–C of the federation
+  work.
+- `atoll-library-isolation-plan.md` — Session 1 plan (stub):
+  strips `examples/` references from `core/` source per the
+  consumer-isolation principle. Acceptance criterion:
+  `grep -r 'examples/' core/` returns zero hits.
+- `atoll-seashell-island-rename-plan.md` — Session 2 plan
+  (stub): renames `examples/pagination/` to
+  `examples/seashell-island/`, migrates Java packages, updates
+  Maven coordinates, fixes the `build-plugin/` test path.
+- `atoll-pacific-atoll-restructure-plan.md` — Session 3 plan
+  (stub): moves the `atoll/` root directory to
+  `examples/pacific-atoll/`, deletes empty `*-lib/`
+  placeholders, creates the `core/react/atoll/` placeholder
+  for atoll horizontal concerns.

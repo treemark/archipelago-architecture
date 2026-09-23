@@ -88,6 +88,39 @@ below for the in-depth treatment and the implementation rules.
   full architectural stack rather than remaining siloed in a
   feature folder.
 
+### Consumer-isolation principle (libraries must not reference concrete consumers)
+
+**Framework opinion.** A library under `core/` must not
+reference any concrete instantiation in `examples/` from its
+shipped artifacts — code comments, Javadoc/TSDoc, test
+fixtures, or READMEs. The dependency direction between
+`core/` and `examples/` is one-way (examples depend on core;
+core never depends on examples), and the reference surface
+must respect that direction. A consumer of `core/spring/form`
+pulling the library into their own archipelago-based monorepo
+does not have `examples/seashell-island/` on their classpath;
+a Javadoc reference from `FormExceptionHandler` to
+`examples/pagination/.../PaginationExceptionHandler.java`
+points to code that doesn't exist for them.
+
+What "shipped artifact" means: anything that ends up in the
+published library. Source files, source comments, Javadoc,
+TSDoc, test fixtures, README files in the library's
+directory, and generated artifacts. What "reference an
+example" means: any text in a shipped artifact that names a
+path under `examples/`, an entity or file inside an
+`examples/` directory, or any other example-specific
+identifier. The replacement text describes the concept
+without naming a specific consumer's file path. Example:
+
+- ❌ Javadoc: `@see examples/pagination/.../ShellFormMetadata`
+- ✅ Javadoc: `@see the seashell form consumer for an example of a binomial-nomenclature renderer`
+
+References from `core/` to a specific consumer's filesystem
+layout are reviewed and removed at every code review.
+`grep -r 'examples/' core/` returning zero hits is the
+acceptance criterion for the principle.
+
 ### TDD: integration tests within an island over pure unit tests with mocks
 
 **Framework opinion.** Tests inside an island should exercise
@@ -581,3 +614,22 @@ Other islands consume `core` libraries as dependencies but do not depend on `cor
 | **Messaging** | Async, event-driven |
 
 > **Note on naming**: Module and submodule names explicitly reflect the technology they use (e.g., `react-container`, `spring-lib`, `pulumi`). This is intentional — as the framework is designed to support additional technologies (e.g., Node.js backends, Angular frontends), technology-specific names prevent naming conflicts and make the tech stack of each module unambiguous.
+
+## Glossary
+
+Canonical definitions for the framework's deployment-unit
+terminology. These terms are used in framework docs, dev-log
+files, READMEs, and source comments throughout the
+repository. Earlier uses of these terms in older dev-log
+files may not match these definitions; the file
+`dev-log/atoll/atoll-terminology-and-restructure-plan.md`
+documents the terminology shift that landed on 2026-09-23.
+
+| Term | Definition |
+|------|------------|
+| **Island** | A single domain application: a UI, a BFF, its data, and its IaC. Today's `core/` and `examples/` directories contain islands. The seashell-island is an island. |
+| **Atoll** | A deployment unit that hosts a collection of islands. One atoll = one master SPA (the host) + the islands it federates + the horizontal concerns (auth, routes, chrome) that any deployment with multiple federated islands needs. The metaphor is the literal one — a coral atoll is a ring of islands with shared lagoon. An atoll is not an island. |
+| **Horizontal concern** | A pattern that crosses island boundaries inside one atoll: federation routes, MF host chrome, the `AuthProvider`-wraps-the-federation-boundary contract. Lives under `core/<tier>/<horizontal-name>/`. Generic across all atolls; not atoll-specific in the sense of "only one atoll uses this." |
+| **Concrete instantiation** | A real, runnable example that exercises the framework's conventions. Lives under `examples/<name>/`. Concrete instantiations are reference implementations, not production targets. |
+| **Seashell-island** | The concrete instantiation today called `examples/pagination/`. Renamed in the Session 2 work tracked by `dev-log/atoll/atoll-seashell-island-rename-plan.md`. The seashells-and-beaches domain, demonstrating `core/spring/pagination` + `core/spring/form` + `core/react/pagination` + `core/react/form` + the auth lib. |
+| **Pacific-atoll** | The concrete atoll today living at `atoll/` (root). Moved in the Session 3 work tracked by `dev-log/atoll/atoll-pacific-atoll-restructure-plan.md` to `examples/pacific-atoll/`. The reference atoll that demonstrates how an atoll hosts islands (initially: seashell-island). |

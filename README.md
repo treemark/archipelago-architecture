@@ -11,14 +11,19 @@ archipelago-architecture/
 │   ├── spring-lib/              # Shared Spring libraries          (archipelago.spring-lib)
 │   ├── react-lib/               # Shared React libraries           (archipelago.react-lib)
 │   └── pulumi/                  # Shared Pulumi patterns, VPC      (archipelago.pulumi)
-├── atoll/                       # Shell island: master SPA + BFF + IaC
+├── atoll/                       # [pending Session 3] Concrete atoll; moves to examples/pacific-atoll/
 │   ├── build.gradle
-│   ├── atoll-react-ui/          # Master SPA, Module Federation host
-│   ├── atoll-react-lib/         # Shell-scoped React components
-│   ├── atoll-spring-service/    # Shell BFF (user, permissions, alerts)
-│   ├── atoll-spring-lib/        # Shell-scoped Java business logic
-│   ├── atoll-pulumi-lib/        # Shell-scoped Pulumi components
-│   └── atoll-pulumi/            # IaC stack: VPC, CloudFront, ALB, ECS, DNS
+│   ├── atoll-react-ui/          # [pending Session 3] Master SPA, Module Federation host → examples/pacific-atoll/atoll-react-ui/
+│   ├── atoll-react-lib/         # [pending Session 3] empty placeholder; deleted in Session 3
+│   ├── atoll-spring-service/    # [pending Session 3] Shell BFF → examples/pacific-atoll/atoll-spring-service/
+│   ├── atoll-spring-lib/        # [pending Session 3] empty placeholder; deleted in Session 3
+│   ├── atoll-pulumi-lib/        # [pending Session 3] → examples/pacific-atoll/atoll-pulumi-lib/
+│   └── atoll-pulumi/            # [pending Session 3] → examples/pacific-atoll/atoll-pulumi/
+├── examples/                    # Concrete instantiations of the framework (reference islands)
+│   ├── seashell-island/         # [pending Session 2; today: examples/pagination/] Seashell+beach domain; uses core/spring/{pagination,form} + core/react/{pagination,form} + auth
+│   ├── pacific-atoll/           # [pending Session 3] Concrete atoll hosting seashell-island; today: atoll/ at the repo root
+│   ├── hello/                   # Hello-world reference island (unchanged by the rename)
+│   └── openAPI-service/         # OpenAPI demo island (unchanged by the rename)
 ├── build-plugin/                # Gradle plugins governing all islands
 │   ├── build.gradle
 │   └── src/main/groovy/com/archipelago/plugins/

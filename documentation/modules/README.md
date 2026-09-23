@@ -12,6 +12,7 @@ This directory contains documentation for the project's modules.
 |-----------|-------------|
 | [core/](core/) | Core application module |
 | [build-plugin/](build-plugin/) | Build plugin module |
+| [atoll/](../../atoll/) | Concrete atoll (master SPA + BFF + IaC). **Pending Session 3** — moves to `examples/pacific-atoll/`. |
 
 ## Module Overview
 
@@ -20,6 +21,8 @@ The project is organized as a multi-module Gradle project:
 | Module | Type | Purpose |
 |--------|------|---------|
 | `core/` | Island | Foundational island - shared infrastructure |
+| `atoll/` | Concrete atoll | The reference atoll. **Pending Session 3** — moves to `examples/pacific-atoll/` (see [`dev-log/atoll/atoll-terminology-and-restructure-plan.md`](../../dev-log/atoll/atoll-terminology-and-restructure-plan.md)). |
+| `examples/` | Concrete instantiations | Reference islands. Today: `pagination/` (becomes `seashell-island/` in Session 2), `hello/`, `openAPI-service/`. |
 | `build-plugin/` | Library | Build and deployment plugin system |
 
 ## Island Structure Pattern
