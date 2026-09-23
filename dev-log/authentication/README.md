@@ -22,3 +22,17 @@ future module (likely `:core:spring:authentication:rbac`).
   draft of this session shipped `RoleResolver` / `RequiresRole`
   plumbing from `:google` and was rewritten to delete those
   classes entirely when the user flagged the conflation.
+- `authentication-pagination-integration-plan.md` —
+  session 2 (plan-only). Wires the foundation-session modules
+  into the `examples:pagination` BFF + SPA across five
+  follow-up act-mode sessions (A–E): (A) BFF dep +
+  `SecurityFilterChain` + first IT, (B) `MeController` +
+  `MeResponse` DTO, (C) Google Identity Services in the SPA
+  via `@react-oauth/google`, (D) React `AuthProvider` +
+  Bearer-injection middleware + `MePanel`, (E) dev-experience
+  docs + production hardening checklist. The example's
+  Java/TypeScript imports only from `:core:spring:authentication`
+  (the SPI module); `:google` is on the classpath but never
+  imported directly — a future `:microsoft` / `:auth0`
+  sibling replaces `:google` in `build.gradle` + `package.json`
+  with no consumer-code change.
