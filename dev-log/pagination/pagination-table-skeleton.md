@@ -5,7 +5,7 @@
 Started a full-stack paginated-table example anchored on the existing
 `core/spring/pagination` skeleton. This first session delivered the
 **JPA entities + Flyway migration + a Testcontainers-backed
-integration test** for the standalone `examples/pagination/`
+integration test** for the standalone `examples/seashell-island/`
 reference island. The React UI side, the `SeaShellController`, the
 `SeaShellRow` projection, and the JPQL `SELECT new` join query are
 all deferred to follow-up sessions — per the user's "let's start
@@ -33,7 +33,7 @@ Key choices made this session:
 - **Flyway owns the schema** (`V1__init.sql`), JPA runs in
   `ddl-auto: validate`. Drift surfaces at startup.
 - **Settings.gradle** wired `include("examples")` and the
-  `examples:pagination` subprojects. The `examples:pagination:react-ui`
+  `examples:seashell-island` subprojects. The `examples:seashell-island:react-ui`
   directory is left as an orphan scaffold (its `build.gradle` was
   already on disk from earlier work) — it will be wired in a future
   session.
@@ -100,7 +100,7 @@ drift.
   compiles without forcing JPA into the framework's shared lib.
   Version derives from `spring-boot.version` (Spring Data 2024.0.x
   matches Spring Boot 3.4.x).
-- `examples/pagination/spring-service/build.gradle` excludes
+- `examples/seashell-island/spring-service/build.gradle` excludes
   `org.glassfish.jaxb:jaxb-runtime` from `spring-boot-starter-data-jpa`
   as a workaround for a Hibernate 6.6 + Gradle resolution bug
   (Hibernate's POM declares the dep with a placeholder
@@ -116,7 +116,7 @@ drift.
 - **`./gradlew :core:spring:pagination:test` — PASSED.** All 12
   `PaginationMapperTest` cases pass against a plain JUnit JVM
   (no Spring context).
-- **`./gradlew :examples:pagination:spring-service:test` —
+- **`./gradlew :examples:seashell-island:spring-service:test` —
   PASSED.** 2 tests, 0 failures, 0 errors. The Testcontainers test
   spins up a real `postgres:16-alpine` container, runs Flyway,
   validates the JPA entity schema, persists a `Beach` and a
@@ -141,7 +141,7 @@ The natural follow-up sessions, in order:
    `uuid` for the version column). Lives in a new
    `core/spring/uuid-version` library.
 2. **`SeaShellRepository.findPage(Pageable)`** — JPQL `SELECT new
-   com.archipelago.pagination.example.dto.SeaShellRow(s.id, s.species,
+   com.archipelago.seashell.example.dto.SeaShellRow(s.id, s.species,
    s.color, s.size, s.discoveredAt, b.id, b.name, b.region) FROM
    SeaShell s JOIN s.beach b` plus a `countQuery` companion. Add a
    flat `SeaShellRow` DTO with a matching all-args constructor.
@@ -151,7 +151,7 @@ The natural follow-up sessions, in order:
    `ShellRow` (not `SeaShellRow`), the projection is 5 fields
    (not 8 — drops the entity PK columns, which the UI never
    uses), and the JPQL is
-   `SELECT new com.archipelago.pagination.example.shell.ShellRow(
+   `SELECT new com.archipelago.seashell.example.shell.ShellRow(
    b.name, s.species, s.color, s.size, s.discoveredOn)
    FROM SeaShell s JOIN s.beach b` with
    `countQuery = "SELECT count(s) FROM SeaShell s"`. See
@@ -192,9 +192,9 @@ The natural follow-up sessions, in order:
    `./gradlew :core:react:pagination:test :core:react:pagination:buildReactLib`.
    See `dev-log/pagination/pagination-core-react-pagination.md` for the
    full session log.
-6. **`examples/pagination/react-ui`** — Vite + React + MUI, fetches
+6. **`examples/seashell-island/react-ui`** — Vite + React + MUI, fetches
    via the generated OpenAPI client, renders `<PaginatedTable>`. Wire
-   `examples:pagination:react-ui` into `settings.gradle` at this
+   `examples:seashell-island:react-ui` into `settings.gradle` at this
    point. **SHIPPED 2026-08-23** — Session 4 of
    `dev-log/pagination/pagination-end-to-end-plan.md`; full log in
    `dev-log/pagination/pagination-consumer-react-ui.md`. Note: the
@@ -216,7 +216,7 @@ The natural follow-up sessions, in order:
 
 | File | Date/Time (EDT) | Description |
 |------|-----------------|-------------|
-| `settings.gradle` | 2026-08-05 14:02 | Wired `include("examples")`, `include("examples:pagination")`, `include("examples:pagination:spring-service")`. `react-ui` deliberately excluded. |
+| `settings.gradle` | 2026-08-05 14:02 | Wired `include("examples")`, `include("examples:seashell-island")`, `include("examples:seashell-island:spring-service")`. `react-ui` deliberately excluded. |
 | `core/spring/pagination/build.gradle` | 2026-08-05 14:10 | Added `spring-data-commons` (JPA-free) for the `Pageable` and `Sort` types the mapper returns. Version derives from `spring-boot.version`. |
 | `core/spring/pagination/src/main/java/com/archipelago/core/pagination/exception/PaginationValidationException.java` | 2026-08-05 14:03 | New. Runtime exception for invalid `start`/`pageSize`. |
 | `core/spring/pagination/src/main/java/com/archipelago/core/pagination/model/PaginationRequest.java` | 2026-08-05 14:10 | Removed the pre-existing `List<FilterBy> filterBy` field and the stray `import javax.swing.text.DocumentFilter;` (pre-existing skeleton bugs that made the file non-compilable). Documented in javadoc. |
@@ -225,20 +225,20 @@ The natural follow-up sessions, in order:
 | `core/spring/pagination/src/main/java/com/archipelago/core/pagination/mapper/PaginationMapper.java` | 2026-08-05 14:04 | New. JPA-agnostic static helpers `toPageable` and `toResponse`. |
 | `core/spring/pagination/src/test/java/com/archipelago/core/pagination/mapper/PaginationMapperTest.java` | 2026-08-05 14:04 | New. JUnit unit tests for the mapper (no Spring context). 12 cases. |
 | `core/spring/pagination/README.md` | 2026-08-05 14:08 | New. Documents the contract and the JPA-agnostic decision. |
-| `examples/pagination/build.gradle` | 2026-08-05 14:02 | Pre-existing stub; already had `id 'archipelago.island'`. No change. |
-| `examples/pagination/spring-service/build.gradle` | 2026-08-05 14:14 | Added `core:spring:pagination`, `spring-boot-starter-data-jpa` (with `jaxb-runtime` excluded for the Hibernate 6.6 bug), `flyway-core`, `flyway-database-postgresql`, `postgresql` (runtimeOnly), Testcontainers deps. Configured the `test` task to include `*IT.class` so the Testcontainers integration test runs. |
-| `examples/pagination/spring-service/src/main/java/com/archipelago/pagination/example/domain/Size.java` | 2026-08-05 14:05 | New. Enum with `displayOrder` int field. |
-| `examples/pagination/spring-service/src/main/java/com/archipelago/pagination/example/domain/Beach.java` | 2026-08-05 14:18 | New. JPA entity. UUID PK via `@UuidGenerator`, **`Long` `@Version`** (deviation from the originally-specified UUID `@Version` — see "Spec deviations" above). |
-| `examples/pagination/spring-service/src/main/java/com/archipelago/pagination/example/domain/SeaShell.java` | 2026-08-05 14:18 | New. JPA entity. UUID PK + `Long` `@Version`, `@ManyToOne Beach`, `Size` enum + `sizeDisplayOrder` companion column populated by `@PrePersist`. |
-| `examples/pagination/spring-service/src/main/java/com/archipelago/pagination/example/domain/BeachRepository.java` | 2026-08-05 14:06 | New. Spring Data `JpaRepository<Beach, UUID>`. |
-| `examples/pagination/spring-service/src/main/java/com/archipelago/pagination/example/domain/SeaShellRepository.java` | 2026-08-05 14:06 | New. Spring Data `JpaRepository<SeaShell, UUID>`. |
-| `examples/pagination/spring-service/src/main/java/com/archipelago/pagination/example/ExampleApplication.java` | 2026-08-05 14:07 | New. `@SpringBootApplication` entry point. |
-| `examples/pagination/spring-service/src/main/resources/db/migration/V1__init.sql` | 2026-08-05 14:19 | New. Creates `beach` and `sea_shell` tables (with `bigint` version columns and `integer` `size_display_order`), FK, indexes. Enables `pgcrypto` for `gen_random_uuid()`. |
-| `examples/pagination/spring-service/src/main/resources/application.yml` | 2026-08-05 14:08 | New. Postgres datasource via env vars, JPA `validate`, Flyway enabled, open-in-view disabled, UTC time zone. |
-| `examples/pagination/spring-service/src/test/java/com/archipelago/pagination/example/ExampleApplicationIT.java` | 2026-08-05 14:18 | New. Testcontainers Postgres; verifies migration, JPA validation, entity round-trip, `@PrePersist` callback, `Long` `@Version` advancement. |
+| `examples/seashell-island/build.gradle` | 2026-08-05 14:02 | Pre-existing stub; already had `id 'archipelago.island'`. No change. |
+| `examples/seashell-island/spring-service/build.gradle` | 2026-08-05 14:14 | Added `core:spring:pagination`, `spring-boot-starter-data-jpa` (with `jaxb-runtime` excluded for the Hibernate 6.6 bug), `flyway-core`, `flyway-database-postgresql`, `postgresql` (runtimeOnly), Testcontainers deps. Configured the `test` task to include `*IT.class` so the Testcontainers integration test runs. |
+| `examples/seashell-island/spring-service/src/main/java/com/archipelago/pagination/example/domain/Size.java` | 2026-08-05 14:05 | New. Enum with `displayOrder` int field. |
+| `examples/seashell-island/spring-service/src/main/java/com/archipelago/pagination/example/domain/Beach.java` | 2026-08-05 14:18 | New. JPA entity. UUID PK via `@UuidGenerator`, **`Long` `@Version`** (deviation from the originally-specified UUID `@Version` — see "Spec deviations" above). |
+| `examples/seashell-island/spring-service/src/main/java/com/archipelago/pagination/example/domain/SeaShell.java` | 2026-08-05 14:18 | New. JPA entity. UUID PK + `Long` `@Version`, `@ManyToOne Beach`, `Size` enum + `sizeDisplayOrder` companion column populated by `@PrePersist`. |
+| `examples/seashell-island/spring-service/src/main/java/com/archipelago/pagination/example/domain/BeachRepository.java` | 2026-08-05 14:06 | New. Spring Data `JpaRepository<Beach, UUID>`. |
+| `examples/seashell-island/spring-service/src/main/java/com/archipelago/pagination/example/domain/SeaShellRepository.java` | 2026-08-05 14:06 | New. Spring Data `JpaRepository<SeaShell, UUID>`. |
+| `examples/seashell-island/spring-service/src/main/java/com/archipelago/pagination/example/ExampleApplication.java` | 2026-08-05 14:07 | New. `@SpringBootApplication` entry point. |
+| `examples/seashell-island/spring-service/src/main/resources/db/migration/V1__init.sql` | 2026-08-05 14:19 | New. Creates `beach` and `sea_shell` tables (with `bigint` version columns and `integer` `size_display_order`), FK, indexes. Enables `pgcrypto` for `gen_random_uuid()`. |
+| `examples/seashell-island/spring-service/src/main/resources/application.yml` | 2026-08-05 14:08 | New. Postgres datasource via env vars, JPA `validate`, Flyway enabled, open-in-view disabled, UTC time zone. |
+| `examples/seashell-island/spring-service/src/test/java/com/archipelago/pagination/example/ExampleApplicationIT.java` | 2026-08-05 14:18 | New. Testcontainers Postgres; verifies migration, JPA validation, entity round-trip, `@PrePersist` callback, `Long` `@Version` advancement. |
 | `examples/README.md` | 2026-08-05 14:08 | New. Top-level doc for the new `examples/` group. |
-| `examples/pagination/README.md` | 2026-08-05 14:16 | New. Per-example doc; what it demonstrates, layout, status, run command, Docker requirement. |
-| `examples/pagination/spring-service/README.md` | 2026-08-05 14:09 | New. Per-service doc; domain, schema, dependencies, run commands, why no controller yet. |
+| `examples/seashell-island/README.md` | 2026-08-05 14:16 | New. Per-example doc; what it demonstrates, layout, status, run command, Docker requirement. |
+| `examples/seashell-island/spring-service/README.md` | 2026-08-05 14:09 | New. Per-service doc; domain, schema, dependencies, run commands, why no controller yet. |
 | `dev-log/pagination/pagination-table-skeleton.md` | 2026-08-05 14:20 | This file. |
 
 ## Session 2 — UUID `@Version` SPI shipped (2026-08-06)
@@ -361,7 +361,7 @@ Key design choices made this session:
    proof that the SPI works against a real Hibernate + Postgres
    + Flyway stack, not just in unit tests.
 3. **`SeaShellRepository.findPage(Pageable)`** — JPQL `SELECT new
-   com.archipelago.pagination.example.dto.SeaShellRow(...)` plus a
+   com.archipelago.seashell.example.dto.SeaShellRow(...)` plus a
    `countQuery` companion. Add a flat `SeaShellRow` DTO with a
    matching all-args constructor.
 4. **`SeaShellController`** — `@PostMapping("/api/seashells/page")`
@@ -379,9 +379,9 @@ Key design choices made this session:
    2026-08-23** — see Session 3 of
    `dev-log/pagination/pagination-end-to-end-plan.md` and
    `dev-log/pagination/pagination-core-react-pagination.md`.
-7. **`examples/pagination/react-ui`** — Vite + React + MUI, fetches
+7. **`examples/seashell-island/react-ui`** — Vite + React + MUI, fetches
    via the generated OpenAPI client, renders `<PaginatedTable>`. Wire
-   `examples:pagination:react-ui` into `settings.gradle` at this
+   `examples:seashell-island:react-ui` into `settings.gradle` at this
    point. **SHIPPED 2026-08-23** — Session 4 of
    `dev-log/pagination/pagination-end-to-end-plan.md`; full log in
    `dev-log/pagination/pagination-consumer-react-ui.md`.
@@ -530,7 +530,7 @@ monotonic counter makes their assertions *more* true, not less.
 4. **`SeaShellController`** — unchanged.
 5. **`SeaShellControllerIT`** — unchanged.
 6. **`core/react/pagination` library** — unchanged.
-7. **`examples/pagination/react-ui`** — unchanged.
+7. **`examples/seashell-island/react-ui`** — unchanged.
 8. **Module Federation singleton entry** for `@mui/x-data-grid` —
    unchanged.
 9. **Container image publishing** for the example's
@@ -582,7 +582,7 @@ Seven build errors surfaced during verification, all fixed in this session:
 - **`:core:spring:jpa:assemble` — PASSED.** All 7 main-source files compile cleanly against Spring Boot 3.4.5 + Hibernate 6.6.13 + Spring Data JPA 3.4.5. The `AutoConfiguration.imports` file is processed correctly and the jar is built.
 - **`:core:spring:jpa:test` — PASSED.** 13 tests, 0 failures, 0 ignored (the 12 pre-existing `UuidVersionJavaTypeTest` cases plus the v7 monotonicity test).
 - **`:core:spring:pagination:test` — PASSED.** 12 tests, 0 failures. The mapper regression-check is green.
-- **`:examples:pagination:spring-service:test` — PASSED.** 2 tests, 0 failures, 0 errors. The Testcontainers Postgres spins up, Flyway runs V1 + V2, the JPA schema-validation accepts the entity mappings, the `Beach` and `SeaShell` entities persist and read back correctly, the `@PrePersist`-populated `sizeDisplayOrder` column is set, the UUIDv7 `@Version` is assigned on insert and changes on update, and the auditing timestamps are populated. **This is the end-to-end proof that the `UuidVersionJavaType` SPI works against a real Hibernate + Postgres + Flyway stack**, not just in the unit tests of session 2.
+- **`:examples:seashell-island:spring-service:test` — PASSED.** 2 tests, 0 failures, 0 errors. The Testcontainers Postgres spins up, Flyway runs V1 + V2, the JPA schema-validation accepts the entity mappings, the `Beach` and `SeaShell` entities persist and read back correctly, the `@PrePersist`-populated `sizeDisplayOrder` column is set, the UUIDv7 `@Version` is assigned on insert and changes on update, and the auditing timestamps are populated. **This is the end-to-end proof that the `UuidVersionJavaType` SPI works against a real Hibernate + Postgres + Flyway stack**, not just in the unit tests of session 2.
 - **Sibling Spring libs unaffected** — `:core:spring:logger`, `:core:spring:form`, `:core:spring:monitor`, `:core:spring:authentication:google` all assemble cleanly after the JPA starter's scope was promoted from `implementation` to `api`. The `api` promote is a no-op for them since none depend on `:core:spring:jpa`.
 - **Docker required** for the example IT (`postgres:16-alpine` per `Testcontainers`). The JPA + pagination lib tests do not require Docker.
 
@@ -602,13 +602,13 @@ This dev-log entry was created by the **session that built `:core:spring:jpa`** 
 
 ### Recommended next steps (updated)
 
-1. ✅ **Refactor `examples/pagination/spring-service` to consume the new lib** — SHIPPED in this session.
+1. ✅ **Refactor `examples/seashell-island/spring-service` to consume the new lib** — SHIPPED in this session.
 2. ✅ **Migrate the pagination example to `ArchipelagoEntity`** — SHIPPED in this session. The example is now on `ArchipelagoEntity` end-to-end; the V2 migration handles the version-column type change; the IT asserts UUID semantics.
-3. **`SeaShellRepository.findPage(Pageable)`** — JPQL `SELECT new com.archipelago.pagination.example.dto.SeaShellRow(...)` plus a `countQuery` companion. Add a flat `SeaShellRow` DTO with a matching all-args constructor. Unchanged from prior sessions.
+3. **`SeaShellRepository.findPage(Pageable)`** — JPQL `SELECT new com.archipelago.seashell.example.dto.SeaShellRow(...)` plus a `countQuery` companion. Add a flat `SeaShellRow` DTO with a matching all-args constructor. Unchanged from prior sessions.
 4. **`SeaShellController`** — `@PostMapping("/api/seashells/page")` taking `PaginationRequest`, calling the repository, mapping the result via `JpaPaginationMapper.toResponse(...)`, returning `PaginationResponse<SeaShellRow>`. Add Springdoc `@Operation` / `@Tag` annotations so the generated OpenAPI spec is meaningful. Unchanged.
 5. ✅ **`SeaShellControllerIT`** — `MockMvc` test against the Testcontainers Postgres that POSTs a `PaginationRequest` with sort, asserts the sorted/paged JSON. **SHIPPED in Session 2 of `pagination-end-to-end-plan.md`** (renamed to `ShellPaginationControllerIT`; matches the Session 1 controller rename).
 6. **`core/react/pagination` library** — generic MUI X DataGrid wrapper plus a structural `PaginatedTypes<TRow>` adapter (to and from MUI's `paginationModel` / `sortModel` / `rowCount`). No dependency on a specific generated client. **SHIPPED 2026-08-23** — Session 3 of `dev-log/pagination/pagination-end-to-end-plan.md`; full log in `dev-log/pagination/pagination-core-react-pagination.md`.
-7. **`examples/pagination/react-ui`** — Vite + React + MUI, fetches via the generated OpenAPI client, renders `<PaginatedTable>`. Wire `examples:pagination:react-ui` into `settings.gradle` at this point. **SHIPPED 2026-08-23** — Session 4 of `dev-log/pagination/pagination-end-to-end-plan.md`; full log in `dev-log/pagination/pagination-consumer-react-ui.md`.
+7. **`examples/seashell-island/react-ui`** — Vite + React + MUI, fetches via the generated OpenAPI client, renders `<PaginatedTable>`. Wire `examples:seashell-island:react-ui` into `settings.gradle` at this point. **SHIPPED 2026-08-23** — Session 4 of `dev-log/pagination/pagination-end-to-end-plan.md`; full log in `dev-log/pagination/pagination-consumer-react-ui.md`.
 8. **Module Federation singleton entry** for `@mui/x-data-grid` — deferred until `federation-shared-config` lands. (Tracked separately in `atoll-open-questions.md` Q3.) Unchanged.
 9. **Container image publishing** for the example's `spring-service` — not needed; the example is not deployed, only integration-tested. Unchanged.
 10. **Seed data migration** — `V3__seed.sql` once the controller exists, so the example works on a fresh `bootRun` with no additional setup. Unchanged.
@@ -623,13 +623,13 @@ This dev-log entry was created by the **session that built `:core:spring:jpa`** 
 | `core/spring/jpa/build.gradle` | 2026-08-06 12:35 | Moved the `org.glassfish.jaxb:jaxb-runtime` exclude from the example to the lib (Hibernate 6.6 + Gradle placeholder-bug workaround now travels with the dep declaration). Added a new bullet to the lib's "Dependency policy" comment block explaining the design. Promoted `spring-boot-starter-data-jpa` from `implementation` to `api` scope (the JPA API is part of the lib's public contract). |
 | `core/spring/jpa/src/main/java/com/archipelago/core/jpa/entity/ArchipelagoEntity.java` | 2026-08-06 12:40 | Added Lombok `@EqualsAndHashCode(of = "id")` at the parent class level. The annotation on the subclass (`@EqualsAndHashCode(of = "id")` on `Beach` / `SeaShell`) was generating a Lombok warning because Lombok's per-class processing can't see inherited fields, and the resulting `equals`/`hashCode` didn't include `id`. Moving the annotation to the parent fixes both. |
 | `core/spring/jpa/README.md` | 2026-08-06 12:35 | Added a new bullet to the "Dependency policy" section documenting that the lib shields consumers from the Hibernate 6.6 jaxb-runtime placeholder bug. |
-| `examples/pagination/spring-service/build.gradle` | 2026-08-06 12:35 | Replaced the manual JPA + Flyway + Testcontainers declarations with `implementation project(':core:spring:jpa')` (the JPA starter + Flyway core + Testcontainers support now come transitively). Kept the vendor-specific bits: `implementation 'org.flywaydb:flyway-database-postgresql'` (pinned via `flyway.version` property), `runtimeOnly 'org.postgresql:postgresql:42.7.4'` (pinned explicitly since the BOM no longer applies), and the `testImplementation` Testcontainers vendor dep `org.testcontainers:postgresql:1.20.4`. Added `testImplementation "org.springframework.boot:spring-boot-starter-test:${springBootVersion}"` (the `archipelago.spring-service` plugin's `configureDependencies` only adds JUnit 4, not Jupiter — consumers that use Jupiter must wire the starter themselves). Pinned `org.testcontainers:junit-jupiter:1.20.4` (was unversioned). |
-| `examples/pagination/spring-service/src/main/resources/db/migration/V2__version_to_uuid.sql` | 2026-08-06 12:35 | New. Drops the `bigint version` column on `beach` and `sea_shell`; adds a `uuid version` column with a `gen_random_uuid()` default; adds the `created_at` and `updated_at` `timestamptz` columns that `ArchipelagoEntity` contributes. The auditing columns are new in this migration (V1 didn't have them). |
-| `examples/pagination/spring-service/src/main/java/com/archipelago/pagination/example/domain/Beach.java` | 2026-08-06 12:40 | Refactored to `extends ArchipelagoEntity`. Removed the inline `@Id`, `@Version`, `@UuidGenerator`, and the manual `Long @Version` field. Kept `@Getter @Setter` on the subclass (Lombok at the parent level only generates accessors for the parent's fields; subclass fields need their own). Added `@NoArgsConstructor` (Hibernate requires a no-args constructor on the concrete entity class, and Java constructors are not inherited from the parent's `protected @NoArgsConstructor`). |
-| `examples/pagination/spring-service/src/main/java/com/archipelago/pagination/example/domain/SeaShell.java` | 2026-08-06 12:40 | Same refactor as `Beach.java` plus preservation of the `@PrePersist` callback for `sizeDisplayOrder`, the `Size` enum, the `discoveredAt` field, and the `@ManyToOne Beach` relationship. |
-| `examples/pagination/spring-service/src/main/java/com/archipelago/pagination/example/domain/BeachRepository.java` | 2026-08-06 12:40 | Changed `extends JpaRepository<Beach, UUID>` to `extends ArchipelagoJpaRepository<Beach>`. Public API unchanged. |
-| `examples/pagination/spring-service/src/main/java/com/archipelago/pagination/example/domain/SeaShellRepository.java` | 2026-08-06 12:40 | Same. |
-| `examples/pagination/spring-service/src/test/java/com/archipelago/pagination/example/ExampleApplicationIT.java` | 2026-08-06 12:40 | Updated version assertions to UUID semantics (non-null on insert, `assertNotEquals` on update instead of `assertEquals(0L, ...)` and `assertTrue(... > ...)`). Added auditing sanity checks (`createdAt` / `updatedAt` non-null after persist; `updatedAt` on-or-after `createdAt` after an update). Updated the Javadoc to drop the "Long @Version is a deviation from spec" framing. |
-| `examples/pagination/README.md` | 2026-08-06 12:40 | Updated the "What this example demonstrates" section to drop the "Long @Version is a deviation" framing — the example is now on `ArchipelagoEntity` end-to-end. Updated the "Layout" to reference both V1 and V2 migrations. |
-| `examples/pagination/spring-service/README.md` | 2026-08-06 12:40 | Updated the "Domain" table to note that entities extend `ArchipelagoEntity` and that the `version` column is UUIDv7 (via `UuidVersionJavaType`). Updated the "Schema" section to reference the V2 migration. Updated the "Dependencies" section to mention `:core:spring:jpa` and explain the JPA + Flyway + Testcontainers refactor. |
+| `examples/seashell-island/spring-service/build.gradle` | 2026-08-06 12:35 | Replaced the manual JPA + Flyway + Testcontainers declarations with `implementation project(':core:spring:jpa')` (the JPA starter + Flyway core + Testcontainers support now come transitively). Kept the vendor-specific bits: `implementation 'org.flywaydb:flyway-database-postgresql'` (pinned via `flyway.version` property), `runtimeOnly 'org.postgresql:postgresql:42.7.4'` (pinned explicitly since the BOM no longer applies), and the `testImplementation` Testcontainers vendor dep `org.testcontainers:postgresql:1.20.4`. Added `testImplementation "org.springframework.boot:spring-boot-starter-test:${springBootVersion}"` (the `archipelago.spring-service` plugin's `configureDependencies` only adds JUnit 4, not Jupiter — consumers that use Jupiter must wire the starter themselves). Pinned `org.testcontainers:junit-jupiter:1.20.4` (was unversioned). |
+| `examples/seashell-island/spring-service/src/main/resources/db/migration/V2__version_to_uuid.sql` | 2026-08-06 12:35 | New. Drops the `bigint version` column on `beach` and `sea_shell`; adds a `uuid version` column with a `gen_random_uuid()` default; adds the `created_at` and `updated_at` `timestamptz` columns that `ArchipelagoEntity` contributes. The auditing columns are new in this migration (V1 didn't have them). |
+| `examples/seashell-island/spring-service/src/main/java/com/archipelago/pagination/example/domain/Beach.java` | 2026-08-06 12:40 | Refactored to `extends ArchipelagoEntity`. Removed the inline `@Id`, `@Version`, `@UuidGenerator`, and the manual `Long @Version` field. Kept `@Getter @Setter` on the subclass (Lombok at the parent level only generates accessors for the parent's fields; subclass fields need their own). Added `@NoArgsConstructor` (Hibernate requires a no-args constructor on the concrete entity class, and Java constructors are not inherited from the parent's `protected @NoArgsConstructor`). |
+| `examples/seashell-island/spring-service/src/main/java/com/archipelago/pagination/example/domain/SeaShell.java` | 2026-08-06 12:40 | Same refactor as `Beach.java` plus preservation of the `@PrePersist` callback for `sizeDisplayOrder`, the `Size` enum, the `discoveredAt` field, and the `@ManyToOne Beach` relationship. |
+| `examples/seashell-island/spring-service/src/main/java/com/archipelago/pagination/example/domain/BeachRepository.java` | 2026-08-06 12:40 | Changed `extends JpaRepository<Beach, UUID>` to `extends ArchipelagoJpaRepository<Beach>`. Public API unchanged. |
+| `examples/seashell-island/spring-service/src/main/java/com/archipelago/pagination/example/domain/SeaShellRepository.java` | 2026-08-06 12:40 | Same. |
+| `examples/seashell-island/spring-service/src/test/java/com/archipelago/pagination/example/ExampleApplicationIT.java` | 2026-08-06 12:40 | Updated version assertions to UUID semantics (non-null on insert, `assertNotEquals` on update instead of `assertEquals(0L, ...)` and `assertTrue(... > ...)`). Added auditing sanity checks (`createdAt` / `updatedAt` non-null after persist; `updatedAt` on-or-after `createdAt` after an update). Updated the Javadoc to drop the "Long @Version is a deviation from spec" framing. |
+| `examples/seashell-island/README.md` | 2026-08-06 12:40 | Updated the "What this example demonstrates" section to drop the "Long @Version is a deviation" framing — the example is now on `ArchipelagoEntity` end-to-end. Updated the "Layout" to reference both V1 and V2 migrations. |
+| `examples/seashell-island/spring-service/README.md` | 2026-08-06 12:40 | Updated the "Domain" table to note that entities extend `ArchipelagoEntity` and that the `version` column is UUIDv7 (via `UuidVersionJavaType`). Updated the "Schema" section to reference the V2 migration. Updated the "Dependencies" section to mention `:core:spring:jpa` and explain the JPA + Flyway + Testcontainers refactor. |
 | `dev-log/pagination/pagination-table-skeleton.md` | 2026-08-06 12:40 | This file. Appended "Session 4 — Example migrated to `ArchipelagoEntity`" summary (what landed, post-plan build fixes, verification status, migration-path impact on `LongVersionedEntity`, a note on `dev-log/core/core-spring-jpa-skeleton.md`, updated recommended next steps, and the change-log rows above). |

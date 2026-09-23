@@ -20,7 +20,7 @@ archipelago-architecture/
 │   ├── atoll-pulumi-lib/        # [pending Session 3] → examples/pacific-atoll/atoll-pulumi-lib/
 │   └── atoll-pulumi/            # [pending Session 3] → examples/pacific-atoll/atoll-pulumi/
 ├── examples/                    # Concrete instantiations of the framework (reference islands)
-│   ├── seashell-island/         # [pending Session 2; today: examples/pagination/] Seashell+beach domain; uses core/spring/{pagination,form} + core/react/{pagination,form} + auth
+│   ├── seashell-island/         # Seashell+beach domain; uses core/spring/{pagination,form} + core/react/{pagination,form} + auth
 │   ├── pacific-atoll/           # [pending Session 3] Concrete atoll hosting seashell-island; today: atoll/ at the repo root
 │   ├── hello/                   # Hello-world reference island (unchanged by the rename)
 │   └── openAPI-service/         # OpenAPI demo island (unchanged by the rename)

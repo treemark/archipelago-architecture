@@ -4,7 +4,7 @@
 
 Session 31 resolved the `additionalProperties: {$ref: ...}` round-trip
 in `StubbingOpenApiApplication.main(...)` and left the example
-`:build-plugin:test` + `:examples:pagination:spring-service:build`
+`:build-plugin:test` + `:examples:seashell-island:spring-service:build`
 both GREEN. The "What this session did NOT do (still parked)" list at
 the bottom of that entry named six follow-on items inherited from
 session 30's "Recommended next steps":
@@ -70,7 +70,7 @@ the extracted path, and the Groovy task at line 326 of
 BFS' `finally` block runs, the `entry.file()` references are stale
 and `fqcnToRelativePath` (which reads the file via
 `FileInputStream`) NPEs. The end-to-end
-`:examples:pagination:spring-service:generateOpenApi` task failed
+`:examples:seashell-island:spring-service:generateOpenApi` task failed
 with `java.lang.NullPointerException` at `generate(SpringOpenApiBaseTask.groovy:329)`
 on the first run.
 
@@ -192,7 +192,7 @@ From the session 31 "still parked" list, after this session:
 - `./gradlew :build-plugin:test` — **GREEN** (42 tests,
   0 failures; the 41-test session 31 baseline + 1 new
   `walkRegistersDeleteOnExitForJarExtractedFiles` test).
-- `./gradlew :examples:pagination:spring-service:build` —
+- `./gradlew :examples:seashell-island:spring-service:build` —
   **GREEN** (including the `generateOpenApi` task that was
   RED mid-session before the second `findClassFile` design
   was rolled in). The end-to-end `generateOpenApi` build
@@ -202,7 +202,7 @@ From the session 31 "still parked" list, after this session:
   dir design failed (NPE at `SpringOpenApiBaseTask.groovy:329`).
 - No fat-jar rebuild (no `examples/openAPI-service/` changes).
 - No test-data regeneration (no `*.golden` files change; no
-  `examples/pagination/react-ui/src/api/generated/...` files
+  `examples/seashell-island/react-ui/src/api/generated/...` files
   change).
 
 ## Change log

@@ -13,7 +13,7 @@ The plan reuses the BFF pattern that the pagination work settled on:
 - Framework-owned wire contract in `core/spring/form` (analogous to
   `core/spring/pagination`).
 - Example-owned controller in
-  `examples/pagination/spring-service/.../form/`.
+  `examples/seashell-island/spring-service/.../form/`.
 - Single per-tag SDK class on the React side (`SeashellService`),
   generated from the BFF's OpenAPI spec, consumed by a small
   `<Form>` library in `core/react/form`.
@@ -87,7 +87,7 @@ session.
 - `README.md` (root) — full
 - `core/spring/jpa/README.md` — full
 - `core/spring/pagination/README.md` — full
-- `examples/pagination/README.md` — full
+- `examples/seashell-island/README.md` — full
 - `dev-log/pagination/pagination-end-to-end-plan.md` — full (the
   five-session pagination plan this form plan mirrors)
 - `dev-log/pagination/pagination-table-skeleton.md` — "Spec deviations —
@@ -107,7 +107,7 @@ session.
 - `core/spring/form/` — no `README.md` (we'll write one)
 - `/` (root) — `README.md` (full), `AGENTS.md` (full)
 - `dev-log/` — no `README.md`
-- `examples/pagination/` — `README.md` (full)
+- `examples/seashell-island/` — `README.md` (full)
 - `atoll/` — `README.md` (full)
 - `documentation/architecture/` — `patterns.md` and `overview.md`
   (full, for the BFF/SDK pattern reference)
@@ -191,7 +191,7 @@ session.
 - `./gradlew :core:spring:form:compileJava` — the new code
   compiles (a `:test` task will be added in Session 5 when the
   handler unit tests are written).
-- `./gradlew :examples:pagination:spring-service:compileJava` —
+- `./gradlew :examples:seashell-island:spring-service:compileJava` —
   the example's `SeaShell` / `Beach` entities still compile
   (they extend `ArchipelagoEntity`, which now `implements
   Versioned`; the change is a non-breaking widening of the
@@ -201,11 +201,11 @@ session.
 
 **Scope**
 
-- `examples/pagination/spring-service/src/main/java/com/archipelago/pagination/example/form/`
+- `examples/seashell-island/spring-service/src/main/java/com/archipelago/pagination/example/form/`
   — `ShellForm`, `ShellFormMetadata`, `BeachOption` (the
   type-ahead projection), `ShellFormService`,
   `ShellFormController`.
-- `examples/pagination/README.md` — add a "Form endpoint" section
+- `examples/seashell-island/README.md` — add a "Form endpoint" section
   to the Status block.
 
 **Planned changes**
@@ -232,7 +232,7 @@ session.
 
 **Scope**
 
-- `examples/pagination/spring-service/src/test/java/com/archipelago/pagination/example/form/ShellFormControllerIT.java`
+- `examples/seashell-island/spring-service/src/test/java/com/archipelago/pagination/example/form/ShellFormControllerIT.java`
   — MockMvc against the Testcontainers Postgres.
 
 **Planned changes**
@@ -251,7 +251,7 @@ session.
 
 **Verification**
 
-- `./gradlew :examples:pagination:spring-service:test` — all
+- `./gradlew :examples:seashell-island:spring-service:test` — all
   green, including the new IT and the existing
   `ExampleApplicationIT` + `ShellPaginationControllerIT`.
 
@@ -326,11 +326,11 @@ session.
 
 **Scope**
 
-- `examples/pagination/react-ui/src/ShellFormDialog.tsx` —
+- `examples/seashell-island/react-ui/src/ShellFormDialog.tsx` —
   the `<Dialog>` host.
-- `examples/pagination/react-ui/src/ShellFormFields.tsx` — the
+- `examples/seashell-island/react-ui/src/ShellFormFields.tsx` — the
   per-field declarations.
-- `examples/pagination/react-ui/src/PaginationTableDemo.tsx` —
+- `examples/seashell-island/react-ui/src/PaginationTableDemo.tsx` —
   add the `New` / `Edit` / `Delete` buttons; wire the dialog
   state; wire the optimistic-update + conflict-rollback flows.
 
@@ -351,7 +351,7 @@ session.
 **Verification**
 
 - Manual smoke test against the running BFF (the dev workflow
-  documented in `examples/pagination/README.md`).
+  documented in `examples/seashell-island/README.md`).
 
 ### Session 7 — Final dev-log + README updates
 
@@ -360,7 +360,7 @@ session.
 - This dev-log file: append the change log, the
   recommended-next-steps, and the cross-references to the
   other dev-logs.
-- `examples/pagination/README.md` — append a "Form endpoints"
+- `examples/seashell-island/README.md` — append a "Form endpoints"
   section alongside the existing "Pagination endpoint IT"
   section.
 - `core/spring/form/README.md` and `core/react/form/README.md`
@@ -368,7 +368,7 @@ session.
   updates if needed.
 
 
-- `./gradlew :examples:pagination:react-ui:generateReactApiClient`
+- `./gradlew :examples:seashell-island:react-ui:generateReactApiClient`
   — runs to completion; the generated `seashell.gen.ts` includes
   the new methods.
 
@@ -392,7 +392,7 @@ questions. For the record:
 6. **Server-error UX split** confirmed.
 7. **Dynamic metadata:** future session; the library's API
    leaves room.
-8. **Package path:** `com.archipelago.pagination.example.form`.
+8. **Package path:** `com.archipelago.seashell.example.form`.
 9. **Optimistic locking:** the form DTO carries `version`; the
    service tier's `update` calls
    `FormVersionApplier.applyVersion(form, entity)` before
@@ -452,7 +452,7 @@ is in place:
 
 - **Session 2**: example's `ShellForm`, `BeachOption`,
   `ShellFormMetadata`, `ShellFormService`, `ShellFormController`
-  in `examples/pagination/spring-service/.../form/`.
+  in `examples/seashell-island/spring-service/.../form/`.
   `ShellFormService.update` calls
   `FormVersionApplier.applyVersion(form, entity)` before
   `save(entity)`. 6 endpoints on one controller.
@@ -505,7 +505,7 @@ is in place:
 
 
 
-- `./gradlew :examples:pagination:spring-service:bootRun` — boots.
+- `./gradlew :examples:seashell-island:spring-service:bootRun` — boots.
 - Manual smoke test via `curl` (a future session will add
   MockMvc IT).
 
@@ -594,7 +594,7 @@ field types beyond the framework's six standard ones.
 `/api/seashell/form` with the `SeaShellForm` tag):**
 
 - Five new files in
-  `examples/pagination/spring-service/.../form/`:
+  `examples/seashell-island/spring-service/.../form/`:
   - `ShellForm` — record carrying the seven form DTO
     fields with Jakarta Bean Validation annotations.
     `implements FormVersioned` with explicit
@@ -640,9 +640,9 @@ field types beyond the framework's six standard ones.
     on the `SeaShellForm` OpenAPI tag.
 - `BeachRepository` — added two Spring Data derived
   queries for the type-ahead.
-- `examples/pagination/spring-service/build.gradle` —
+- `examples/seashell-island/spring-service/build.gradle` —
   added `implementation project(':core:spring:form')`.
-- `examples/pagination/README.md` — added a "Form
+- `examples/seashell-island/README.md` — added a "Form
   endpoints" section.
 
 **Verification (this session):**
@@ -650,7 +650,7 @@ field types beyond the framework's six standard ones.
 The four-module `compileJava` chain
 (`:core:spring:compileJava`, `:core:spring:jpa:compileJava`,
 `:core:spring:form:compileJava`,
-`:examples:pagination:spring-service:compileJava`) is
+`:examples:seashell-island:spring-service:compileJava`) is
 green; the example's existing ITs
 (`ExampleApplicationIT`, `ShellPaginationControllerIT`)
 still pass.
@@ -1059,14 +1059,14 @@ four-axis model:
 | `core/spring/form/src/main/java/com/archipelago/core/form/FormVersionApplier.java` | 2026-08-28 16:00 | Edited. Body is now a one-line forwarder: `VersionApplier.applyVersion(form.getVersion(), entity)`. The defensive `instanceof Versioned` check + the `IllegalStateException` for non-`Versioned` entities live in the shared utility. |
 | `core/spring/form/src/main/java/com/archipelago/core/form/model/FormFieldDefinition.java` | 2026-08-28 16:00 | Edited. Added a new `CustomTypeConfig customType` field (nested record with `kind` + `config: Map<String, Object>`). Framework's extension point for consumer-defined field types beyond the six standard ones. `@JsonInclude(NON_NULL)` on the record so `customType` drops out of the wire when absent. |
 | `core/spring/form/README.md` | 2026-08-28 16:00 | Edited. Class summary table rows updated for `FormFieldDefinition`, `FormVersioned`, `FormVersionApplier`. New "Custom field types" section with a `RICH_TEXT` example. "Dependency rules" section updated to reflect the `:core:spring` dep and the `compileOnly` JPA exception types. The "Optimistic locking" section's step 3 updated to mention the JPA-agnostic utility. |
-| `examples/pagination/spring-service/build.gradle` | 2026-08-28 16:30 | Edited. Added `implementation project(':core:spring:form')` so the example's `ShellFormController` and `ShellFormService` can use the framework's form contract. |
-| `examples/pagination/spring-service/src/main/java/com/archipelago/pagination/example/form/ShellForm.java` | 2026-08-28 16:30 | New. The form DTO record. Seven fields (id, version, species, color, size, beach, discoveredOn) with Jakarta Bean Validation annotations (`@NotBlank`, FQN'd `@Size`, `@NotNull`, `@PastOrPresent`). `implements FormVersioned` with explicit `getVersion()` / `setVersion(UUID)` overrides (records don't generate these by default). |
-| `examples/pagination/spring-service/src/main/java/com/archipelago/pagination/example/form/BeachOption.java` | 2026-08-28 16:30 | New. `record BeachOption(UUID id, String name)`. The type-ahead projection; matches the `valueField: "id"` / `labelField: "name"` declarations in `ShellFormMetadata`. |
-| `examples/pagination/spring-service/src/main/java/com/archipelago/pagination/example/form/ShellFormMetadata.java` | 2026-08-28 16:30 | New. Static `FormDefinition<ShellForm> DEFINITION` with seven entries keyed by JSON property name. The `species` field carries a `CustomTypeConfig` payload as a documentation example of the new extension point. |
-| `examples/pagination/spring-service/src/main/java/com/archipelago/pagination/example/form/ShellFormService.java` | 2026-08-28 16:30 | New. Spring `@Service`. `load` / `create` / `update` (with the `FormVersionApplier.applyVersion` call) / `delete` / `validate` / `listTypeAheadBeaches`. The mapping is `mapFormOntoEntity` (shared) + `toForm` (with the `BeachOption` projection). Not-found cases throw `ResponseStatusException(NOT_FOUND)`. |
-| `examples/pagination/spring-service/src/main/java/com/archipelago/pagination/example/form/ShellFormController.java` | 2026-08-28 16:30 | New. `@RequestMapping("/api/seashell/form")`, `@Tag(name = "SeaShellForm", ...)`. Seven endpoints: `postSeashellForm`, `getSeashellFormById`, `putSeashellFormById`, `deleteSeashellFormById`, `postSeashellFormValidate`, `getSeashellFormMeta`, `getSeashellFormBeachTypeAhead`. The `X-Archipelago-Form-Intent` header is parsed on the 5 relevant endpoints. |
-| `examples/pagination/spring-service/src/main/java/com/archipelago/pagination/example/domain/BeachRepository.java` | 2026-08-28 16:30 | Edited. Added two Spring Data derived queries: `findByNameContainingIgnoreCaseOrderByNameAsc(name, pageable)` and `findAllByOrderByNameAsc(pageable)`. Used by the form's type-ahead endpoint. |
-| `examples/pagination/README.md` | 2026-08-28 16:30 | Edited. Status block now mentions the form BFF. New "Form endpoints" section with the seven-endpoint table, the per-tag SDK mapping (`SeaShellFormService`), and a note that the form's type-ahead path is `/api/seashell/form/type-ahead`. |
+| `examples/seashell-island/spring-service/build.gradle` | 2026-08-28 16:30 | Edited. Added `implementation project(':core:spring:form')` so the example's `ShellFormController` and `ShellFormService` can use the framework's form contract. |
+| `examples/seashell-island/spring-service/src/main/java/com/archipelago/pagination/example/form/ShellForm.java` | 2026-08-28 16:30 | New. The form DTO record. Seven fields (id, version, species, color, size, beach, discoveredOn) with Jakarta Bean Validation annotations (`@NotBlank`, FQN'd `@Size`, `@NotNull`, `@PastOrPresent`). `implements FormVersioned` with explicit `getVersion()` / `setVersion(UUID)` overrides (records don't generate these by default). |
+| `examples/seashell-island/spring-service/src/main/java/com/archipelago/pagination/example/form/BeachOption.java` | 2026-08-28 16:30 | New. `record BeachOption(UUID id, String name)`. The type-ahead projection; matches the `valueField: "id"` / `labelField: "name"` declarations in `ShellFormMetadata`. |
+| `examples/seashell-island/spring-service/src/main/java/com/archipelago/pagination/example/form/ShellFormMetadata.java` | 2026-08-28 16:30 | New. Static `FormDefinition<ShellForm> DEFINITION` with seven entries keyed by JSON property name. The `species` field carries a `CustomTypeConfig` payload as a documentation example of the new extension point. |
+| `examples/seashell-island/spring-service/src/main/java/com/archipelago/pagination/example/form/ShellFormService.java` | 2026-08-28 16:30 | New. Spring `@Service`. `load` / `create` / `update` (with the `FormVersionApplier.applyVersion` call) / `delete` / `validate` / `listTypeAheadBeaches`. The mapping is `mapFormOntoEntity` (shared) + `toForm` (with the `BeachOption` projection). Not-found cases throw `ResponseStatusException(NOT_FOUND)`. |
+| `examples/seashell-island/spring-service/src/main/java/com/archipelago/pagination/example/form/ShellFormController.java` | 2026-08-28 16:30 | New. `@RequestMapping("/api/seashell/form")`, `@Tag(name = "SeaShellForm", ...)`. Seven endpoints: `postSeashellForm`, `getSeashellFormById`, `putSeashellFormById`, `deleteSeashellFormById`, `postSeashellFormValidate`, `getSeashellFormMeta`, `getSeashellFormBeachTypeAhead`. The `X-Archipelago-Form-Intent` header is parsed on the 5 relevant endpoints. |
+| `examples/seashell-island/spring-service/src/main/java/com/archipelago/pagination/example/domain/BeachRepository.java` | 2026-08-28 16:30 | Edited. Added two Spring Data derived queries: `findByNameContainingIgnoreCaseOrderByNameAsc(name, pageable)` and `findAllByOrderByNameAsc(pageable)`. Used by the form's type-ahead endpoint. |
+| `examples/seashell-island/README.md` | 2026-08-28 16:30 | Edited. Status block now mentions the form BFF. New "Form endpoints" section with the seven-endpoint table, the per-tag SDK mapping (`SeaShellFormService`), and a note that the form's type-ahead path is `/api/seashell/form/type-ahead`. |
 | `dev-log/forms/forms-end-to-end-plan.md` | 2026-08-28 20:16 | Edited. New "Framework follow-up: remove `VersionApplier`, `FormVersioned`, `FormVersionApplier`" section. Documents why the three helper classes are unnecessary cruft and what the direct `entity.setVersion(form.getVersion())` pattern replaces them with. |
 | `core/spring/src/main/java/com/archipelago/core/spring/VersionApplier.java` | 2026-08-28 20:16 | Deleted. The single-line static utility wrapped a `Versioned` instance's `setVersion(UUID)` behind an `Object`-typed second parameter + a runtime `instanceof` check. Removed per the framework's strong-typing value. |
 | `core/spring/form/src/main/java/com/archipelago/core/form/FormVersionApplier.java` | 2026-08-28 20:16 | Deleted. Was a one-line forwarder to `core.spring.VersionApplier`. Both gone; the service tier calls `entity.setVersion(form.getVersion())` directly. |
@@ -1075,9 +1075,9 @@ four-axis model:
 | `core/spring/form/README.md` | 2026-08-28 20:16 | Edited. `FormVersioned` and `FormVersionApplier` rows removed from class summary table. "Optimistic locking" section rewritten to document the direct `entity.setVersion(form.getVersion())` pattern (matching what `ShellFormService.update` already did). "What this module is NOT" and "Dependency rules" prose references to the appliers removed. |
 | `core/spring/form/build.gradle` | 2026-08-28 20:16 | Edited. Javadoc-style dep comments lose the `VersionApplier` / `FormVersionApplier` references. The `api project(':core:spring')` line is unchanged (still needed for the `Versioned` interface). |
 | `core/spring/jpa/README.md` | 2026-08-28 20:16 | Edited. Single `FormVersionApplier` reference in the JPA-agnostic discussion rewritten to reference `Versioned` directly. |
-| `examples/pagination/README.md` | 2026-08-28 20:16 | Edited. The "Form BFF" section's optimistic-locking paragraph rewritten: was `FormVersionApplier.applyVersion(form, entity)` between `findById` and `save`; now `entity.setVersion(form.getVersion())` plus an explicit `form.getVersion().equals(entity.getVersion())` check that throws `ObjectOptimisticLockingFailureException` on mismatch (matches what `ShellFormService.update` actually does). |
-| `examples/pagination/spring-service/src/main/java/com/archipelago/pagination/example/form/ShellForm.java` | 2026-08-28 20:16 | Edited. `implements FormVersioned` → `implements Versioned`; import switched from `com.archipelago.core.form.FormVersioned` to `com.archipelago.core.spring.Versioned`; the inline `getVersion()` / `setVersion(UUID)` Javadoc rewritten to reference `Versioned` instead of `FormVersioned`. |
-| `examples/pagination/spring-service/src/main/java/com/archipelago/pagination/example/form/ShellFormService.java` | 2026-08-28 20:16 | Edited. The two Javadoc / inline comment blocks that reference `FormVersionApplier` removed. The class Javadoc loses the `{@link FormVersionApplier}` reference and the "fires the optimistic lock" sentence that named the helper. The `update` method's "Why an explicit check, not `FormVersionApplier.applyVersion`" comment becomes the documented contract (the explicit check is the lock); the "No `FormVersionApplier.applyVersion` call" comment is removed (no comment needed once the helper no longer exists). |
+| `examples/seashell-island/README.md` | 2026-08-28 20:16 | Edited. The "Form BFF" section's optimistic-locking paragraph rewritten: was `FormVersionApplier.applyVersion(form, entity)` between `findById` and `save`; now `entity.setVersion(form.getVersion())` plus an explicit `form.getVersion().equals(entity.getVersion())` check that throws `ObjectOptimisticLockingFailureException` on mismatch (matches what `ShellFormService.update` actually does). |
+| `examples/seashell-island/spring-service/src/main/java/com/archipelago/pagination/example/form/ShellForm.java` | 2026-08-28 20:16 | Edited. `implements FormVersioned` → `implements Versioned`; import switched from `com.archipelago.core.form.FormVersioned` to `com.archipelago.core.spring.Versioned`; the inline `getVersion()` / `setVersion(UUID)` Javadoc rewritten to reference `Versioned` instead of `FormVersioned`. |
+| `examples/seashell-island/spring-service/src/main/java/com/archipelago/pagination/example/form/ShellFormService.java` | 2026-08-28 20:16 | Edited. The two Javadoc / inline comment blocks that reference `FormVersionApplier` removed. The class Javadoc loses the `{@link FormVersionApplier}` reference and the "fires the optimistic lock" sentence that named the helper. The `update` method's "Why an explicit check, not `FormVersionApplier.applyVersion`" comment becomes the documented contract (the explicit check is the lock); the "No `FormVersionApplier.applyVersion` call" comment is removed (no comment needed once the helper no longer exists). |
 | `documentation/architecture/fundamentals.md` | 2026-08-28 20:16 | Edited. New "Framework values" section added at the top of the document (after "The Archipelago Metaphor", before "Module Types"), with eight value subsections: Modularity, Functional Organization, TDD (integration tests within an island), Strong Typing (the load-bearing one for the form-applier cleanup), Single Responsibility, Consumer-Driven APIs (BFF), Local Development, and Vertical vs Horizontal features. Two of the values (Functional Organization and BFF) cross-link to the existing deeper treatments in the "Key Principles" section; the other six are new. |
 | `documentation/architecture/Architectural-value-sliders.md` | 2026-08-28 20:16 | Deleted. The eight value sliders (Modularity vs Monolith, Functional vs Taxonomy organization, TDD integration vs unit, Strong vs Weak typing, Single Responsibility vs Overloading, Interface Segregation vs General-Purpose, Local vs Cloud dev, Vertical vs Horizontal features) and the "Consumer-Driven APIs vs Resource-Driven" value were merged into `documentation/architecture/fundamentals.md` as the "Framework values" section. The merge drops the "Interface Segregation vs General-Purpose" slider (it was duplicating the BFF value) and lightly editorialises the surviving sliders so they read like the rest of `fundamentals.md` (named anchors, "Framework opinion" called out uniformly, cross-links to the deeper "Key Principles" sections that already cover BFF and Functional Organization). |
 | `AGENTS.md` | 2026-08-28 20:16 | Edited. New "Architectural values" rule (rule 2) added between the read-before-edit rule (rule 1) and the plan format rule (rule 3). Points agents at `documentation/architecture/fundamentals.md` §"Framework values" as the source of truth for the framework's opinions (the eight load-bearing criteria enumerated above). Makes the rule visible to any agent reading AGENTS.md at the start of a session; agents are expected to read the "Framework values" section before proposing a change. |
@@ -1093,7 +1093,7 @@ four-axis model:
 | `core/spring/form/src/main/java/com/archipelago/core/form/model/FormFieldDefinition.java` | 2026-08-28 22:00 | Rewritten. New components: `dataType`, `valueSource`, `cardinality`, `required`, `label`, `placeholder`, `constraints`, `ui`. Old components and nested types deleted. |
 | `core/spring/form/src/main/java/com/archipelago/core/form/model/FormFieldType.java` | 2026-08-28 22:00 | Deleted. |
 | `core/spring/form/README.md` | 2026-08-28 22:00 | Edited. Class-summary table, wire-shape example, `FormFieldType` value list, and "Custom field types" section rewritten. The eleven-tuple renderer table replaces the six-value enum-to-MUI list. |
-| `examples/pagination/spring-service/src/main/java/com/archipelago/pagination/example/form/ShellFormMetadata.java` | 2026-08-28 22:00 | Rewritten. All seven field entries migrate to the new model. The `RICH_TEXT_FOR_SPECIES_NAME` `CustomTypeConfig` example becomes `ui: { "format": "binomial-nomenclature" }` on a `(string, free, single)` field. |
+| `examples/seashell-island/spring-service/src/main/java/com/archipelago/pagination/example/form/ShellFormMetadata.java` | 2026-08-28 22:00 | Rewritten. All seven field entries migrate to the new model. The `RICH_TEXT_FOR_SPECIES_NAME` `CustomTypeConfig` example becomes `ui: { "format": "binomial-nomenclature" }` on a `(string, free, single)` field. |
 | `dev-log/forms/2026-08-28-form-fieldtype-to-valuesource.md` | 2026-08-28 22:00 | New. Session progress file. |
 
 | `dev-log/forms/2026-08-28-form-fieldtype-to-valuesource.md` | 2026-08-28 22:00 | New. Session progress file. |
@@ -1123,10 +1123,10 @@ four-axis model:
 | `core/spring/form/src/main/java/com/archipelago/core/form/model/ValueSource.java` | 2026-09-01 11:17 | Session A. Add `@JsonTypeInfo(use = NAME, property = "kind", visible = true)` + `@JsonSubTypes` for the four subtypes. Move `kind` from interface method to record component on each subtype, with compact-constructor assertions. |
 | `core/spring/form/src/test/java/com/archipelago/core/form/model/ValueSourceTest.java` | 2026-09-01 11:17 | Session A. New. 7 JUnit 4 unit tests: serialise each of the four `ValueSource` subtypes, assert the `kind` discriminator is on the wire and the subtype-specific fields round-trip. |
 | `core/spring/form/src/main/java/com/archipelago/core/form/model/FormDefinition.java` | 2026-09-01 11:17 | Session A. Update the wire-shape Javadoc — the `fields` shape is a `Map<String, FormFieldDefinition>`, not the old `List<FieldEntry>` design (abandoned; the wire shape is already a real map). |
-| `examples/pagination/spring-service/src/main/java/com/archipelago/pagination/example/form/ShellFormMetadata.java` | 2026-09-01 11:17 | Session A. Update seven `new ValueSource.FreeValue()` / `new ValueSource.FixedValueList(...)` / `new ValueSource.EndpointValue(...)` calls to pass the new `kind` record component as the first argument. |
+| `examples/seashell-island/spring-service/src/main/java/com/archipelago/pagination/example/form/ShellFormMetadata.java` | 2026-09-01 11:17 | Session A. Update seven `new ValueSource.FreeValue()` / `new ValueSource.FixedValueList(...)` / `new ValueSource.EndpointValue(...)` calls to pass the new `kind` record component as the first argument. |
 | `core/spring/form/README.md` | 2026-09-01 11:17 | Session A. Update the `ValueSource` row in the class-summary table to mention the `kind` discriminator. Update the consumer code example (`new ValueSource.FreeValue()` → `new ValueSource.FreeValue("free")`). |
 | `dev-log/forms/2026-09-01-sdk-shape-fix.md` | 2026-09-01 11:17 | Session A. New. Pause-and-handoff summary. |
-| `dev-log/openapi-static-gen/openapi-static-gen-session-33-inner-class-closure.md` | 2026-09-01 11:48 | Session 33. Resolves the `ClassNotFoundException: ValueSource$FreeValue` failure this session's `@JsonTypeInfo` change exposed. Phase 1b in `ClassTypeRefs.walk(...)` reads `PermittedSubclasses` / `NestMembers` / class-level `@JsonSubTypes`; `ClosureEntry.fqcn()` adds a self-describing identifier. `:examples:pagination:spring-service:generateOpenApi` is GREEN again. |
+| `dev-log/openapi-static-gen/openapi-static-gen-session-33-inner-class-closure.md` | 2026-09-01 11:48 | Session 33. Resolves the `ClassNotFoundException: ValueSource$FreeValue` failure this session's `@JsonTypeInfo` change exposed. Phase 1b in `ClassTypeRefs.walk(...)` reads `PermittedSubclasses` / `NestMembers` / class-level `@JsonSubTypes`; `ClosureEntry.fqcn()` adds a self-describing identifier. `:examples:seashell-island:spring-service:generateOpenApi` is GREEN again. |
 | `build-plugin/src/main/java/com/archipelago/plugins/spring/ConsumerClosureWalker.java` | 2026-09-01 11:48 | Session 33. Add `String fqcn` field + `fqcn()` accessor to `ClosureEntry`; new 3-arg constructor; 2-arg constructor delegates to 3-arg. Walker passes the FQCN on every entry. |
 | `build-plugin/src/main/java/com/archipelago/plugins/spring/ClassTypeRefs.java` | 2026-09-01 11:48 | Session 33. Add Phase 1b to the visitor: `visitPermittedSubclass`, `visitNestMember`, class-level `@JsonSubTypes` annotation walker. |
 | `build-plugin/src/test/java/com/archipelago/plugins/spring/ConsumerClosureWalkerTest.java` | 2026-09-01 11:48 | Session 33. Update the `walk_printsFullClosure` print loop to include `entry.fqcn()`. Add a `containsFqcn` helper. Add the new `walk_includesInnerRecordsFromSealedInterface` regression test (hand-rolls a sealed interface + inner record). |

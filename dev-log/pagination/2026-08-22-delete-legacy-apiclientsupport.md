@@ -16,7 +16,7 @@ entirely in the Gradle JVM — no pnpm, no Node process. But
 to unconditionally call `ApiClientSupport.registerGenerateApiClientTask`,
 which shells out to `pnpm run generate:api` in its `doLast`. Session
 3b removed the `generate:api` npm script from
-`examples/pagination/react-ui/package.json` (no Hey API devDeps to
+`examples/seashell-island/react-ui/package.json` (no Hey API devDeps to
 drive it anymore), so the legacy task exited 1, and the dependency
 chain `assemble` → `buildReact` → `pnpmBuild` → `generateApiClient`
 → `pnpm run generate:api` failed end-to-end. The failure was latent
@@ -74,12 +74,12 @@ user ran the polyglot `./gradlew assemble` from the repo root.
   needed; the existing `OpenApiClientSupportTest` and the new
   `typescript/` test suite both still pass because the
   `deriveBffSpecFile` helper is unchanged).
-- `./gradlew :examples:pagination:react-ui:assemble` — green (the
+- `./gradlew :examples:seashell-island:react-ui:assemble` — green (the
   failing chain now goes `assemble` → `buildReact` → `pnpmBuild`
   → `generateTsClient` → in-JVM Velocity render, no pnpm).
 - `./gradlew assemble` from the repo root — green (the actual
   failure mode the user reported).
-- `./gradlew :examples:pagination:react-ui:tasks --all` — confirms
+- `./gradlew :examples:seashell-island:react-ui:tasks --all` — confirms
   the legacy `generateApiClient` task is no longer registered
   for the react-ui module.
 

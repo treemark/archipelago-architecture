@@ -31,9 +31,9 @@ include("core:pulumi")
 // shell; examples are the lighter-weight demo islands.
 include("examples")
 include("examples:openAPI-service")
-include("examples:pagination")
-include("examples:pagination:react-ui")
-include("examples:pagination:spring-service")
+include("examples:seashell-island")
+include("examples:seashell-island:react-ui")
+include("examples:seashell-island:spring-service")
 include("examples:hello")
 include("examples:hello:spring-service")
 

@@ -5,7 +5,7 @@
 Pre-Session-3 validation pass for
 `dev-log/pagination/pagination-end-to-end-plan.md`. Confirmed that the
 existing server-side contract in `core/spring/pagination` +
-`examples/pagination/spring-service/.../ShellPaginationController`
+`examples/seashell-island/spring-service/.../ShellPaginationController`
 round-trips cleanly with a MUI X DataGrid (Community) consumer
 using `paginationMode="server"` + `sortingMode="server"` + the
 `useQuery` data-fetcher pattern, **without any server-side

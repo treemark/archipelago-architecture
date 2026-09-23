@@ -56,7 +56,7 @@ fields (e.g. for the `<Form>` RHF wrapper), it can revisit.
 ### Build status (session end)
 
 - `./gradlew :core:spring:form:compileJava` — succeeds.
-- `./gradlew :core:spring:form:test :examples:pagination:spring-service:test`
+- `./gradlew :core:spring:form:test :examples:seashell-island:spring-service:test`
   — both pass; the example consumer (which uses
   `DataTypes.STRING`, `REFERENCE`, `DATE`) is unaffected, confirming
   the change is non-breaking.
@@ -71,7 +71,7 @@ fields (e.g. for the `<Form>` RHF wrapper), it can revisit.
   emit `type: string` for `dataType`, so the schema is wire-shape-
   stable; this is a constants-class and React library change only).
 - Optional: add example metadata for `integer` / `time` /
-  `datetime` to `examples/pagination/.../ShellFormMetadata.java`
+  `datetime` to `examples/seashell-island/.../ShellFormMetadata.java`
   so consumers have a worked reference. Defer to a follow-up
   session if it bloats the example.
 - Schema-side follow-up (out of scope for this session): the

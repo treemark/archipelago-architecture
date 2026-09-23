@@ -88,12 +88,12 @@ public class ChildJvmClasspathTest {
         // Consumer-package type — the bundled fat jar does
         // NOT have the consumer's own classes.
         assertFalse(
-            "com.archipelago.pagination.example.web.HelloController "
+            "com.archipelago.seashell.example.web.HelloController "
             + "should NOT be on the child JVM's classpath "
             + "(it's a consumer type, not in the bundled "
             + "fat jar)",
             classpath.isOnClasspath(
-                "com.archipelago.pagination.example.web.HelloController"));
+                "com.archipelago.seashell.example.web.HelloController"));
         // JDK type — every classloader sees this.
         assertTrue(
             "java.lang.String should be on the child JVM's "

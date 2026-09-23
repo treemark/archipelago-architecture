@@ -42,10 +42,10 @@ the upstream bugs.
 - `build-plugin/src/main/groovy/com/archipelago/plugins/react/OpenApiClientExtension.groovy` — 124 lines; DSL.
 - `build-plugin/src/main/groovy/com/archipelago/plugins/react/ApiClientSupport.groovy` — 248 lines; shared BFF-discovery + `.gitignore` helper.
 - `build-plugin/src/test/groovy/com/archipelago/plugins/react/OpenApiClientSupportTest.groovy` — 1443 lines; 41 existing tests, several of which assert the v0.66.7-specific output shape.
-- `examples/pagination/react-ui/openapi-ts.config.ts` — the auto-provisioned config the plugin writes; needs a new shape.
-- `examples/pagination/react-ui/package.json` — `generate:api` script and `@hey-api/*` devDeps.
-- `examples/pagination/react-ui/src/api/generated/{types,sdk,client}.gen.ts` — the generated artifacts; will be regenerated.
-- `examples/pagination/react-ui/src/HelloPanel.tsx` — the existing consumer; will be rewritten to use `openapi-fetch` + `useQuery`.
+- `examples/seashell-island/react-ui/openapi-ts.config.ts` — the auto-provisioned config the plugin writes; needs a new shape.
+- `examples/seashell-island/react-ui/package.json` — `generate:api` script and `@hey-api/*` devDeps.
+- `examples/seashell-island/react-ui/src/api/generated/{types,sdk,client}.gen.ts` — the generated artifacts; will be regenerated.
+- `examples/seashell-island/react-ui/src/HelloPanel.tsx` — the existing consumer; will be rewritten to use `openapi-fetch` + `useQuery`.
 
 (Per-file change table follows in the next subsection.)
 ### Files to write / modify (table — part 1)
@@ -57,35 +57,35 @@ the upstream bugs.
 | `build-plugin/src/main/groovy/com/archipelago/plugins/react/OpenApiClientConfig.groovy` | Field rename: `devDependencies` now holds the three-package set, ordered for readability. | Tiny DTO; small update. |
 | `build-plugin/src/main/groovy/com/archipelago/plugins/react/OpenApiClientExtension.groovy` | Javadoc only — the DSL block is unchanged. Add a new `'tanstack-query'` value to the target enum to make the "types only" / "types + fetch client" / "types + fetch + react-query" choice explicit. | Documentation update. |
 | `build-plugin/src/test/groovy/com/archipelago/plugins/react/OpenApiClientSupportTest.groovy` | Remove the 9 Bug 8 stripper tests. Remove the 4 Bug 10 v2 `rewriteClientGenBaseUrl` tests. Remove the 3 Bug 12 `rewriteClientGenCreateConfig` tests. Update `configure_defaults_emptySpecsList`'s `devDependencies` assertion. Update `provisionOpenApiTsConfig_*` tests to assert on the new `openapi-typescript.config.ts` shape. Update `patchPackageJson_*` tests for the three new version pins. The 41-test suite becomes a smaller, more focused ~20-test suite. | The test surface shrinks; the remaining tests pin the new shape. |
-| `examples/pagination/react-ui/openapi-typescript.config.ts` (renamed from `openapi-ts.config.ts`) | New shape: `{ input: '...', output: '...', services: true, schemas: true }`. Plugin auto-provisions when missing; existing `openapi-ts.config.ts` is left in place but no longer read. | The file rename is for clarity only. |
-| `examples/pagination/react-ui/package.json` | Replace the `@hey-api/*` devDeps with `openapi-typescript` + `openapi-fetch` + `openapi-react-query` runtime deps. Move `@tanstack/react-query` from devDeps to runtime deps. Update `generate:api` script: `"openapi-typescript --config ./openapi-typescript.config.ts"`. | The consumer-side package manifest. |
-| `examples/pagination/react-ui/src/api/generated/` | Delete `client.gen.ts`, `sdk.gen.ts`, `types.gen.ts`. Regenerate: the new layout is `schemas.gen.ts` (types) + `services.gen.ts` (the Fetch client functions) — one set per spec, landed in `src/api/generated/<specName>/` (the plugin's `outputDir/<name>/` convention). | New generator output. |
-| `examples/pagination/react-ui/src/HelloPanel.tsx` | Rewrite to use `openapi-fetch`'s `createClient` + `useQuery` from `openapi-react-query` (or to call the `services.gen.ts` functions directly with `useQuery` as the wrapper). The `useState` state machine is removed; `useQuery` provides `data` / `isLoading` / `error` / `refetch` natively. | The reference consumer. |
-| `examples/pagination/react-ui/src/main.tsx` | Add a `<QueryClientProvider>` wrapper (required by `useQuery`). | Required by the new runtime. |
+| `examples/seashell-island/react-ui/openapi-typescript.config.ts` (renamed from `openapi-ts.config.ts`) | New shape: `{ input: '...', output: '...', services: true, schemas: true }`. Plugin auto-provisions when missing; existing `openapi-ts.config.ts` is left in place but no longer read. | The file rename is for clarity only. |
+| `examples/seashell-island/react-ui/package.json` | Replace the `@hey-api/*` devDeps with `openapi-typescript` + `openapi-fetch` + `openapi-react-query` runtime deps. Move `@tanstack/react-query` from devDeps to runtime deps. Update `generate:api` script: `"openapi-typescript --config ./openapi-typescript.config.ts"`. | The consumer-side package manifest. |
+| `examples/seashell-island/react-ui/src/api/generated/` | Delete `client.gen.ts`, `sdk.gen.ts`, `types.gen.ts`. Regenerate: the new layout is `schemas.gen.ts` (types) + `services.gen.ts` (the Fetch client functions) — one set per spec, landed in `src/api/generated/<specName>/` (the plugin's `outputDir/<name>/` convention). | New generator output. |
+| `examples/seashell-island/react-ui/src/HelloPanel.tsx` | Rewrite to use `openapi-fetch`'s `createClient` + `useQuery` from `openapi-react-query` (or to call the `services.gen.ts` functions directly with `useQuery` as the wrapper). The `useState` state machine is removed; `useQuery` provides `data` / `isLoading` / `error` / `refetch` natively. | The reference consumer. |
+| `examples/seashell-island/react-ui/src/main.tsx` | Add a `<QueryClientProvider>` wrapper (required by `useQuery`). | Required by the new runtime. |
 | `dev-log/pagination/pagination-end-to-end-plan.md` | Update "Decisions" §6 to reflect the new generator. Add a "Generator swap" section explaining the Bug 8 trigger. Mark Session 3 as "pending — generator swap lands first." | The 5-session plan needs a pointing edit. |
 | `dev-log/misc/bug-8-tanstack-hooks-investigation.md` | Append a closing entry: "Resolved by Session 3a generator swap. The Hey-API-specific findings stand as a record of the upstream bugs but are no longer blocking." | Closure. |
 | `dev-log/openapi-static-gen/react-openapi-client-pickup.md` | Update §"Decision (Q1)" to record the new generator choice. The candidate matrix stays; the highlighted row moves. | The original research doc. |
 | `build-plugin/README.md` | No structural change; the "What these plugins standardize" table doesn't name specific generator tooling. | No change. |
-| `examples/pagination/README.md` | No structural change; the README doesn't name the generator. | No change. |
+| `examples/seashell-island/README.md` | No structural change; the README doesn't name the generator. | No change. |
 | `dev-log/pagination/pagination-end-to-end-plan.md` (Session 4 block) | The "Changes" list drops the `useSeashellPage` hand-rolled wrapper: the new `useSeashellPage` is a one-liner around `useQuery` from `openapi-react-query`. | Plan refinement. |
 
 ### Files NOT touched
 
-- `examples/pagination/spring-service/` — the BFF is generator-agnostic; the OpenAPI spec is the contract.
+- `examples/seashell-island/spring-service/` — the BFF is generator-agnostic; the OpenAPI spec is the contract.
 - `core/spring/pagination/` — JPA-agnostic pagination lib; not affected.
 - `core/react/` (Session 3's target directory) — the `<PaginatedTable>` component is generator-agnostic by design. The `fetchPage` contract `(PaginationRequest) => Promise<PaginationResponse<TRow>>` is unchanged. The plugin swap happens before Session 3 starts, so Session 3 lands directly on the new generator.
-- `atoll/` — no `atoll` directory in this repo. The original dev-log mentions `atoll-react-ui` and `atoll-react-lib` as the first two consumers, but those are in a different (sister) repo; only `examples/pagination/react-ui` is in this repo.
+- `atoll/` — no `atoll` directory in this repo. The original dev-log mentions `atoll-react-ui` and `atoll-react-lib` as the first two consumers, but those are in a different (sister) repo; only `examples/seashell-island/react-ui` is in this repo.
 
 ## Markdown reviewed (READMEs scanned per AGENTS.md §1)
 
 - `AGENTS.md` (root) — full (this turn + many prior turns)
 - `README.md` (root) — full (this turn)
 - `build-plugin/README.md` — full (this turn)
-- `examples/pagination/README.md` — full (this turn)
+- `examples/seashell-island/README.md` — full (this turn)
 - `dev-log/` — no `README.md` (per prior sessions' scans)
-- `examples/pagination/react-ui/` — no `README.md`
-- `examples/pagination/spring-service/` — no `README.md`
-- `examples/pagination/` (parent of `react-ui/`, `spring-service/`) — `README.md` (full)
+- `examples/seashell-island/react-ui/` — no `README.md`
+- `examples/seashell-island/spring-service/` — no `README.md`
+- `examples/seashell-island/` (parent of `react-ui/`, `spring-service/`) — `README.md` (full)
 - `core/` (parent of the new `core/react/pagination/`) — no `README.md` (per `ls -la core/` in prior sessions)
 - `core/spring/pagination/README.md` — full (read in pagination-table-skeleton.md session)
 - `core/spring/jpa/README.md` — pagination section (read in pagination-table-skeleton.md session)
@@ -107,14 +107,14 @@ the upstream bugs.
 2. **Drop the spec-stripper entirely.** The stripper exists to work around the Hey API TanStack plugin's crash. The new generator has no TanStack plugin and no equivalent crash; keeping the stripper is dead code. (The stripper could in principle be kept as a defensive measure, but defensive code without a triggering upstream bug is an active liability — it has to be maintained forever, and the Bug 8 test for the stripper already has a non-trivial `assertEquals(3, removed)` count that is specific to the Hey API plugin's behaviour.)
 3. **Move `@tanstack/react-query` to runtime deps.** Under the new generator, `useQuery` is a runtime dep, not a hand-rolled-wrapper dep. This is the smallest possible change to `package.json` and matches the npm convention.
 4. **Keep `<PaginatedTable>`'s `fetchPage` contract unchanged.** The plan's "the library is generator-agnostic" property is the load-bearing constraint; everything else can move.
-5. **Keep `examples/pagination/react-ui/src/HelloPanel.tsx`'s verification role** but rewrite the implementation. The end-to-end smoke (docker compose + bootRun + pnpm dev) still depends on the panel rendering; the implementation now uses `useQuery` instead of `useState`. The new shape is *smaller* than the current `useState` state machine.
+5. **Keep `examples/seashell-island/react-ui/src/HelloPanel.tsx`'s verification role** but rewrite the implementation. The end-to-end smoke (docker compose + bootRun + pnpm dev) still depends on the panel rendering; the implementation now uses `useQuery` instead of `useState`. The new shape is *smaller* than the current `useState` state machine.
 6. **No migration of `atoll-*` consumers in this session.** Those are in a different repo and the plugin's auto-provisioner will pick up the new generator on next build. The `openapi-ts.config.ts` → `openapi-typescript.config.ts` rename is the only consumer-facing change that requires manual action, and the new provisioner will write the new file when the old one is gone.
 
 ## Verification
 
 - `./gradlew :build-plugin:test` — 41 → ~20 tests; all green. The dropped tests' coverage moves to the new generator's end-to-end smoke.
-- `./gradlew :examples:pagination:spring-service:test` — unchanged; 5 tests, 0 failures.
-- A clean-clone end-to-end smoke: `docker compose up -d`, `./gradlew :examples:pagination:spring-service:bootRun`, `pnpm run dev` in `pagination/react-ui`, observe the grid render and `useQuery` lifecycle on the network tab. **The grid rendering is Session 4 work; Session 3a verifies only that `useQuery` works for the `hello()` call in `HelloPanel`.**
+- `./gradlew :examples:seashell-island:spring-service:test` — unchanged; 5 tests, 0 failures.
+- A clean-clone end-to-end smoke: `docker compose up -d`, `./gradlew :examples:seashell-island:spring-service:bootRun`, `pnpm run dev` in `pagination/react-ui`, observe the grid render and `useQuery` lifecycle on the network tab. **The grid rendering is Session 4 work; Session 3a verifies only that `useQuery` works for the `hello()` call in `HelloPanel`.**
 - `pnpm run generate:api` (the new shape: `openapi-typescript --config ./openapi-typescript.config.ts`) runs without crash on the BFF's stripped spec; emits `schemas.gen.ts` and `services.gen.ts` into `src/api/generated/default/`.
 - `pnpm run build` passes `tsc --noEmit` on the rewritten `HelloPanel.tsx`.
 
@@ -122,13 +122,13 @@ the upstream bugs.
 
 - Session 3 (the `core/react/pagination` library) — a separate session. Session 3a only swaps the generator and rewrites `HelloPanel.tsx`.
 - Session 4 (the `useSeashellPage` consumer) — a separate session. Session 3a's deliverable is a working `useQuery` shape for `HelloPanel`; `useSeashellPage` will follow the same pattern in Session 4.
-- Migration of any other `archipelago.react-openapi-client` consumer — there is exactly one (`examples/pagination/react-ui`) in this repo.
+- Migration of any other `archipelago.react-openapi-client` consumer — there is exactly one (`examples/seashell-island/react-ui`) in this repo.
 - Removal of the Bug 8 dev-log file — keep it as a historical record of the upstream bugs; the closing entry is the resolution pointer.
 
 ## Recommended next steps (post-Session-3a)
 
 - **Session 3 — `core/react/pagination` library** (the original plan's Session 3). The plan's design is unchanged; the library lands on a clean generator.
-- **Session 4 — `examples/pagination/react-ui` consumer** (the original plan's Session 4). The `useSeashellPage` hook becomes a one-liner around `useQuery` from `openapi-react-query`. The plan's verification gate (docker compose + bootRun + pnpm dev) is unchanged.
+- **Session 4 — `examples/seashell-island/react-ui` consumer** (the original plan's Session 4). The `useSeashellPage` hook becomes a one-liner around `useQuery` from `openapi-react-query`. The plan's verification gate (docker compose + bootRun + pnpm dev) is unchanged.
 - **Session 5 — verify, document, dev-log** (the original plan's Session 5). The plan's dev-log updates are unchanged; add a closing pointer to this Session 3a file.
 - **Post-Session-5 — file the upstream Bug 8 report** (the plan's deferred Bug 8 action). The findings 1/2/3 in `dev-log/misc/bug-8-tanstack-hooks-investigation.md` are still real upstream bugs in `@hey-api/openapi-ts`; this repo no longer uses that toolchain, but other projects will.
 
@@ -139,7 +139,7 @@ changes. Sources consulted this turn: the live plugin source
 (`build-plugin/src/main/groovy/com/archipelago/plugins/react/OpenApiClient{Support,Plugin,Config,Extension}.groovy`,
 `ApiClientSupport.groovy`), the test file
 (`OpenApiClientSupportTest.groovy`, 41 `@Test`s counted), the
-three consumer `package.json`s (`examples/pagination/react-ui/`,
+three consumer `package.json`s (`examples/seashell-island/react-ui/`,
 `atoll/atoll-react-ui/`, `atoll/atoll-react-lib/`), the existing
 `HelloPanel.tsx` / `openapi-ts.config.ts`, the npm pages for
 `openapi-typescript@7.13.0`, `openapi-fetch@0.17.0`,
@@ -172,11 +172,11 @@ decisions in particular).
 #### 1. "Exactly one consumer" is wrong about the repo, not just the plugin
 
 The plan says: *"There is exactly one
-(`examples/pagination/react-ui`) consumer in this repo"* and
+(`examples/seashell-island/react-ui`) consumer in this repo"* and
 *"the plugin's auto-provisioner will pick up the new generator
 on next build."* Repo reality (this turn):
 
-- `examples/pagination/react-ui/build.gradle` — **applies** `id
+- `examples/seashell-island/react-ui/build.gradle` — **applies** `id
   "archipelago.react-openapi-client"`. Plugin consumer.
 - `atoll/atoll-react-ui/package.json` — `"@hey-api/openapi-ts":
   "^0.66.0"` + `"generate:api": "openapi-ts -i
@@ -492,10 +492,10 @@ shape for `HelloPanel`"* — and `useQuery` is a runtime
 hook. The plan's "verify only that `useQuery` works for
 the `hello()` call in `HelloPanel`" needs a concrete path:
 
-- `docker compose up -d` in `examples/pagination/`
-- `./gradlew :examples:pagination:spring-service:bootRun`
+- `docker compose up -d` in `examples/seashell-island/`
+- `./gradlew :examples:seashell-island:spring-service:bootRun`
   (the BFF)
-- `pnpm run dev` in `examples/pagination/react-ui` (Vite
+- `pnpm run dev` in `examples/seashell-island/react-ui` (Vite
   dev server on :5173, BFF on :8080)
 - Open `http://localhost:5173/`, click "Call /api/hello",
   confirm in DevTools that:

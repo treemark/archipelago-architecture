@@ -26,7 +26,7 @@ out-of-band fix the user already applied in this turn
 
 This is a clean fix for the bean-name collision (Issue 1
 from Session 16): with no bundled-base `HelloController`,
-the consumer's `com.archipelago.pagination.example.web.HelloController`
+the consumer's `com.archipelago.seashell.example.web.HelloController`
 is the only class with that simple name, and there is no
 auto-scan-vs-manual-registration collision. The
 `consumer.` bean-name prefix I added in
@@ -176,7 +176,7 @@ A new private method `collectConsumerClassesForOpenApi(List<String> controllerFq
  * Types outside `controllerPackages` are ALSO included
  * if they appear in a method signature or class hierarchy
  * of an in-package type — this handles DTOs in
- * `com.archipelago.pagination.example.web` that reference
+ * `com.archipelago.seashell.example.web` that reference
  * framework types like `org.springframework.http.ResponseEntity`
  * (we DON'T need to include `ResponseEntity`; it's in the
  * bundled base's classpath; but we DO need to include a
@@ -216,7 +216,7 @@ Internal helpers (all in `SpringOpenApiBaseTask.groovy`):
 **What this looks like for the pagination example** (after
 the user's `HelloController` delete in the openAPI-service):
 
-Controller: `com.archipelago.pagination.example.web.HelloController`
+Controller: `com.archipelago.seashell.example.web.HelloController`
 - method `hello()` returns `HelloResponse`
 - `HelloResponse` is a nested record of `HelloController` —
   already covered by the same source set
@@ -278,14 +278,14 @@ we'd want it to match; the `consumer.` prefix in
 `StubbingOpenApiApplication.createStubbingContext`
 protects against the collision. The pagination example's
 `StubbingListableBeanFactory` etc. (in
-`com.archipelago.pagination.example.stubbing`) do NOT
+`com.archipelago.seashell.example.stubbing`) do NOT
 match the suffix filter and are no longer picked up by
 the scan. The transitive closure still finds them if
 any controller field references them (it doesn't, today,
 but the closure would handle that case correctly).
 
 For the pagination example, after the suffix filter is
-applied, the scan finds **1** class: `com.archipelago.pagination.example.web.HelloController`.
+applied, the scan finds **1** class: `com.archipelago.seashell.example.web.HelloController`.
 The transitive closure expands that to **2** files:
 `HelloController.class` + `HelloController$HelloResponse.class`. The
 child JVM classpath is: `<bundledJar>:<tempDirWith2Files>`.
@@ -402,7 +402,7 @@ green without any system-property belt:
 ```bash
 cd /Users/treemark/Development/git-repos/archipelago-architecture
 ./gradlew :build-plugin:jar --no-daemon
-./gradlew :examples:pagination:spring-service:generateOpenApiDocsStaticFromBase --no-daemon
+./gradlew :examples:seashell-island:spring-service:generateOpenApiDocsStaticFromBase --no-daemon
 ```
 
 Expected:
@@ -468,7 +468,7 @@ non-doc artifact from this conversation thread.
 | `examples/openAPI-service/build/libs/openAPI-service-0.0.1-main-SNAPSHOT.jar` | 2026-08-17 17:34 | Rebuilt via `:examples:openAPI-service:bootJar` to pick up the `--controller-classes-dir` parsing changes. |
 | `build-plugin/src/main/resources/openAPI-service-0.0.1-main-SNAPSHOT.jar` | 2026-08-17 17:34 | Re-copied from the rebuilt example fat jar (replaces the previously-copied jar from the user's earlier session-17 turn). |
 | `build-plugin/build/libs/*.jar` | 2026-08-17 17:35 | Rebuilt via `:build-plugin:jar` to pick up the `SpringOpenApiBaseTask` and `SpringOpenApiPlugin` source changes (and the re-copied bundled jar resource). |
-| `examples/pagination/spring-service/build/openapi-base/openapi.{json,yaml}` | 2026-08-17 17:35 | Produced by `:examples:pagination:spring-service:generateOpenApiDocsStaticFromBase`. The new classpath shape works end-to-end (no `NoClassDefFoundError` for JPA / Flyway / Hikari; scan + closure walk + temp dir + child JVM all ran green). The output spec has `paths.size() = 0` due to a pre-existing bean-registration bug in `StubbingOpenApiApplication.createStubbingContext` — see Session 18 first task in "Recommended next steps" below. |
+| `examples/seashell-island/spring-service/build/openapi-base/openapi.{json,yaml}` | 2026-08-17 17:35 | Produced by `:examples:seashell-island:spring-service:generateOpenApiDocsStaticFromBase`. The new classpath shape works end-to-end (no `NoClassDefFoundError` for JPA / Flyway / Hikari; scan + closure walk + temp dir + child JVM all ran green). The output spec has `paths.size() = 0` due to a pre-existing bean-registration bug in `StubbingOpenApiApplication.createStubbingContext` — see Session 18 first task in "Recommended next steps" below. |
 
 ## Recommended next steps (Session 18+)
 
@@ -499,7 +499,7 @@ When `StubbingOpenApiApplication.createStubbingContext` called `Class.forName(fq
 The diagnostic log line that nailed it:
 ```
 [diag] matching bean name = helloController
-[diag] bean class = com.archipelago.pagination.example.web.HelloController, role=0, beanClass=org.springframework.beans.factory.annotation.AnnotatedGenericBeanDefinition
+[diag] bean class = com.archipelago.seashell.example.web.HelloController, role=0, beanClass=org.springframework.beans.factory.annotation.AnnotatedGenericBeanDefinition
 [diag] class-level annotation types = []
 ```
 
@@ -529,10 +529,10 @@ The fix went through three iterations, all documented in the Session 18 chat log
 [diag] RequestMappingHandlerMapping: 7 handlers
 [diag]   handler: {GET [/api/hello]}
 [diag] getBeansWithAnnotation(RestController.class): 3 beans
-[diag]   bean: com.archipelago.pagination.example.web.HelloController -> com.archipelago.pagination.example.web.HelloController
+[diag]   bean: com.archipelago.seashell.example.web.HelloController -> com.archipelago.seashell.example.web.HelloController
 [diag] post-build OpenAPI.paths.size() = 1
 [diag]   path: /api/hello
-StubbingOpenApi: wrote /Users/treemark/Development/git-repos/archipelago-architecture/examples/pagination/spring-service/build/openapi-base/openapi.json and .../openapi.yaml
+StubbingOpenApi: wrote /Users/treemark/Development/git-repos/archipelago-architecture/examples/seashell-island/spring-service/build/openapi-base/openapi.json and .../openapi.yaml
 ```
 
 The generated `openapi.json` (OpenAPI 3.1.0) contains:
@@ -575,30 +575,30 @@ The generated `openapi.json` (OpenAPI 3.1.0) contains:
 | `examples/openAPI-service/src/main/java/com/archielago/openAPI/StubbingOpenApiApplication.java` | 2026-08-17 18:20 | Cleaned up the temporary in-`createStubbingContext` `[diag]` block (replaced the deeper diagnostic logging with a single info-level "registered consumer @RestController bean '{}' (lazy class resolve)" log line). The class-level Javadoc on `createStubbingContext` is updated to document the new registration path (Session 18 design). `printDiagnostics` is kept per the user's instruction. |
 | `build-plugin/src/main/resources/openAPI-service-0.0.1-main-SNAPSHOT.jar` | 2026-08-17 18:20 | Re-copied from the rebuilt example fat jar (now contains the Session 18 `createStubbingContext` change + the new `URLClassLoader.addURL` reflection call). |
 | `build-plugin/build/libs/*.jar` | 2026-08-17 18:20 | Rebuilt via `:build-plugin:jar` to pick up the `SpringOpenApiBaseTask` changes (the `--add-opens` JVM arg and the temp-dir-removed-from-`-cp` change). |
-| `examples/pagination/spring-service/build/openapi-base/openapi.{json,yaml}` | 2026-08-17 18:20 | Regenerated. **The spec is now populated.** `paths./api/hello.get` is present with `tags=["hello"]`, `summary`, `operationId`, and `responses.200.content."*/*".schema.$ref="#/components/schemas/HelloResponse"`. `components.schemas.HelloResponse` has the `message` and `service` properties. This is the first successful populated `openapi-base/` spec since the bundled-base task was introduced in Session 15. |
+| `examples/seashell-island/spring-service/build/openapi-base/openapi.{json,yaml}` | 2026-08-17 18:20 | Regenerated. **The spec is now populated.** `paths./api/hello.get` is present with `tags=["hello"]`, `summary`, `operationId`, and `responses.200.content."*/*".schema.$ref="#/components/schemas/HelloResponse"`. `components.schemas.HelloResponse` has the `message` and `service` properties. This is the first successful populated `openapi-base/` spec since the bundled-base task was introduced in Session 15. |
 | `dev-log/openapi-static-gen/openapi-static-gen-session-17-pickup.md` | 2026-08-17 18:20 | This Session 18 block. Documents the root cause (classloader mismatch), the three iteration attempts, the final fix (RootBeanDefinition with beanClassName + LaunchedClassLoader.addURL via reflection + temp dir removed from -cp + --add-opens JVM arg), the verification log lines, the lessons for Session 19+, the open follow-ons, and this change log table. |
 
 ## Summary (Session 17 implementation pass)
 
 The implementation pass landed all five Session 17 code changes end-to-end. The child JVM's classpath is now exactly the bundled base fat jar + a temp directory containing only the consumer's controller + DTO + supertype `.class` files; the JPA / Flyway / Hikari autoconfig classes are not on the classpath at all, so the Session 16 system-property belt is gone. A new `--controller-classes-dir <path>` CLI arg on the child JVM lets `StubbingOpenApiApplication` know where the temp dir lives (logging it at startup for diagnostic visibility; the JVM's app classloader finds the `.class` files via the `-cp <tempDir>` entry the parent task set).
 
-For the pagination example, the transitive-closure walk produces exactly the 2 files the design predicted: `HelloController.class` and `HelloController$HelloResponse.class`. The `openAPI-service-0.0.1-main-SNAPSHOT.jar` was rebuilt and copied to `build-plugin/src/main/resources/`; the `build-plugin:jar` was rebuilt; and `./gradlew :examples:pagination:spring-service:generateOpenApiDocsFromBase` ran green (BUILD SUCCESSFUL) with the new classpath shape and no system-property belt.
+For the pagination example, the transitive-closure walk produces exactly the 2 files the design predicted: `HelloController.class` and `HelloController$HelloResponse.class`. The `openAPI-service-0.0.1-main-SNAPSHOT.jar` was rebuilt and copied to `build-plugin/src/main/resources/`; the `build-plugin:jar` was rebuilt; and `./gradlew :examples:seashell-island:spring-service:generateOpenApiDocsFromBase` ran green (BUILD SUCCESSFUL) with the new classpath shape and no system-property belt.
 
 ### What worked (verified by the end-to-end run)
 
 - `SpringOpenApiBaseTask: extracted bundled jar (31 MB) to /var/folders/.../openapi-service-base-XXXX.jar` — the temp-jar extraction path.
-- `SpringOpenApiBaseTask: matched 1 @RestController class(es) in packages [com.archipelago.pagination.example]: com.archipelago.pagination.example.web.HelloController` — the package-restricted + name-suffix scan.
+- `SpringOpenApiBaseTask: matched 1 @RestController class(es) in packages [com.archipelago.seashell.example]: com.archipelago.seashell.example.web.HelloController` — the package-restricted + name-suffix scan.
 - `SpringOpenApiBaseTask: transitive closure for controllers produced 2 .class file(s)` and `SpringOpenApiBaseTask: wrote 2 .class file(s) to /var/folders/.../openapi-service-classes-XXXX` — the closure walk + temp-dir write.
 - `StubbingOpenApiApplication: consumer classpath dir = /var/folders/.../openapi-service-classes-XXXX` — the new `--controller-classes-dir` arg flowed through.
 - `Started StubbingOpenApiApplication in 1.288 seconds` — no `NoClassDefFoundError` for JPA / Flyway / Hikari (they're not on the classpath).
-- `StubbingOpenApiApplication: registered consumer @RestController bean 'consumer.com.archipelago.pagination.example.web.HelloController'` — the bean registration path in `createStubbingContext` runs (the `consumer.` bean name is the defensive prefix from Session 16, which is now belt-and-suspenders since the openAPI-service has no controllers of its own).
+- `StubbingOpenApiApplication: registered consumer @RestController bean 'consumer.com.archipelago.seashell.example.web.HelloController'` — the bean registration path in `createStubbingContext` runs (the `consumer.` bean name is the defensive prefix from Session 16, which is now belt-and-suspenders since the openAPI-service has no controllers of its own).
 
 ### What didn't work — and the follow-on for Session 18
 
 The diagnostic still reports `paths.size() = 0` in `build/openapi-base/openapi.json`. The cause is NOT in any of the Session 17 changes — it's a follow-on bug in the **pre-existing** `createStubbingContext` bean registration path:
 
 - `[diag] RequestMappingHandlerMapping: 6 handlers` — none of them is `{GET [/api/hello]}`; only Springdoc's own `/swagger-ui.html`, `/v3/api-docs`, `/v3/api-docs/swagger-config`, `/v3/api-docs.yaml`, and `/error` (x 2).
-- `[diag] getBeansWithAnnotation(RestController.class): 2 beans` — only `openApiResource` and `swaggerConfigResource`. The `consumer.com.archipelago.pagination.example.web.HelloController` bean is NOT in the set.
+- `[diag] getBeansWithAnnotation(RestController.class): 2 beans` — only `openApiResource` and `swaggerConfigResource`. The `consumer.com.archipelago.seashell.example.web.HelloController` bean is NOT in the set.
 
 The bean IS instantiated (the log line proves that) and its class IS `HelloController` (which is annotated with `@RestController`). But Spring's `findAnnotationOnBean` path on `RequestMappingHandlerMapping` and `getBeansWithAnnotation` doesn't see the `@RestController` metadata on the manually-registered `RootBeanDefinition`. This is a Spring annotation-post-processor limitation on the low-level `registerBeanDefinition` path that `createStubbingContext` uses. Spring's normal `@ComponentScan` / `AnnotatedBeanDefinitionReader` path runs the `ConfigurationClassPostProcessor` and `AnnotationConfigUtils` machinery that wires the annotation metadata; the `registerBeanDefinition` path bypasses that.
 
@@ -668,8 +668,8 @@ Session 1-10 consumer-classpath story as historical-only.
   (Session 5 control-arm of the stubbing-factory
   experiment — also dead now that the consumer-classpath
   variant is gone):
-  - `examples/pagination/spring-service/src/main/java/com/archipelago/pagination/example/StubbingExampleApplication.java`
-  - `examples/pagination/spring-service/src/main/java/com/archipelago/pagination/example/stubbing/`
+  - `examples/seashell-island/spring-service/src/main/java/com/archipelago/pagination/example/StubbingExampleApplication.java`
+  - `examples/seashell-island/spring-service/src/main/java/com/archipelago/pagination/example/stubbing/`
     (the 4 `Stubbing*` files)
   - `examples/hello/spring-service/src/main/java/com/archpelago/example/hello/beanfactory/StubbingListableBeanFactory.java`
 - **Build-plugin `compileOnly` deps dropped** (no
@@ -737,17 +737,17 @@ Session 1-10 consumer-classpath story as historical-only.
 $ ./gradlew :build-plugin:jar
 BUILD SUCCESSFUL in 12s
 
-$ ./gradlew :examples:pagination:spring-service:generateOpenApi
-> Task :examples:pagination:spring-service:generateOpenApi
+$ ./gradlew :examples:seashell-island:spring-service:generateOpenApi
+> Task :examples:seashell-island:spring-service:generateOpenApi
 SpringOpenApiBaseTask: extracted bundled jar (31102706 bytes) to /var/folders/.../openapi-service-base-XXXX.jar
-SpringOpenApiBaseTask: matched 1 @RestController class(es) in packages [com.archipelago.pagination.example]: com.archipelago.pagination.example.web.HelloController
+SpringOpenApiBaseTask: matched 1 @RestController class(es) in packages [com.archipelago.seashell.example]: com.archipelago.seashell.example.web.HelloController
 SpringOpenApiBaseTask: transitive closure for controllers produced 2 .class file(s)
 SpringOpenApiBaseTask: wrote 2 .class file(s) to /var/folders/.../openapi-service-classes-XXXX
-[main] INFO c.a.openAPI.StubbingOpenApiApplication -- registered consumer @RestController bean 'com.archipelago.pagination.example.web.HelloController' (lazy class resolve)
+[main] INFO c.a.openAPI.StubbingOpenApiApplication -- registered consumer @RestController bean 'com.archipelago.seashell.example.web.HelloController' (lazy class resolve)
 [diag] RequestMappingHandlerMapping: 7 handlers
 [diag]   handler: {GET [/api/hello]}
 [diag] getBeansWithAnnotation(RestController.class): 3 beans
-[diag]   bean: com.archipelago.pagination.example.web.HelloController
+[diag]   bean: com.archipelago.seashell.example.web.HelloController
 [diag] post-build OpenAPI.paths.size() = 1
 [diag]   path: /api/hello
 StubbingOpenApi: wrote build/openapi/openapi.json and build/openapi/openapi.yaml
@@ -762,7 +762,7 @@ including the consumer's `HelloController`, and a
 populated `paths./api/hello.get` with the
 `HelloResponse` schema component.
 
-`./gradlew :examples:pagination:spring-service:compileTestJava`
+`./gradlew :examples:seashell-island:spring-service:compileTestJava`
 also passes (the pagination test still compiles
 without the deleted `Stubbing*` files; the test
 classpath uses `mockito-core` via
@@ -832,18 +832,18 @@ React side.
 | `build-plugin/src/main/java/com/archipelago/plugins/spring/StubbingWebApplicationContext.java` | 2026-08-17 18:47 | Deleted (was only used by the deleted `SpringOpenApiMain`). |
 | `build-plugin/src/main/java/com/archipelago/plugins/spring/StubbingDataSource.java` | 2026-08-17 18:47 | Deleted (was only used by the deleted `StubbingListableBeanFactory`). |
 | `build-plugin/src/main/java/com/archipelago/plugins/spring/StubbingConnection.java` | 2026-08-17 18:47 | Deleted (was only used by the deleted `StubbingDataSource`). |
-| `examples/pagination/spring-service/src/main/java/com/archipelago/pagination/example/StubbingExampleApplication.java` | 2026-08-17 18:48 | Deleted (Session 5 control-arm of the stubbing-factory experiment). |
-| `examples/pagination/spring-service/src/main/java/com/archipelago/pagination/example/stubbing/` | 2026-08-17 18:48 | Deleted (4 files: `StubbingListableBeanFactory`, `StubbingServletWebApplicationContext`, `StubbingDataSource`, `StubbingConnection`). All dead now that the consumer-classpath variant is gone. |
+| `examples/seashell-island/spring-service/src/main/java/com/archipelago/pagination/example/StubbingExampleApplication.java` | 2026-08-17 18:48 | Deleted (Session 5 control-arm of the stubbing-factory experiment). |
+| `examples/seashell-island/spring-service/src/main/java/com/archipelago/pagination/example/stubbing/` | 2026-08-17 18:48 | Deleted (4 files: `StubbingListableBeanFactory`, `StubbingServletWebApplicationContext`, `StubbingDataSource`, `StubbingConnection`). All dead now that the consumer-classpath variant is gone. |
 | `examples/hello/spring-service/src/main/java/com/archpelago/example/hello/beanfactory/StubbingListableBeanFactory.java` | 2026-08-17 18:48 | Deleted (was only used by the Session 1-10 control arm; never wired into the hello example's actual application path). |
-| `examples/pagination/spring-service/build.gradle` | 2026-08-17 18:49 | Dropped `mainClass` from the `staticOpenApi` block. Dropped the `mockito-core:5.14.2` `implementation` dep and the `spring-test:6.2.6` `runtimeOnly` dep (both were only for the deleted `StubbingListableBeanFactory`). Plugin comment now references the new task name and the Session 17-19 dev-log entries. |
+| `examples/seashell-island/spring-service/build.gradle` | 2026-08-17 18:49 | Dropped `mainClass` from the `staticOpenApi` block. Dropped the `mockito-core:5.14.2` `implementation` dep and the `spring-test:6.2.6` `runtimeOnly` dep (both were only for the deleted `StubbingListableBeanFactory`). Plugin comment now references the new task name and the Session 17-19 dev-log entries. |
 | `examples/hello/spring-service/build.gradle` | 2026-08-17 18:50 | Dropped the `mockito-core:5.14.2` `api` dep. Updated the openapi-plugin comment to reference the new task name (`generateOpenApi`) and the Session 19 dev-log entry. |
 | `examples/openAPI-service/build/libs/openAPI-service-0.0.1-main-SNAPSHOT.jar` | 2026-08-17 18:41 | Rebuilt (no source changes in the openAPI-service module — the rebuild was a force-clean to ensure the bundled jar matches the current source). |
 | `build-plugin/src/main/resources/openAPI-service-0.0.1-main-SNAPSHOT.jar` | 2026-08-17 18:41 | Re-copied from the rebuilt example fat jar (replaces the previously-copied jar from the Session 17-18 work). |
 | `build-plugin/build/libs/*.jar` | 2026-08-17 18:42 | Rebuilt via `:build-plugin:jar` to pick up the `SpringOpenApiPlugin` rename, the dead-source deletion, the dep cleanup, and the re-copied bundled jar resource. |
-| `examples/pagination/spring-service/build/openapi/openapi.json` | 2026-08-17 18:42 | Regenerated by the new `generateOpenApi` task. Identical content to the Session 18 `openapi-base/` output (same `paths./api/hello.get`, same `components.schemas.HelloResponse`) but now lives at the canonical `build/openapi/` path. |
-| `examples/pagination/spring-service/build/openapi/openapi.yaml` | 2026-08-17 18:42 | Regenerated. YAML form of the same spec. |
-| `examples/pagination/spring-service/build/openapi-base/` | 2026-08-17 18:42 | Removed (the old `openapi-base/` dir is no longer generated; the pre-Session 19 output from the Session 18 work was on disk and was deleted as part of the build-dir cleanup). |
-| `examples/pagination/spring-service/build/openapi-control/` | 2026-08-17 18:42 | Removed (the Session 5 control-arm `generateOpenApiDocsStaticControl` task was deleted in Session 16; the on-disk output from that earlier session was deleted as part of the build-dir cleanup). |
+| `examples/seashell-island/spring-service/build/openapi/openapi.json` | 2026-08-17 18:42 | Regenerated by the new `generateOpenApi` task. Identical content to the Session 18 `openapi-base/` output (same `paths./api/hello.get`, same `components.schemas.HelloResponse`) but now lives at the canonical `build/openapi/` path. |
+| `examples/seashell-island/spring-service/build/openapi/openapi.yaml` | 2026-08-17 18:42 | Regenerated. YAML form of the same spec. |
+| `examples/seashell-island/spring-service/build/openapi-base/` | 2026-08-17 18:42 | Removed (the old `openapi-base/` dir is no longer generated; the pre-Session 19 output from the Session 18 work was on disk and was deleted as part of the build-dir cleanup). |
+| `examples/seashell-island/spring-service/build/openapi-control/` | 2026-08-17 18:42 | Removed (the Session 5 control-arm `generateOpenApiDocsStaticControl` task was deleted in Session 16; the on-disk output from that earlier session was deleted as part of the build-dir cleanup). |
 | `dev-log/openapi-static-gen/openapi-static-gen-session-17-pickup.md` | 2026-08-17 18:55 | This Session 19 block. Documents the rename, the deletion of the consumer-classpath variant, the build-plugin dep cleanup, the pagination + hello example `build.gradle` cleanup, and the openapi-static-gen-poc-pickup.md update pointing future readers at the bundled-base path as the recommended approach. |
 | `dev-log/openapi-static-gen/openapi-static-gen-poc-pickup.md` | 2026-08-17 18:55 | Updated. Added a "Status note (Session 19, 2026-08-17)" section at the top: the Sessions 1-10 consumer-classpath design documented in this file is now historical; the bundled-base path (`dev-log/openapi-static-gen/openapi-hello-base-approach.md` Sessions 11-14 + `dev-log/openapi-static-gen/openapi-static-gen-session-17-pickup.md` Sessions 17-19) is the sole recommended approach. The two stubbing files referenced in the body of the doc (the pagination + openAPI-service local copies) are not deleted — the pagination's `stubbing/` package was deleted in this session (its `Stubbing*` files were dead). The build-plugin's `Stubbing*` copies + `SpringOpenApiMain` are also deleted (see Session 19 change-log table above). |
 

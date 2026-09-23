@@ -4,7 +4,7 @@
 
 A `./gradlew assemble` from the repo root fails with
 `NoClassDefFoundError: org/springframework/data/repository/config/RepositoryConfigurationSource`
-inside the `:examples:pagination:spring-service:generateOpenApi` task.
+inside the `:examples:seashell-island:spring-service:generateOpenApi` task.
 Reproduces on a clean `main` (HEAD = `e9d7a90 reorganizing the dev-log`)
 with **no uncommitted changes** — i.e. the failure is pre-existing
 and is **not caused by the forms work in
@@ -19,7 +19,7 @@ session's dev-log). The fix is its own session.
 ## What fails
 
 ```
-> Task :examples:pagination:spring-service:generateOpenApi FAILED
+> Task :examples:seashell-island:spring-service:generateOpenApi FAILED
 
 Caused by: java.lang.NoClassDefFoundError: org/springframework/data/repository/config/RepositoryConfigurationSource
     at java.base/java.lang.Class.getDeclaredConstructors0(Native Method) ~[na:na]
@@ -83,7 +83,7 @@ where the NoClassDefFoundError surfaces.
 
 Session 20 verified the fix with:
 
-- `./gradlew :examples:pagination:spring-service:generateOpenApi`
+- `./gradlew :examples:seashell-island:spring-service:generateOpenApi`
   → runs to completion
 - `./gradlew assemble` → did **not** run; session 20's verification
   was scoped to the single task that motivated the fix.
@@ -118,7 +118,7 @@ git rev-parse HEAD   # e9d7a90 reorganizing the dev-log
 ./gradlew assemble
 
 # Expected: BUILD FAILED in ~18s
-# Failing task: :examples:pagination:spring-service:generateOpenApi
+# Failing task: :examples:seashell-island:spring-service:generateOpenApi
 # Stack: NoClassDefFoundError → ClassNotFoundException for
 #        org.springframework.data.repository.config.RepositoryConfigurationSource
 ```
@@ -186,9 +186,9 @@ A focused fix session, not a cleanup. The next agent should:
    repo root. Every task in the polyglot chain must succeed:
    - `:core:react:form:buildReactLib` (TypeScript build)
    - `:core:react:form:pnpmTest` (Vitest, 24/24)
-   - `:examples:pagination:spring-service:generateOpenApi`
+   - `:examples:seashell-island:spring-service:generateOpenApi`
      (the task that surfaced the failure)
-   - `:examples:pagination:react-ui:generateTsClient` (the
+   - `:examples:seashell-island:react-ui:generateTsClient` (the
      consumer's TypeScript SDK regen)
    - The `:core:spring:form:compileJava` chain (unaffected,
      sanity check)
@@ -232,7 +232,7 @@ A focused fix session, not a cleanup. The next agent should:
 
 - **Why is the assemble-polyglot path untested end-to-end
   since session 20?** Likely because the dev workflow
-  documented in `examples/pagination/README.md` uses
+  documented in `examples/seashell-island/README.md` uses
   `:buildReactLib` + `:generateOpenApi` + `:generateTsClient`
   as the surface, not `./gradlew assemble`. The bundled-base
   child JVM is only loaded by `generateOpenApi`, and the
@@ -279,7 +279,7 @@ A focused fix session, not a cleanup. The next agent should:
 - `dev-log/forms/2026-08-29-react-renderer-registry.md` — full
   (the forms session's dev-log; this pickup is cross-referenced
   from its "Adjacent issues observed" section)
-- `examples/pagination/README.md` — head 50 lines
+- `examples/seashell-island/README.md` — head 50 lines
   (cross-check that the documented dev workflow is
   `buildReactLib` + `generateOpenApi` + `generateTsClient`,
   not `./gradlew assemble`)
@@ -416,10 +416,10 @@ the synthetic-stub does not neutralise.
 ```
 ERROR ... UnsatisfiedDependencyException: Error
 creating bean with name
-'com.archipelago.pagination.example.form.ShellFormController':
+'com.archipelago.seashell.example.form.ShellFormController':
 Unsatisfied dependency expressed through constructor
 parameter 0: No qualifying bean of type
-'com.archipelago.pagination.example.form.ShellFormService'
+'com.archipelago.seashell.example.form.ShellFormService'
 available: expected at least 1 bean which qualifies as
 autowire candidate. Dependency annotations: {}
 ```
@@ -514,7 +514,7 @@ investigated and reached a more nuanced conclusion:
   empirically: with the synthetic fix in place but the
   `application.properties` exclusion deleted, the JPA
   autoconfig failure (`NoClassDefFoundError: ...AnnotationRepositoryConfigurationSource`)
-  still reproduces on `./gradlew :examples:pagination:spring-service:generateOpenApi`.
+  still reproduces on `./gradlew :examples:seashell-island:spring-service:generateOpenApi`.
   The bundled fat jar's classpath contains
   `spring-boot-autoconfigure-3.4.5.jar` (with
   `JpaRepositoriesAutoConfiguration`) regardless of what

@@ -60,7 +60,7 @@ public class ConsumerClosureWalkerTest {
 
     /** Path from the build-plugin working dir to the example's compiled classes. */
     private static final String EXAMPLE_CLASSES_DIR =
-        "../examples/pagination/spring-service/build/classes/java/main";
+        "../examples/seashell-island/spring-service/build/classes/java/main";
 
     /** Path from the build-plugin working dir to the pagination library jar. */
     private static final String PAGINATION_LIB_JAR =
@@ -68,7 +68,7 @@ public class ConsumerClosureWalkerTest {
 
     /** Controller package prefix — same value the example sets in its build.gradle. */
     private static final List<String> CONTROLLER_PACKAGES =
-        Collections.singletonList("com.archipelago.pagination.example");
+        Collections.singletonList("com.archipelago.seashell.example");
 
     private File exampleClassesDir;
     private File paginationLibJar;
@@ -86,7 +86,7 @@ public class ConsumerClosureWalkerTest {
         // ./gradlew test` alone would skip it.
         Assume.assumeTrue(
             "Example classes not built at " + exampleClassesDir
-                + " — run ./gradlew :examples:pagination:spring-service:compileJava first",
+                + " — run ./gradlew :examples:seashell-island:spring-service:compileJava first",
             exampleClassesDir.isDirectory());
         Assume.assumeTrue(
             "Pagination library jar not built at " + paginationLibJar
@@ -150,15 +150,15 @@ public class ConsumerClosureWalkerTest {
         assertTrue(
             "Closure must include HelloController",
             containsSuffix(closure,
-                "com/archipelago/pagination/example/web/HelloController.class"));
+                "com/archipelago/seashell/example/web/HelloController.class"));
         assertTrue(
             "Closure must include ShellPaginationController",
             containsSuffix(closure,
-                "com/archipelago/pagination/example/shell/ShellPaginationController.class"));
+                "com/archipelago/seashell/example/shell/ShellPaginationController.class"));
         assertTrue(
             "Closure must include ShellFormController",
             containsSuffix(closure,
-                "com/archipelago/pagination/example/form/ShellFormController.class"));
+                "com/archipelago/seashell/example/form/ShellFormController.class"));
     }
 
     /**
@@ -174,9 +174,9 @@ public class ConsumerClosureWalkerTest {
         Collections.sort(normalised);
         assertEquals(
             "Expected exactly 3 @RestController classes in the pagination example",
-            "[com.archipelago.pagination.example.form.ShellFormController, "
-                + "com.archipelago.pagination.example.shell.ShellPaginationController, "
-                + "com.archipelago.pagination.example.web.HelloController]",
+            "[com.archipelago.seashell.example.form.ShellFormController, "
+                + "com.archipelago.seashell.example.shell.ShellPaginationController, "
+                + "com.archipelago.seashell.example.web.HelloController]",
             normalised.toString());
     }
 

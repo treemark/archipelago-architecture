@@ -110,7 +110,7 @@ The React library's MUI-side translation:
 
 The example's consumer:
 
-- `examples/pagination/react-ui/src/PaginationTableDemo.tsx` —
+- `examples/seashell-island/react-ui/src/PaginationTableDemo.tsx` —
   adds a `useState('')` for the search input, passes
   `searchText` and `onSearchTextChange` to
   `<PaginatedTable>`, and updates the caption to mention
@@ -120,7 +120,7 @@ The verification log (3 test runs, all green):
 
 - `./gradlew :core:spring:pagination:test :core:spring:jpa:test`
   — Java unit tests (no Docker), green, 16 tasks.
-- `./gradlew :examples:pagination:spring-service:test` —
+- `./gradlew :examples:seashell-island:spring-service:test` —
   Java IT (Testcontainers Postgres), green, 23s, all 8
   tests including the 3 new `searchText` cases pass.
 - `./gradlew :core:react:pagination:test` — Vitest via
@@ -129,8 +129,8 @@ The verification log (3 test runs, all green):
   including 1 new debounce case).
 - `./gradlew :core:react:pagination:buildReactLib` —
   `tsc` build, green, 2s.
-- `./gradlew :examples:pagination:spring-service:generateOpenApi
-  :examples:pagination:react-ui:generateTsClient` —
+- `./gradlew :examples:seashell-island:spring-service:generateOpenApi
+  :examples:seashell-island:react-ui:generateTsClient` —
   OpenAPI spec + consumer SDK regenerate, green, 3s.
   The generated `types.gen.ts` now includes
   `searchText?: string;` in the `PaginationRequest`
@@ -185,7 +185,7 @@ The verification log (3 test runs, all green):
 |------|-----------|---------------|
 | `core/react/pagination/src/test/adapter.test.ts` | 4 | `searchText` pass-through, trim, drop-on-empty/whitespace, coexists-with-`filterCriteria` (AND-composition pin) |
 | `core/react/pagination/src/test/PaginatedTable.test.tsx` | 1 | Real-timer debounce re-fires `fetchPage` after 250 ms (see "Test follow-ups" below) |
-| `examples/pagination/spring-service/src/test/java/.../shell/ShellPaginationControllerIT.java` | 3 | `searchText` filters via the color OR-arm (50 Tan shells), `searchText + filterCriteria` AND-compose (intersection = 50), `FilterCriteria{column: "searchText"}` returns 400 |
+| `examples/seashell-island/spring-service/src/test/java/.../shell/ShellPaginationControllerIT.java` | 3 | `searchText` filters via the color OR-arm (50 Tan shells), `searchText + filterCriteria` AND-compose (intersection = 50), `FilterCriteria{column: "searchText"}` returns 400 |
 
 The `OperatorPredicatesTest` was deliberately not
 extended in this session — the `searchText` resolver
@@ -282,20 +282,20 @@ which already has the `LIKE`-escape + case-insensitivity
 | `core/spring/pagination/src/main/java/com/archipelago/core/pagination/model/PaginationRequest.java` | 2026-08-28 12:50 | New `String searchText;` field; Javadoc describes the AND-composition with `filterCriteria` and the no-clause-on-empty semantics |
 | `core/spring/jpa/src/main/java/com/archipelago/core/jpa/specification/ColumnResolver.java` | 2026-08-28 12:50 | New abstract method `toSearchTextPredicate(Root, CriteriaBuilder, String)`; Javadoc explains the framework-owns-AND/resolver-owns-OR split |
 | `core/spring/jpa/src/main/java/com/archipelago/core/jpa/mapper/JpaPaginationMapper.java` | 2026-08-28 12:50 | New four-argument `toSpecification` overload; existing three-argument overload becomes a thin delegate for back-compat; new overload composes the per-criterion `Specification` with the `searchText` OR-clause via `Specification.and(...)`; null/blank `searchText` is treated as "no searchText clause" |
-| `examples/pagination/spring-service/src/main/java/com/archipelago/pagination/example/shell/ShellRowColumnResolver.java` | 2026-08-28 12:50 | `SUPPORTED` set gains `"searchText"`; new `applySearchText(cb, root, value)` helper OR-fans across `species` / `color` / joined `beach.name`; `toPredicate` switch's `case "searchText"` throws a clear "use the searchText request field" error for defense-in-depth |
-| `examples/pagination/spring-service/src/main/java/com/archipelago/pagination/example/shell/ShellPaginationController.java` | 2026-08-28 12:50 | One-line diff: pass `request.getSearchText()` to the new `JpaPaginationMapper.toSpecification` overload |
+| `examples/seashell-island/spring-service/src/main/java/com/archipelago/pagination/example/shell/ShellRowColumnResolver.java` | 2026-08-28 12:50 | `SUPPORTED` set gains `"searchText"`; new `applySearchText(cb, root, value)` helper OR-fans across `species` / `color` / joined `beach.name`; `toPredicate` switch's `case "searchText"` throws a clear "use the searchText request field" error for defense-in-depth |
+| `examples/seashell-island/spring-service/src/main/java/com/archipelago/pagination/example/shell/ShellPaginationController.java` | 2026-08-28 12:50 | One-line diff: pass `request.getSearchText()` to the new `JpaPaginationMapper.toSpecification` overload |
 | `core/react/pagination/src/adapter.ts` | 2026-08-28 12:50 | `PaginationRequest` interface gains `searchText?: string;`; `muiPaginationToRequest` gains 5th `searchText?: string` parameter that is trimmed and placed on the request when non-empty; header docstring extended with a Session C block |
 | `core/react/pagination/src/PaginatedTable.tsx` | 2026-08-28 12:50 | Three new optional props (`searchText`, `onSearchTextChange`, `searchTextDebounceMs`); internal debounce `useEffect` (250 ms default, `0` to disable); opt-in `<div class="paginated-table__search">` with `<input type="search" aria-label="Search">` renders above the grid; `useEffect` dep array gains `debouncedSearchText` |
 | `core/react/pagination/src/test/adapter.test.ts` | 2026-08-28 12:50 | 4 new `it(...)` cases: `searchText` pass-through, trim, drop-on-empty/whitespace, coexists-with-`filterCriteria` |
 | `core/react/pagination/src/test/PaginatedTable.test.tsx` | 2026-08-28 12:50 | 1 new `it(...)` case: real-timer debounce re-fires `fetchPage` after 250 ms (fake-timer variant timed out; see "Test follow-ups") |
-| `examples/pagination/spring-service/src/test/java/.../shell/ShellPaginationControllerIT.java` | 2026-08-28 12:50 | 3 new `it(...)` cases: `searchText` filters via the color OR-arm (50 Tan shells), `searchText + filterCriteria` AND-compose (intersection = 50), `FilterCriteria{column: "searchText"}` returns 400 |
+| `examples/seashell-island/spring-service/src/test/java/.../shell/ShellPaginationControllerIT.java` | 2026-08-28 12:50 | 3 new `it(...)` cases: `searchText` filters via the color OR-arm (50 Tan shells), `searchText + filterCriteria` AND-compose (intersection = 50), `FilterCriteria{column: "searchText"}` returns 400 |
 | `core/spring/pagination/README.md` | 2026-08-28 12:50 | Wire-shape bullet updated to include `searchText`; new "`searchText` (type-ahead, Session C)" sub-bullet under "Filter" describes the OR-fan-out + AND-composition rule + debounce |
 | `core/spring/jpa/README.md` | 2026-08-28 12:50 | `JpaPaginationMapper` row updated to mention the four-argument `searchText` overload |
 | `core/react/pagination/README.md` | 2026-08-28 12:50 | Public-surface table updated for the new `searchText` props + `muiPaginationToRequest`'s 5th arg; new "searchText" translation-rule bullet describes the debounce + AND-composition |
-| `examples/pagination/react-ui/src/PaginationTableDemo.tsx` | 2026-08-28 12:50 | `useState('')` for the search input; passes `searchText` + `onSearchTextChange` to `<PaginatedTable>`; caption updated |
-| `examples/pagination/spring-service/build/openapi/openapi.yaml` | 2026-08-28 12:57 | Regenerated by `generateOpenApi`; `PaginationRequest` schema now includes `searchText: type: string` |
-| `examples/pagination/react-ui/src/api/generated/default/types.gen.ts` | 2026-08-28 12:57 | Regenerated by `generateTsClient`; `PaginationRequest` type now includes `searchText?: string;` |
-| `examples/pagination/react-ui/src/api/generated/default/default.d.ts` | 2026-08-28 12:57 | Regenerated; `PostPageData.body` now includes `searchText?: string;` |
+| `examples/seashell-island/react-ui/src/PaginationTableDemo.tsx` | 2026-08-28 12:50 | `useState('')` for the search input; passes `searchText` + `onSearchTextChange` to `<PaginatedTable>`; caption updated |
+| `examples/seashell-island/spring-service/build/openapi/openapi.yaml` | 2026-08-28 12:57 | Regenerated by `generateOpenApi`; `PaginationRequest` schema now includes `searchText: type: string` |
+| `examples/seashell-island/react-ui/src/api/generated/default/types.gen.ts` | 2026-08-28 12:57 | Regenerated by `generateTsClient`; `PaginationRequest` type now includes `searchText?: string;` |
+| `examples/seashell-island/react-ui/src/api/generated/default/default.d.ts` | 2026-08-28 12:57 | Regenerated; `PostPageData.body` now includes `searchText?: string;` |
 | `dev-log/pagination/pagination-end-to-end-plan.md` | 2026-08-28 12:58 | The "Type-ahead `searchText` virtual column" item (line 503-512) flipped to "SHIPPED in Session C of the three-session plan" with a pointer to this dev-log |
 | `dev-log/pagination/pagination-filter-spec-session-a.md` | 2026-08-28 12:58 | One-line pointer to this dev-log appended at the end of "Recommended next steps" |
 | `dev-log/pagination/pagination-filter-spec-session-b.md` | 2026-08-28 12:58 | One-line pointer to this dev-log appended at the end of "Recommended next steps" |

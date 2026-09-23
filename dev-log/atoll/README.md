@@ -35,10 +35,17 @@ scaffolding phase through samples planning.
   strips `examples/` references from `core/` source per the
   consumer-isolation principle. Acceptance criterion:
   `grep -r 'examples/' core/` returns zero hits.
-- `atoll-seashell-island-rename-plan.md` — Session 2 plan
-  (stub): renames `examples/pagination/` to
-  `examples/seashell-island/`, migrates Java packages, updates
-  Maven coordinates, fixes the `build-plugin/` test path.
+- `atoll-seashell-island-rename-plan.md` — Session 2
+  (Executed 2026-09-23): renames `examples/pagination/`
+  to `examples/seashell-island/`, migrates Java packages
+  (`com.archipelago.pagination.example.*` →
+  `com.archipelago.seashell.example.*`), updates Gradle
+  coordinates (`examples:pagination:*` →
+  `examples:seashell-island:{spring-service,react-ui}`),
+  fixes the `build-plugin/` test paths, renames compose
+  runtime names, and regenerates the OpenAPI + React
+  client. Build (compileJava + Testcontainers IT) and
+  `build-plugin:test` (119 tests) pass.
 - `atoll-pacific-atoll-restructure-plan.md` — Session 3 plan
   (stub): moves the `atoll/` root directory to
   `examples/pacific-atoll/`, deletes empty `*-lib/`

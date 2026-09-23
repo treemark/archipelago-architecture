@@ -278,7 +278,7 @@ own supertype). The 3 controllers and 6 of the
 
 ## End-to-end validation
 
-`./gradlew :examples:pagination:spring-service:generateOpenApi`
+`./gradlew :examples:seashell-island:spring-service:generateOpenApi`
 succeeds. The child JVM starts, the 3 controllers
 are registered as lazy beans, the
 `RequestMappingHandlerMapping` discovers 8

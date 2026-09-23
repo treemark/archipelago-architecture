@@ -135,7 +135,7 @@ public final class ClasspathPaths {
      * first, then jar entry lookup. Returns null if not found.
      *
      * <p>Inner-class FQCNs like
-     * {@code com.archipelago.pagination.example.web.HelloController$HelloResponse}
+     * {@code com.archipelago.seashell.example.web.HelloController$HelloResponse}
      * map to the file
      * {@code <root>/com/archipelago/pagination/example/web/HelloController$HelloResponse.class}
      * — the {@code $} is a legal file-system char on macOS /

@@ -4,7 +4,7 @@
 
 Session 29 closed the regression that dropped 6 of `ShellFormController`'s
 mapping methods plus the entire `ShellPaginationController`. The
-generated `examples/pagination/spring-service/build/openapi/openapi.json`
+generated `examples/seashell-island/spring-service/build/openapi/openapi.json`
 grew from 90 to 459 lines, with all 7 consumer paths now in the spec.
 But the schemas for the three record DTOs in the closure
 (`HelloResponse`, `FormDefinitionShellForm`,
@@ -62,7 +62,7 @@ predicate is sufficient for Springdoc to extract `properties`.
 The session 29 closure (per `walk_printsFullClosure`) reached
 all three missing-field records correctly: `HelloResponse` is
 a nested record inside `HelloController` (the BFS enqueues
-`com.archipelago.pagination.example.web.HelloController$HelloResponse`
+`com.archipelago.seashell.example.web.HelloController$HelloResponse`
 via the `hello()` method's return-type descriptor;
 `ClasspathPaths.findClassFile` handles the `$` per its
 docstring at lines 137-144), and `ShellForm` / `BeachOption`

@@ -4,7 +4,7 @@
 > the bottom of this entry is now stale. The follow-up sessions all
 > landed in `dev-log/pagination/pagination-table-skeleton.md`:
 >
-> - **#1 (refactor `examples/pagination/spring-service` to consume the lib)**
+> - **#1 (refactor `examples/seashell-island/spring-service` to consume the lib)**
 >   — SHIPPED in `pagination-table-skeleton.md` session 4.
 > - **#2 (custom `VersionJavaType<UUID>` SPI)** — SHIPPED in session 2 of
 >   the same dev-log; refined to UUIDv7 in session 3.
@@ -31,7 +31,7 @@ configuration, and Testcontainers test-support.
 **Scope of this session**: populated the lib's `build.gradle` and
 `src/` tree, and updated the `core/spring/pagination/README.md`
 footnote to point at the new `JpaPaginationMapper`. The
-`examples/pagination/spring-service` refactor (switching its manual
+`examples/seashell-island/spring-service` refactor (switching its manual
 JPA + Testcontainers + Flyway-core declarations for
 `implementation project(':core:spring:jpa')`, and migrating the
 `Beach` / `SeaShell` entities to extend the new base) is **deferred
@@ -43,7 +43,7 @@ to a follow-up session** — see "Recommended next steps" below.
   `flyway-database-<vendor>` module, no `@Container
   PostgreSQLContainer`. The lib wires `flyway-core` (vendor-agnostic)
   only. The Postgres driver + `flyway-database-postgresql` stay in
-  `examples/pagination/spring-service/build.gradle`.
+  `examples/seashell-island/spring-service/build.gradle`.
 - **No `io.spring.dependency-management` plugin.** All Spring
   versions come from explicit `spring-boot.version` (now set to
   `3.4.5` in `gradle.properties` — previously commented out, so any
@@ -212,15 +212,15 @@ mapper test).
 
 ## Recommended next steps
 
-1. **Refactor `examples/pagination/spring-service` to consume the
+1. **Refactor `examples/seashell-island/spring-service` to consume the
    new lib.** Drop the manual `spring-boot-starter-data-jpa`,
    `flyway-core`, and Testcontainers lines from
-   `examples/pagination/spring-service/build.gradle` and replace them
+   `examples/seashell-island/spring-service/build.gradle` and replace them
    with `implementation project(':core:spring:jpa')`. The Postgres
    driver + `flyway-database-postgresql` stay (vendor-specific). The
    `Beach` and `SeaShell` entities migrate to
    `extends LongVersionedEntity`. Run
-   `./gradlew :examples:pagination:spring-service:test` to verify a
+   `./gradlew :examples:seashell-island:spring-service:test` to verify a
    green build (requires Docker for the Testcontainers Postgres).
 2. **Implement the custom `VersionJavaType<UUID>` SPI.** ~50–100 LOC
    in this lib. Once it lands, `LongVersionedEntity` becomes

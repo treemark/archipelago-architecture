@@ -35,7 +35,7 @@ and `MavenGithubPackagesPublishPluginTest.groovy` use), then
 
 Inputs:
 
-- `examples/pagination/spring-service/build/classes/java/main` — the
+- `examples/seashell-island/spring-service/build/classes/java/main` — the
   example consumer's 22 loose `.class` files (controllers, DTOs,
   repositories, services). **No fat jar is required** — that was
   intentional given the in-progress bug. The existing
@@ -48,7 +48,7 @@ Inputs:
 Two tests:
 
 1. `scanFindsExactlyThreeControllers` — sanity-checks the seed
-   scan. The example's `staticOpenApi { controllerPackages = ['com.archipelago.pagination.example'] }`
+   scan. The example's `staticOpenApi { controllerPackages = ['com.archipelago.seashell.example'] }`
    should resolve to exactly the 3 controllers
    (`HelloController`, `ShellPaginationController`,
    `ShellFormController`). If this changes, the session 24 / 25

@@ -129,12 +129,12 @@ expressive power.
   would lose the design history. The current state is
   documented by this Session B entry and the updated source
   files / READMEs.
-- **The generated `examples/pagination/react-ui/src/api/generated/default/types.gen.ts`**
+- **The generated `examples/seashell-island/react-ui/src/api/generated/default/types.gen.ts`**
   and the build-output OpenAPI spec. The generated SDK is
   produced by openapi-static-gen; this session did not
   regenerate it. A follow-up openapi-static-gen session (or a
-  local `./gradlew :examples:pagination:spring-service:generateOpenApi`
-  + `:examples:pagination:react-ui:generateTypeScriptSdk`)
+  local `./gradlew :examples:seashell-island:spring-service:generateOpenApi`
+  + `:examples:seashell-island:react-ui:generateTypeScriptSdk`)
   will drop `kind: "fixed"` from the SDK and surface any
   ripple-effects in the SDK consumer (none expected; the
   only consumer of `types.gen.ts` in the example is the
@@ -190,7 +190,7 @@ diagnosis turned out to be wrong:
 - The wire shape **is already** a real map. Session 31
   fixed the `additionalProperties: {$ref: ...}` round-trip
   in `StubbingOpenApiApplication.main(...)`; the
-  `examples/pagination/spring-service/build/openapi/
+  `examples/seashell-island/spring-service/build/openapi/
   openapi.json` shows `FormDefinitionShellForm.fields` as
   `type: object, additionalProperties: $ref(
   FormFieldDefinition)`. The wire is a real typed map.
@@ -257,7 +257,7 @@ renderer registry already expect (see
    shape is unchanged (`Map<String,
    FormFieldDefinition>`).
 
-3. **`examples/pagination/.../form/ShellFormMetadata
+3. **`examples/seashell-island/.../form/ShellFormMetadata
    .java`** — updated seven `new ValueSource.FreeValue
    ()` / `new ValueSource.FixedValueList(...)` / `new
    ValueSource.EndpointValue(...)` calls to pass the
@@ -291,7 +291,7 @@ renderer registry already expect (see
 
 ### What broke: the openapi-static-gen regression
 
-`./gradlew :examples:pagination:spring-service:
+`./gradlew :examples:seashell-island:spring-service:
 generateOpenApi` **completes successfully** but the
 regenerated `openapi.json` regresses from 507 lines
 (before this session) to 438 lines (after). The
@@ -354,7 +354,7 @@ session.
 
 ### 1. Openapi-static-gen pickup: `@JsonSubtypes` inner-class closure — **resolved 2026-09-01 (session 33)**
 
-**Resolved** by `dev-log/openapi-static-gen/openapi-static-gen-session-33-inner-class-closure.md`. The fix landed in `ClassTypeRefs.walk(...)` as a new **Phase 1b** (class-attribute walk) that reads `PermittedSubclasses`, `NestMembers`, and class-level `@JsonSubTypes` annotations in priority order. The implementation extended the existing `Map<String, Mode> refs` rather than adding a per-class post-step (option (a) below), because the visitor is the single place where all "discover a class from a class file" logic lives — a post-step would have been a parallel pipeline with its own ASM pass. The four `ValueSource$*` inner records now land in the BFS closure at `Mode.DTO`, the synthetic emitter produces a stub for each, and the bundled-base classloader finds them. `examples/pagination:spring-service:generateOpenApi` is GREEN; the spec is back to 517 lines with all six previously-dropped schemas restored (including `ValueSource` as the discriminated union the design intended). As a side improvement, `ConsumerClosureWalker.ClosureEntry` gained an `fqcn()` accessor so the test output identifies the previously-mysterious `/var/folders/.../T/openapi-consumer-class-<random>.class` jar-extract temp files by FQCN. The original two design options were:
+**Resolved** by `dev-log/openapi-static-gen/openapi-static-gen-session-33-inner-class-closure.md`. The fix landed in `ClassTypeRefs.walk(...)` as a new **Phase 1b** (class-attribute walk) that reads `PermittedSubclasses`, `NestMembers`, and class-level `@JsonSubTypes` annotations in priority order. The implementation extended the existing `Map<String, Mode> refs` rather than adding a per-class post-step (option (a) below), because the visitor is the single place where all "discover a class from a class file" logic lives — a post-step would have been a parallel pipeline with its own ASM pass. The four `ValueSource$*` inner records now land in the BFS closure at `Mode.DTO`, the synthetic emitter produces a stub for each, and the bundled-base classloader finds them. `examples/seashell-island:spring-service:generateOpenApi` is GREEN; the spec is back to 517 lines with all six previously-dropped schemas restored (including `ValueSource` as the discriminated union the design intended). As a side improvement, `ConsumerClosureWalker.ClosureEntry` gained an `fqcn()` accessor so the test output identifies the previously-mysterious `/var/folders/.../T/openapi-consumer-class-<random>.class` jar-extract temp files by FQCN. The original two design options were:
 
 - **(a)** After enqueuing `ValueSource`, also
   enqueue the four `ValueSource$*` inner
@@ -370,7 +370,7 @@ session.
   than (a); (a) is the cleaner fix.
 
 Confirmation (per the session 33 design): running
-`./gradlew :examples:pagination:spring-service:
+`./gradlew :examples:seashell-island:spring-service:
 generateOpenApi` produces an `openapi.json` with
 all six previously-dropped schemas reappearing
 (`FormDefinitionShellForm`, `FormFieldDefinition`,
@@ -437,10 +437,10 @@ changes. Otherwise `git stash` them.
   errors="0"`,
   `TEST-com.archipelago.core.form.model.
   ValueSourceTest.xml`).
-- `./gradlew :examples:pagination:spring-
+- `./gradlew :examples:seashell-island:spring-
   service:compileJava` — green. The
   `ShellFormMetadata` updates compile cleanly.
-- `./gradlew :examples:pagination:spring-
+- `./gradlew :examples:seashell-island:spring-
   service:generateOpenApi` — **GREEN** as of
   session 33 (was **RED** mid-Session-A; fixed
   in session 33 by the Phase 1b BFS expansion).
@@ -460,13 +460,13 @@ changes. Otherwise `git stash` them.
 | `core/spring/form/src/main/java/com/archipelago/core/form/model/ValueSource.java` | 2026-09-01 11:17 | Add `@JsonTypeInfo(use = NAME, property = "kind", visible = true)` + `@JsonSubTypes` for the four subtypes. Update the class Javadoc to document the discriminator. Move `kind` from interface method to record component on each subtype, with compact-constructor assertions (`"free"` / `"fixed"` / `"list"` / `"endpoint"`). |
 | `core/spring/form/src/test/java/com/archipelago/core/form/model/ValueSourceTest.java` | 2026-09-01 11:17 | New. 7 JUnit 4 unit tests: serialise each of the four `ValueSource` subtypes, assert the `kind` discriminator is on the wire and the subtype-specific fields round-trip; assert the compact constructors reject the wrong `kind` and empty `values` lists. All 7 pass on `:core:spring:form:test`. |
 | `core/spring/form/src/main/java/com/archipelago/core/form/model/FormDefinition.java` | 2026-09-01 11:17 | Update the wire-shape Javadoc — the `fields` shape is a `Map<String, FormFieldDefinition>` (already), shown with the new `{ "kind": "free" }` discriminated-union form. The `List<FieldEntry>` design that the plan-mode discussion settled on was based on a misdiagnosis (the wire shape is already a real map); abandoned. |
-| `examples/pagination/spring-service/src/main/java/com/archipelago/pagination/example/form/ShellFormMetadata.java` | 2026-09-01 11:17 | Update seven `new ValueSource.FreeValue()` / `new ValueSource.FixedValueList(...)` / `new ValueSource.EndpointValue(...)` calls to pass the new `kind` record component as the first argument. |
+| `examples/seashell-island/spring-service/src/main/java/com/archipelago/pagination/example/form/ShellFormMetadata.java` | 2026-09-01 11:17 | Update seven `new ValueSource.FreeValue()` / `new ValueSource.FixedValueList(...)` / `new ValueSource.EndpointValue(...)` calls to pass the new `kind` record component as the first argument. |
 | `core/spring/form/README.md` | 2026-09-01 11:17 | Update the `ValueSource` row in the class-summary table to mention the `kind` discriminator and the `@JsonTypeInfo` / `@JsonSubTypes` annotations. Update the consumer code example (`new ValueSource.FreeValue()` → `new ValueSource.FreeValue("free")`). |
 | `dev-log/forms/2026-09-01-sdk-shape-fix.md` | 2026-09-01 11:17 | This file. Pause-and-handoff summary; not a completion summary. |
 | `dev-log/forms/forms-end-to-end-plan.md` | 2026-09-01 11:48 | Append a Session A row to the plan's change log + a one-line note that the openapi-static-gen follow-up has landed in session 33. Was deferred from Session A. |
 | `dev-log/forms/README.md` | 2026-09-01 11:48 | Add a one-line chronology entry for Session A. Was deferred from Session A. |
 | `dev-log/openapi-static-gen/openapi-static-gen-session-33-inner-class-closure.md` | 2026-09-01 11:48 | The Session A follow-up session. New dev-log under `dev-log/openapi-static-gen/`. Resolves the `ClassNotFoundException: ValueSource$FreeValue` failure that this session's `@JsonTypeInfo` change exposed. |
-| `examples/pagination/spring-service/build/openapi/openapi.json` (gitignored build output) | 2026-09-01 11:48 | Regenerated. Now 517 lines (vs. 438 in the broken spec, vs. 507 in the pre-Session-A baseline): all 6 schemas back, `ValueSource` is now a real discriminated union (`{ discriminator: { propertyName: "kind" }, properties: { kind: { type: "string" } }, required: ["kind"] }`). |
+| `examples/seashell-island/spring-service/build/openapi/openapi.json` (gitignored build output) | 2026-09-01 11:48 | Regenerated. Now 517 lines (vs. 438 in the broken spec, vs. 507 in the pre-Session-A baseline): all 6 schemas back, `ValueSource` is now a real discriminated union (`{ discriminator: { propertyName: "kind" }, properties: { kind: { type: "string" } }, required: ["kind"] }`). |
 | *(not yet committed)* working tree | 2026-09-01 11:21 | All 5 source file edits from Session A were uncommitted on `main`. `git status` showed them as modified / new files. The user has not asked to commit. (Session 33 adds 4 more files; everything is still uncommitted pending the user's call.) |
 - The SDK's `Record<string, never>` for
   `FormDefinitionShellForm.fields` and
@@ -501,7 +501,7 @@ changes. Otherwise `git stash` them.
 | `dev-log/forms/2026-09-01-sdk-shape-fix.md` | 2026-09-22 13:00 | Session B. Append Session B narrative + change-log rows for the `FixedValueList` removal (this entry). The file is the same one as Session A by AGENTS.md §5 "Continuing an existing session". |
 | `core/spring/form/src/main/java/com/archipelago/core/form/model/ValueSource.java` | 2026-09-22 13:00 | Session B. Rewrite the `ServerValueList` Javadoc to drop the broken `{@link FixedValueList}` references and the "provenance" framing (it is now the only bounded-list shape). Update the class-level Javadoc to count "three shapes" rather than "four"; update the `@JsonSubTypes` doc text to say "three records" not "four". |
 | `core/spring/form/src/test/java/com/archipelago/core/form/model/ValueSourceTest.java` | 2026-09-22 13:00 | Session B. Delete the broken `fixedValueList_compactConstructorRejectsEmptyValues` test. Add `serverValueList_serialisesWithKindListAndValues` (happy-path round-trip) and `serverValueList_compactConstructorRejectsWrongKind` (mirrors `freeValue_compactConstructorRejectsWrongKind`). Update the class-level Javadoc to count "three wire shapes". Test count: 5 → 7. All 7 pass on `:core:spring:form:test`. |
-| `examples/pagination/spring-service/src/main/java/com/archipelago/pagination/example/form/ShellFormMetadata.java` | 2026-09-22 13:00 | Session B. Change the `size` field's `new ValueSource.FixedValueList("fixed", List.of(...))` to `new ValueSource.ServerValueList("list", List.of(...))`. Rewrite the comment block to make the enum-as-list-source intent explicit. |
+| `examples/seashell-island/spring-service/src/main/java/com/archipelago/pagination/example/form/ShellFormMetadata.java` | 2026-09-22 13:00 | Session B. Change the `size` field's `new ValueSource.FixedValueList("fixed", List.of(...))` to `new ValueSource.ServerValueList("list", List.of(...))`. Rewrite the comment block to make the enum-as-list-source intent explicit. |
 | `core/react/form/src/types.ts` | 2026-09-22 13:00 | Session B. Delete the `FixedValueList` interface. Remove `'fixed'` from the `ValueSourceKind` union. Drop `FixedValueList` from the `ValueSource` union. Rewrite the `ServerValueList` Javadoc to drop the `FixedValueList` reference and the "provenance" framing. Update `NamedValue` Javadoc to drop "fixed /". |
 | `core/react/form/src/index.ts` | 2026-09-22 13:00 | Session B. Remove `FixedValueList` from the re-export list. Remove the two `valueSourceKind: 'fixed'` entries from `createDefaultRegistry()` (the `string × fixed × single` and `string × fixed × multiple` registrations). Update the Javadoc to count "ten entries" and add a paragraph explaining the `FixedValueList` removal. |
 | `core/react/form/src/renderers/SelectField.tsx` | 2026-09-22 13:00 | Session B. Update the file-level Javadoc to drop the `fixed\|list` framing. Simplify the `valueSource.kind` check from `'fixed' \|\| 'list'` to `'list'`. |
@@ -512,4 +512,4 @@ changes. Otherwise `git stash` them.
 | `core/react/form/README.md` | 2026-09-22 13:00 | Session B. Update the file-ownership table (rows for `SelectField.tsx`, `MultiSelectField.tsx`, `registry.test.ts`). Update the `RendererKey` interface example to drop `'fixed'`. Replace the "eleven framework-rendered tuples" section with a "ten" version (the prior count was off by one; the actual list had twelve). Update the radio-variant extension example to use `valueSourceKind: 'list'`. Update the "Why a closed ValueSource union" section to say "three shapes" and "fourth" instead of "four shapes" and "fifth". |
 | `dev-log/forms/README.md` | 2026-09-22 13:00 | Session B. Add a one-line chronology entry pointing at the Session B change-log row above (in this file). |
 | *(not yet committed)* working tree | 2026-09-22 13:00 | All 12 source/README/test edits from Session B are uncommitted on `main`. `git status` will show them as modified files. Pending the user's call to commit. |
-| *(follow-up, not in this session)* generated SDK | TBD | Session B did **not** regenerate `examples/pagination/react-ui/src/api/generated/default/types.gen.ts` or `examples/pagination/spring-service/build/openapi/openapi.json`. A follow-up openapi-static-gen pickup should drop the `kind: "fixed"` arm from the SDK's `ValueSource` discriminated union and surface any ripple-effects in the SDK consumer. |
+| *(follow-up, not in this session)* generated SDK | TBD | Session B did **not** regenerate `examples/seashell-island/react-ui/src/api/generated/default/types.gen.ts` or `examples/seashell-island/spring-service/build/openapi/openapi.json`. A follow-up openapi-static-gen pickup should drop the `kind: "fixed"` arm from the SDK's `ValueSource` discriminated union and surface any ripple-effects in the SDK consumer. |

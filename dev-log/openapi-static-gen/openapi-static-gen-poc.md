@@ -4,7 +4,7 @@
 
 This session is a **proof of concept** for generating the OpenAPI spec
 without booting the Spring Boot application — a workaround for the
-`examples/pagination:spring-service:assemble` failure where the
+`examples/seashell-island:spring-service:assemble` failure where the
 Springdoc Gradle plugin's `forkedSpringBootRun` task tries to connect
 to a Postgres that isn't running.
 
@@ -65,7 +65,7 @@ reporting. See "Recommended next steps" for the open questions.
      Postgres) so we can test the new PoC without the old behaviour
      interfering.
 
-4. **`examples/pagination/spring-service/build.gradle` changes:**
+4. **`examples/seashell-island/spring-service/build.gradle` changes:**
    - Added the new plugin line: `id "archipelago.spring-service-openapi-poc"`.
    - Added `runtimeOnly 'org.springdoc:springdoc-openapi-starter-common:2.8.8'`
      (the `springdoc-openapi-starter-webmvc-ui` dep pulls in
@@ -232,4 +232,4 @@ discuss next steps from there"):
 | `build-plugin/src/main/groovy/com/archipelago/plugins/spring/StaticOpenApiGenTask.groovy` | 2026-08-06 13:00 | New. Gradle task that forks the child JVM via `javaexec`. |
 | `build-plugin/src/main/groovy/com/archipelago/plugins/spring/StaticOpenApiGenPlugin.groovy` | 2026-08-06 13:00 | New. Plugin wrapper, registered as `archipelago.spring-service-openapi-poc`. |
 | `build-plugin/src/main/groovy/com/archipelago/plugins/spring/SpringServicePlugin.groovy` | 2026-08-06 13:04 | Commented out `configureOpenApiGeneration(project)` in `apply()`. Turns off the old fork-based behaviour so the PoC can run. |
-| `examples/pagination/spring-service/build.gradle` | 2026-08-06 13:00 | Added `id "archipelago.spring-service-openapi-poc"`. Added `runtimeOnly 'org.springdoc:springdoc-openapi-starter-common:2.8.8'`. Added `spring-boot-starter-web` and `springdoc-openapi-starter-webmvc-ui` as `implementation` (workaround for the commented-out plugin `configureDependencies`). |
+| `examples/seashell-island/spring-service/build.gradle` | 2026-08-06 13:00 | Added `id "archipelago.spring-service-openapi-poc"`. Added `runtimeOnly 'org.springdoc:springdoc-openapi-starter-common:2.8.8'`. Added `spring-boot-starter-web` and `springdoc-openapi-starter-webmvc-ui` as `implementation` (workaround for the commented-out plugin `configureDependencies`). |

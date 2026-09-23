@@ -3,7 +3,7 @@
 ## Summary
 
 Adds a Gradle task (and a `pnpmDev` alias) to
-`examples/pagination/react-ui` that starts the Vite dev
+`examples/seashell-island/react-ui` that starts the Vite dev
 server, so the developer no longer has to `cd` into the
 project directory and remember `pnpm run dev`. The task
 mirrors the shape of the framework's existing `pnpmBuild`
@@ -15,7 +15,7 @@ at the example level rather than inside `ReactContainerPlugin`.
 
 Per `examples/README.md` §Conventions: examples MUST NOT
 add new framework conventions. The user asked specifically
-for "a gradle task for examples/pagination/react-ui," so
+for "a gradle task for examples/seashell-island/react-ui," so
 the task is scoped to that module. If this becomes a
 pattern (every react-container wants a `dev` task), the
 right move is to lift it into `ReactContainerPlugin` in a
@@ -28,8 +28,8 @@ below.
   up in `./gradlew tasks` under "Application tasks".
 - **`pnpmDev`** — alias. Symmetric with the framework's
   `pnpmBuild` task so the dev/build pair is obvious. Both
-  `./gradlew :examples:pagination:react-ui:dev` and
-  `./gradlew :examples:pagination:react-ui:pnpmDev` work.
+  `./gradlew :examples:seashell-island:react-ui:dev` and
+  `./gradlew :examples:seashell-island:react-ui:pnpmDev` work.
 
 ### Behaviour
 
@@ -57,7 +57,7 @@ below.
 
 ### Doc comment fix
 
-`examples/pagination/react-ui/src/main.tsx` lines 14-17
+`examples/seashell-island/react-ui/src/main.tsx` lines 14-17
 referenced a non-existent `:pnpmRun --args dev` task. The
 session replaced that reference with the new `dev` /
 `pnpmDev` task names. No code change — comment-only.
@@ -107,10 +107,10 @@ to rediscover which is which.
   `build-plugin/src/main/groovy/com/archipelago/plugins/react/ReactContainerPlugin.groovy`,
   delete the consumer-side copy, add a `dev-log/core/`
   entry. Not blocking — there is only one react-container
-  module today (`examples/pagination/react-ui`; the atoll
+  module today (`examples/seashell-island/react-ui`; the atoll
   one is commented out in `settings.gradle`).
-- **`examples/pagination/react-ui/README.md` doesn't exist.**
-  The example relies on the parent `examples/pagination/README.md`
+- **`examples/seashell-island/react-ui/README.md` doesn't exist.**
+  The example relies on the parent `examples/seashell-island/README.md`
   for its documentation. If a per-module README is added,
   document the `dev` task there. Out of scope for this
   session.
@@ -119,8 +119,8 @@ to rediscover which is which.
 
 | File | Date/Time (EDT) | Description |
 |------|-----------------|-------------|
-| `examples/pagination/react-ui/build.gradle` | 2026-09-22 11:15 | Appended a `dev` task (group `application`, dependsOn `pnpmInstall`) and a `pnpmDev` alias. Reuses `NpmGithubPackagesPublishPlugin.resolvePnpmExec` and `ShellUtils.execute` — same plumbing as the framework's `pnpmBuild`. Verbose block comment explains the long-running semantics and how to run it. |
-| `examples/pagination/react-ui/src/main.tsx` | 2026-09-22 11:15 | Replaced the doc-comment reference to the non-existent `:pnpmRun --args dev` task with the new `:dev` / `:pnpmDev` task names. Comment-only. |
+| `examples/seashell-island/react-ui/build.gradle` | 2026-09-22 11:15 | Appended a `dev` task (group `application`, dependsOn `pnpmInstall`) and a `pnpmDev` alias. Reuses `NpmGithubPackagesPublishPlugin.resolvePnpmExec` and `ShellUtils.execute` — same plumbing as the framework's `pnpmBuild`. Verbose block comment explains the long-running semantics and how to run it. |
+| `examples/seashell-island/react-ui/src/main.tsx` | 2026-09-22 11:15 | Replaced the doc-comment reference to the non-existent `:pnpmRun --args dev` task with the new `:dev` / `:pnpmDev` task names. Comment-only. |
 | `dev-log/pagination/pagination-react-ui-dev-task.md` | 2026-09-22 11:15 | This file. Per-session dev-log per `AGENTS.md` §5. |
 | `dev-log/pagination/README.md` | 2026-09-22 11:15 | Appended a one-line chronology entry. |
-| `.run/PaginationReactUi.run.xml` | 2026-09-22 11:25 | New file. IntelliJ run configuration, type `js.build_tools.npm`, runs `pnpm run dev` against `examples/pagination/react-ui/package.json`. Sits next to the existing `PaginationExampleApplication.run.xml` (the BFF's Java config). Naming style matches — PascalCase, no spaces. |
+| `.run/PaginationReactUi.run.xml` | 2026-09-22 11:25 | New file. IntelliJ run configuration, type `js.build_tools.npm`, runs `pnpm run dev` against `examples/seashell-island/react-ui/package.json`. Sits next to the existing `PaginationExampleApplication.run.xml` (the BFF's Java config). Naming style matches — PascalCase, no spaces. |
