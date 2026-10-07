@@ -2,7 +2,7 @@
 
 ## Context
 
-Session 32 dropped the unused `consumerControllerFqns` parameter from `ConsumerClosureWalker.walk(...)` and bounded the `findClassFile` jar-extract temp-file leak to the JVM's lifetime. The `:build-plugin:test` + `:examples:pagination:spring-service:build` chain was GREEN at the end of session 32.
+Session 32 dropped the unused `consumerControllerFqns` parameter from `ConsumerClosureWalker.walk(...)` and bounded the `findClassFile` jar-extract temp-file leak to the JVM's lifetime. The `:build-plugin:test` + `:examples:seashell-island:spring-service:build` chain was GREEN at the end of session 32.
 
 The forms Session A (2026-09-01, see `dev-log/forms/2026-09-01-sdk-shape-fix.md`) added `@JsonTypeInfo` + `@JsonSubTypes` to the sealed `core.spring.form.model.ValueSource` so the four `ValueSource$*` inner records become a discriminated union on the wire. The forms side is correct (7 unit tests green). But after that change, the example `generateOpenApi` task regenerated a broken spec — six schemas (`FormDefinitionShellForm`, `FormFieldDefinition`, `ValueSource`, `Constraints`, `FormErrorResponse`, `FormConflictErrorResponse`) dropped out of `openapi.json`, regressing from 507 → 438 lines. The cause: when Springdoc's reflective extractor tried to load the four `@JsonSubTypes`-referenced inner records, the BFS-built child JVM classloader couldn't find them. The `ConsumerClosureWalker.walk(...)` BFS reached `ValueSource` (the interface) as a field type of `FormFieldDefinition.valueSource`, but it didn't expand the inner records declared inside the interface, so they never made it into the closure.
 
@@ -65,7 +65,7 @@ The file path is opaque — only the bytes identify which class it carries. A re
 ## Build status
 
 - `./gradlew :build-plugin:test` — **GREEN** (43 tests, +1; 0 failures). The 42-test session 32 baseline is unchanged; the new test `walk_includesInnerRecordsFromSealedInterface` (1.1s) is the regression guard for the Phase 1b expansion.
-- `./gradlew :examples:pagination:spring-service:build` — **GREEN** end-to-end. The `:examples:pagination:spring-service:generateOpenApi` task that was RED mid-Session-A is back to GREEN; the resulting `openapi.json` is 517 lines (vs. 438 in the broken spec, vs. 507 in the pre-Session-A baseline), with all six previously-dropped schemas back, including `ValueSource` rendered as the discriminated union the Session A design intended:
+- `./gradlew :examples:seashell-island:spring-service:build` — **GREEN** end-to-end. The `:examples:seashell-island:spring-service:generateOpenApi` task that was RED mid-Session-A is back to GREEN; the resulting `openapi.json` is 517 lines (vs. 438 in the broken spec, vs. 507 in the pre-Session-A baseline), with all six previously-dropped schemas back, including `ValueSource` rendered as the discriminated union the Session A design intended:
     ```json
     "ValueSource" : {
       "discriminator" : { "propertyName" : "kind" },

@@ -92,7 +92,7 @@ The React side:
   `onFilterModelChange`, and drives the `useEffect` off the
   new state. This is the half of the fix that makes the
   filter apply across pages.
-- `examples/pagination/react-ui/src/PaginationTableDemo.tsx` —
+- `examples/seashell-island/react-ui/src/PaginationTableDemo.tsx` —
   caption updated to mention "server-filtered"; a comment
   block documents the Session A limitation (no per-column
   allowlist yet, so `size` and `discoveredOn` columns
@@ -159,7 +159,7 @@ and it gets the spec applied to the count for free.
   `OperatorPredicates.like(...)` calls for
   `species`/`color`/`beach` (the three `String` columns).
 - **Hand-validate the filter end-to-end in the browser**
-  when running `:examples:pagination:react-ui:pnpm_dev`:
+  when running `:examples:seashell-island:react-ui:pnpm_dev`:
   type "Tan" into the `color` column filter, scroll to
   page 2, and confirm the row count is filtered (50 / 10
   per page = 5 pages) rather than the old client-side
@@ -200,14 +200,14 @@ and it gets the spec applied to the count for free.
 | `core/spring/jpa/src/main/java/com/archipelago/core/jpa/specification/OperatorPredicates.java` | 2026-08-25 10:30 | New: single source of truth for operator semantics (case-insensitivity, LIKE escape, type checks) |
 | `core/spring/jpa/src/main/java/com/archipelago/core/jpa/repository/ArchipelagoJpaRepository.java` | 2026-08-25 10:30 | Now extends `JpaSpecificationExecutor<T>` |
 | `core/spring/jpa/src/main/java/com/archipelago/core/jpa/mapper/JpaPaginationMapper.java` | 2026-08-25 10:30 | New `toSpecification(criteria, resolver, entityClass)` |
-| `examples/pagination/spring-service/src/main/java/com/archipelago/pagination/example/shell/ShellRowColumnResolver.java` | 2026-08-25 10:30 | New: per-projection resolver for the 5 `ShellRow` columns |
-| `examples/pagination/spring-service/src/main/java/com/archipelago/pagination/example/domain/SeaShellRepository.java` | 2026-08-25 10:30 | Replaced hand-written `@Query` with `JpaSpecificationExecutor` extension |
-| `examples/pagination/spring-service/src/main/java/com/archipelago/pagination/example/shell/ShellPaginationController.java` | 2026-08-25 10:30 | Added `@Transactional(readOnly = true)`, Specification composition, entity→projection mapping |
+| `examples/seashell-island/spring-service/src/main/java/com/archipelago/pagination/example/shell/ShellRowColumnResolver.java` | 2026-08-25 10:30 | New: per-projection resolver for the 5 `ShellRow` columns |
+| `examples/seashell-island/spring-service/src/main/java/com/archipelago/pagination/example/domain/SeaShellRepository.java` | 2026-08-25 10:30 | Replaced hand-written `@Query` with `JpaSpecificationExecutor` extension |
+| `examples/seashell-island/spring-service/src/main/java/com/archipelago/pagination/example/shell/ShellPaginationController.java` | 2026-08-25 10:30 | Added `@Transactional(readOnly = true)`, Specification composition, entity→projection mapping |
 | `core/react/pagination/src/adapter.ts` | 2026-08-25 10:30 | New `muiFilterModelToFilterCriteria`; extended `muiPaginationToRequest` with `filterModel` arg and merge rules |
 | `core/react/pagination/src/PaginatedTable.tsx` | 2026-08-25 10:30 | Added `filterMode="server"`, controlled `filterModel` state, wired into `useEffect` |
 | `core/react/pagination/src/test/adapter.test.ts` | 2026-08-25 10:30 | New tests for `muiFilterModelToFilterCriteria` and the merge rule |
-| `examples/pagination/react-ui/src/PaginationTableDemo.tsx` | 2026-08-25 10:30 | Caption updated; Session A limitation comment block |
-| `examples/pagination/spring-service/src/test/java/com/archipelago/pagination/example/shell/ShellPaginationControllerIT.java` | 2026-08-25 10:30 | Replaced empty-wiring IT with three real filter assertions |
+| `examples/seashell-island/react-ui/src/PaginationTableDemo.tsx` | 2026-08-25 10:30 | Caption updated; Session A limitation comment block |
+| `examples/seashell-island/spring-service/src/test/java/com/archipelago/pagination/example/shell/ShellPaginationControllerIT.java` | 2026-08-25 10:30 | Replaced empty-wiring IT with three real filter assertions |
 | `dev-log/pagination/pagination-end-to-end-plan.md` | 2026-08-25 10:30 | Flipped the "FilterCriteria wiring" out-of-scope item to SHIPPED |
 | `dev-log/pagination/pagination-filter-spec-session-a.md` | 2026-08-25 10:30 | This file |
 

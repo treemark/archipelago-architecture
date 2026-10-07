@@ -24,7 +24,7 @@ the "here's what it looks like in context" half.
 2. `examples/<name>/build.gradle` applies `id 'archipelago.island'`.
 3. Add `include("examples:<name>")` and the tier subprojects to
    `settings.gradle`.
-4. Mirror the layout of `examples/pagination/`. See that example's
+4. Mirror the layout of `examples/seashell-island/`. See that example's
    `README.md` for the per-file conventions.
 
 ## Conventions

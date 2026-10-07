@@ -114,6 +114,8 @@ Two design rules govern the publish plugins:
 1. **No tier module applies more than one publish plugin.** A Java-only library applies `archipelago.publish-github-packages-maven`; a Node-only library applies `archipelago.publish-github-packages-npm`. The `archipelago.spring-service` and `archipelago.react-container` (as a container image) apply **no** publish plugin because they produce no library artifact.
 2. **No URLs, scopes, or credentials are hardcoded in plugin source.** Everything is read from `archipelago.publish.github-packages.*` Gradle properties. Consumers override the values in their own `gradle.properties`.
 
+A third rule binds the published content, not just the publishing mechanism: **the consumer-isolation principle** (see [`fundamentals.md`](fundamentals.md) §"Functional Organization") requires that a library under `core/` does not reference any concrete instantiation in `examples/` from its shipped artifacts. The dependency direction between `core/` and `examples/` is one-way at the build level; the reference surface must respect that direction at the content level too.
+
 See [`build-plugin/README.md`](../../build-plugin/README.md) §"Library Publishing Plugins" for the full property reference and commands.
 
 ## Convention Over Configuration

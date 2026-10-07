@@ -1,0 +1,8 @@
+# Generated OpenAPI client
+src/api/generated/
+!src/api/generated/.gitkeep
+node_modules
+dist
+
+# archipelago.react-typescript-client — auto-managed (already present)
+# archipelago.react-typescript-client — auto-managed

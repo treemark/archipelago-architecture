@@ -13,7 +13,7 @@ two `ClassNotFoundException`s:
 
 ```
 java.lang.ClassNotFoundException: com.archipelago.core.pagination.model.SortBy
-java.lang.ClassNotFoundException: com.archipelago.pagination.example.shell.ShellRow
+java.lang.ClassNotFoundException: com.archipelago.seashell.example.shell.ShellRow
 ```
 
 This session resolves both. The fix matches the Session 20+ next-step
@@ -128,24 +128,24 @@ previously-missed generic-args.
 
 ## Verification
 
-End-to-end `./gradlew :examples:pagination:spring-service:generateOpenApi`
+End-to-end `./gradlew :examples:seashell-island:spring-service:generateOpenApi`
 ran green. Lifecycle log:
 
 ```
 SpringOpenApiBaseTask: extracted bundled jar (31102706 bytes) to /var/folders/.../openapi-service-base-XXXX.jar
-SpringOpenApiBaseTask: matched 2 @RestController class(es) in packages [com.archipelago.pagination.example]: com.archipelago.pagination.example.shell.ShellPaginationController,com.archipelago.pagination.example.web.HelloController
+SpringOpenApiBaseTask: matched 2 @RestController class(es) in packages [com.archipelago.seashell.example]: com.archipelago.seashell.example.shell.ShellPaginationController,com.archipelago.seashell.example.web.HelloController
 SpringOpenApiBaseTask: transitive closure for controllers produced 10 .class file(s)
 SpringOpenApiBaseTask: emitted synthetic stub for com/archipelago/pagination/example/shell/ShellPaginationController (omitted fields, dropped superclass chain)
 SpringOpenApiBaseTask: emitted synthetic stub for com/archipelago/pagination/example/web/HelloController (omitted fields, dropped superclass chain)
 SpringOpenApiBaseTask: wrote 10 .class file(s) to /var/folders/.../openapi-service-classes-XXXX
-StubbingOpenApiApplication: registered consumer @RestController bean 'com.archipelago.pagination.example.shell.ShellPaginationController' (lazy class resolve)
-StubbingOpenApiApplication: registered consumer @RestController bean 'com.archipelago.pagination.example.web.HelloController' (lazy class resolve)
+StubbingOpenApiApplication: registered consumer @RestController bean 'com.archipelago.seashell.example.shell.ShellPaginationController' (lazy class resolve)
+StubbingOpenApiApplication: registered consumer @RestController bean 'com.archipelago.seashell.example.web.HelloController' (lazy class resolve)
 [diag] RequestMappingHandlerMapping: 8 handlers
 [diag]   handler: {GET [/api/hello]}
 [diag]   handler: {GET [/ || ]}                                                  ← NEW (the controller's @GetMapping on "/")
 [diag] getBeansWithAnnotation(RestController.class): 4 beans
-[diag]   bean: com.archipelago.pagination.example.shell.ShellPaginationController → ...ShellPaginationController
-[diag]   bean: com.archipelago.pagination.example.web.HelloController → ...HelloController
+[diag]   bean: com.archipelago.seashell.example.shell.ShellPaginationController → ...ShellPaginationController
+[diag]   bean: com.archipelago.seashell.example.web.HelloController → ...HelloController
 [diag] post-build OpenAPI.paths.size() = 2
 [diag]   path: /api/hello
 [diag]   path: /

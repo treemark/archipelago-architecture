@@ -209,7 +209,7 @@ with `NoClassDefFoundError` (the test JVM doesn't have
    The new jar's `BOOT-INF/classes/application.properties`
    contains the JPA exclude (verified with `unzip -p`).
 5. **Run the consumer's `generateOpenApi` task:**
-   `./gradlew :examples:pagination:spring-service:generateOpenApi --rerun-tasks`.
+   `./gradlew :examples:seashell-island:spring-service:generateOpenApi --rerun-tasks`.
    - **Before this session's changes:** the JPA autoconfig
      failure
      (`NoClassDefFoundError: ...RepositoryConfigurationSource`)

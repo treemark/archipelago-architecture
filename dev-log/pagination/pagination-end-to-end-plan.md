@@ -9,7 +9,7 @@ existing `ShellPaginationController` + `core/spring/pagination`
 contract, a JPA `findPage` query, a `MockMvc` IT against the
 Testcontainers Postgres, a new shared `core/react/pagination`
 library that wraps MUI X DataGrid, and a consumer page in
-`examples/pagination/react-ui` that calls the BFF through the
+`examples/seashell-island/react-ui` that calls the BFF through the
 generated SDK.
 
 The plan assumes TanStack Query stays in `openapi-ts.config.ts`
@@ -23,10 +23,10 @@ generator entirely** (Orval, Kubb, or `openapi-fetch` +
 
 ## Scope
 
-- `examples/pagination/spring-service/src/main/java/com/archipelago/pagination/example/{shell,domain}/` — BFF controller body + repository query
-- `examples/pagination/spring-service/src/test/java/.../shell/` — controller IT
+- `examples/seashell-island/spring-service/src/main/java/com/archipelago/pagination/example/{shell,domain}/` — BFF controller body + repository query
+- `examples/seashell-island/spring-service/src/test/java/.../shell/` — controller IT
 - `core/react/pagination/` — new shared library (the grid wrapper + adapter)
-- `examples/pagination/react-ui/src/` — consumer page
+- `examples/seashell-island/react-ui/src/` — consumer page
 - `dev-log/` — pointer entries + Bug 8 update if needed
 - `settings.gradle` — include the new `core:react:pagination` module
 
@@ -34,27 +34,27 @@ generator entirely** (Orval, Kubb, or `openapi-fetch` +
 
 - `AGENTS.md` (root) — full
 - `README.md` (root) — full
-- `examples/pagination/README.md` — full
+- `examples/seashell-island/README.md` — full
 - `core/spring/pagination/README.md` — full
 - `core/spring/jpa/README.md` — pagination section (from prior search; lines 95-115)
 - `dev-log/pagination/pagination-table-skeleton.md` — full
 - `dev-log/pagination/pagination-local-postgres.md` — full
 - `dev-log/openapi-static-gen/react-openapi-client-pickup.md` — lines 1-641
 - `dev-log/misc/bug-8-tanstack-hooks-investigation.md` — full
-- `examples/pagination/react-ui/src/{HelloPanel,main,index}.ts` — read this session
-- `examples/pagination/react-ui/{openapi-ts.config.ts, package.json}` — read this session
-- `examples/pagination/react-ui/src/api/generated/{types.gen.ts, sdk.gen.ts}` — read this session
-- `examples/pagination/spring-service/src/main/java/com/archipelago/pagination/example/PaginationExampleApplication.java` — read this session (seed data confirmed)
+- `examples/seashell-island/react-ui/src/{HelloPanel,main,index}.ts` — read this session
+- `examples/seashell-island/react-ui/{openapi-ts.config.ts, package.json}` — read this session
+- `examples/seashell-island/react-ui/src/api/generated/{types.gen.ts, sdk.gen.ts}` — read this session
+- `examples/seashell-island/spring-service/src/main/java/com/archipelago/pagination/example/PaginationExampleApplication.java` — read this session (seed data confirmed)
 - `core/spring/pagination/src/main/java/com/archipelago/core/pagination/{model/*, mapper/PaginationMapper.java}` — read this session
 - `core/spring/jpa/src/main/java/com/archipelago/core/jpa/mapper/JpaPaginationMapper.java` — read this session
-- `examples/pagination/spring-service/src/main/java/com/archipelago/pagination/example/{shell/ShellPaginationController.java, shell/ShellRow.java, domain/SeaShellRepository.java, domain/SeaShell.java, web/HelloController.java}` — read this session
+- `examples/seashell-island/spring-service/src/main/java/com/archipelago/pagination/example/{shell/ShellPaginationController.java, shell/ShellRow.java, domain/SeaShellRepository.java, domain/SeaShell.java, web/HelloController.java}` — read this session
 
 ## READMEs scanned
 
 - `dev-log/` — no `README.md` (uses per-session files; `AGENTS.md` §5 is the governing doc)
-- `examples/pagination/react-ui/` — no `README.md`
-- `examples/pagination/spring-service/` — no `README.md`
-- `examples/pagination/` — `README.md` (full)
+- `examples/seashell-island/react-ui/` — no `README.md`
+- `examples/seashell-island/spring-service/` — no `README.md`
+- `examples/seashell-island/` — `README.md` (full)
 - `core/spring/pagination/` — `README.md` (full)
 - `core/spring/jpa/` — `README.md` (pagination section in scope)
 - `core/spring/` (parent of `pagination/`, `jpa/`) — to be confirmed in Session 3 when wiring the new `core/react/pagination` module's parent
@@ -115,7 +115,7 @@ generator entirely** (Orval, Kubb, or `openapi-fetch` +
    dev-log) is filed as part of Session 1.
 5. **No new `@tanstack/react-query` runtime dep.** The
    `@tanstack/react-query ^5.59.0` already in
-   `examples/pagination/react-ui/package.json` is used at
+   `examples/seashell-island/react-ui/package.json` is used at
    runtime by the consumer's hand-rolled `useQuery` path.
 6. **Generator is `@hey-api/openapi-ts` for now.** This plan
    assumes the Bug 8 workaround is sufficient. **If Hey API
@@ -129,15 +129,15 @@ generator entirely** (Orval, Kubb, or `openapi-fetch` +
 
 ### Session 1 — BFF controller body + repository query
 
-**Scope:** `examples/pagination/spring-service/src/main/java/com/archipelago/pagination/example/{shell,domain}/`
+**Scope:** `examples/seashell-island/spring-service/src/main/java/com/archipelago/pagination/example/{shell,domain}/`
 
-**Markdown reviewed in-session:** `examples/pagination/README.md`,
+**Markdown reviewed in-session:** `examples/seashell-island/README.md`,
 `core/spring/pagination/README.md`,
 `dev-log/pagination/pagination-table-skeleton.md` (deferred-steps 2-3).
 
 **Changes:**
 
-- `examples/pagination/.../shell/ShellPaginationController.java` —
+- `examples/seashell-island/.../shell/ShellPaginationController.java` —
   switch to `@PostMapping("/api/seashell/page")` +
   `@RequestBody PaginationRequest`, add Springdoc `@Operation`
   and `@Tag` annotations (mirroring `HelloController`'s style).
@@ -147,13 +147,13 @@ generator entirely** (Orval, Kubb, or `openapi-fetch` +
   Page<ShellRow> page = seaShellRepository.findPage(pageable);
   return JpaPaginationMapper.toResponse(page);
   ```
-- `examples/pagination/.../domain/SeaShellRepository.java` —
+- `examples/seashell-island/.../domain/SeaShellRepository.java` —
   add `findPage(Pageable)` returning `Page<ShellRow>`. JPQL
-  `SELECT new` join: `SELECT new com.archipelago.pagination.example.shell.ShellRow(s, b) FROM SeaShell s JOIN s.beach b`
+  `SELECT new` join: `SELECT new com.archipelago.seashell.example.shell.ShellRow(s, b) FROM SeaShell s JOIN s.beach b`
   plus a `countQuery` companion. Uses the existing `ShellRow`
   DTO's all-args constructor (5 fields: `beach`, `species`,
   `color`, `size`, `discoveredOn`).
-- `examples/pagination/.../shell/ShellRow.java` — add
+- `examples/seashell-island/.../shell/ShellRow.java` — add
   `@AllArgsConstructor` (5 args) for the `SELECT new`
   projection. The existing `@Data` + field set already
   matches; only the ctor is missing.
@@ -169,7 +169,7 @@ generator entirely** (Orval, Kubb, or `openapi-fetch` +
   even with TanStack removed from the active plugin set; the
   dev-log's `What this session did NOT fix` section already
   predicts this).
-- `examples/pagination/README.md` — update the Status section
+- `examples/seashell-island/README.md` — update the Status section
   to note the BFF endpoint is now implemented.
 - `dev-log/pagination/pagination-table-skeleton.md` — mark deferred
   next-steps 2 and 3 as SHIPPED.
@@ -177,9 +177,9 @@ generator entirely** (Orval, Kubb, or `openapi-fetch` +
 
 **Verification:**
 
-- `./gradlew :examples:pagination:spring-service:test` —
+- `./gradlew :examples:seashell-island:spring-service:test` —
   all green (existing `ExampleApplicationIT` unaffected).
-- `./gradlew :examples:pagination:react-ui:generateReactApiClient`
+- `./gradlew :examples:seashell-island:react-ui:generateReactApiClient`
   — runs to completion. Generated spec contains
   `/api/seashell/page`; generated `sdk.gen.ts` exports
   `postSeashellPage`; generated `types.gen.ts` includes
@@ -193,15 +193,15 @@ generator entirely** (Orval, Kubb, or `openapi-fetch` +
 
 ### Session 2 — BFF controller IT
 
-**Scope:** `examples/pagination/spring-service/src/test/java/com/archipelago/pagination/example/shell/`
+**Scope:** `examples/seashell-island/spring-service/src/test/java/com/archipelago/pagination/example/shell/`
 
-**Markdown reviewed in-session:** `examples/pagination/README.md`
+**Markdown reviewed in-session:** `examples/seashell-island/README.md`
 (test section), `dev-log/pagination/pagination-table-skeleton.md`
 (deferred-step 4).
 
 **Changes:**
 
-- `examples/pagination/.../shell/ShellPaginationControllerIT.java`
+- `examples/seashell-island/.../shell/ShellPaginationControllerIT.java`
   (new) — `@SpringBootTest` against the Testcontainers
   Postgres. Re-uses the existing `initData()` seed path
   (point the test at a fresh DB; `initData()` populates
@@ -217,7 +217,7 @@ generator entirely** (Orval, Kubb, or `openapi-fetch` +
     sessions wire the dynamic filter).
   - Invalid `pageSize=0` returns 400 (the
     `PaginationValidationException` flow).
-- `examples/pagination/README.md` — append a "Pagination
+- `examples/seashell-island/README.md` — append a "Pagination
   endpoint IT" section.
 - `dev-log/pagination/pagination-table-skeleton.md` — mark deferred
   next-step 4 as SHIPPED.
@@ -225,7 +225,7 @@ generator entirely** (Orval, Kubb, or `openapi-fetch` +
 
 **Verification:**
 
-- `./gradlew :examples:pagination:spring-service:test` —
+- `./gradlew :examples:seashell-island:spring-service:test` —
   all green (existing 2 tests + new controller IT).
 
 ### Session 3 — `core/react/pagination` library
@@ -304,9 +304,9 @@ DataGrid 2026 docs (server-side pagination story),
 - `./gradlew :core:react:pagination:test` — all green.
 - `./gradlew :core:react:pagination:build` — green.
 
-### Session 4 — `examples/pagination/react-ui` consumer
+### Session 4 — `examples/seashell-island/react-ui` consumer
 
-**Scope:** `examples/pagination/react-ui/src/`
+**Scope:** `examples/seashell-island/react-ui/src/`
 
 **Markdown reviewed in-session:** the existing
 `{HelloPanel,main,index}.ts` (consumer pattern), the
@@ -317,7 +317,7 @@ workaround pattern), `dev-log/misc/bug-8-tanstack-hooks-investigation.md`
 
 **Changes:**
 
-- `examples/pagination/react-ui/src/PaginationTableDemo.tsx`
+- `examples/seashell-island/react-ui/src/PaginationTableDemo.tsx`
   (new) — `useSeashellPage()` hook: a hand-rolled
   `useQuery` wrapper around the generated `postSeashellPage`
   SDK function. Returns
@@ -326,19 +326,19 @@ workaround pattern), `dev-log/misc/bug-8-tanstack-hooks-investigation.md`
   `species`, `color`, `size`, `discoveredOn`. Renders
   `<PaginatedTable>` with the hook.
 
-- `examples/pagination/react-ui/src/main.tsx` — mount
+- `examples/seashell-island/react-ui/src/main.tsx` — mount
   `<PaginationTableDemo />` next to the existing
   `<HelloPanel />` (the dev shell shows both endpoints).
 
-- `examples/pagination/react-ui/src/index.ts` — export
+- `examples/seashell-island/react-ui/src/index.ts` — export
   `PaginationTableDemo`.
 
-- `examples/pagination/react-ui/package.json` — add:
+- `examples/seashell-island/react-ui/package.json` — add:
   - `@mui/x-data-grid` (Community)
   - `@emotion/react`, `@emotion/styled` (MUI peer deps)
   - workspace dep on `@archipelago/core-react-pagination`
 
-- `examples/pagination/react-ui/vite.config.ts` — confirm
+- `examples/seashell-island/react-ui/vite.config.ts` — confirm
   the existing `/api` proxy covers the new path
   (`/api/seashell/page`).
 
@@ -351,7 +351,7 @@ workaround pattern), `dev-log/misc/bug-8-tanstack-hooks-investigation.md`
 **Verification:**
 
 - `docker compose up -d` (Postgres on `localhost:5432`).
-- `./gradlew :examples:pagination:spring-service:bootRun`
+- `./gradlew :examples:seashell-island:spring-service:bootRun`
   in one terminal.
 - `pnpm run dev` (or `./gradlew ... :pnpmRun --args dev`)
   in the `pagination/react-ui` dir in another.
@@ -363,7 +363,7 @@ workaround pattern), `dev-log/misc/bug-8-tanstack-hooks-investigation.md`
 
 ### Session 5 — verify, document, dev-log
 
-**Scope:** `dev-log/`, `examples/pagination/README.md`.
+**Scope:** `dev-log/`, `examples/seashell-island/README.md`.
 
 **Markdown reviewed in-session:** this plan file
 (re-read), Bug 8 dev-log (re-read),
@@ -371,7 +371,7 @@ workaround pattern), `dev-log/misc/bug-8-tanstack-hooks-investigation.md`
 
 **Changes:**
 
-- `examples/pagination/README.md` — update the Status
+- `examples/seashell-island/README.md` — update the Status
   section to mark the pagination endpoint + grid adapter
   as shipped. Update the "What this example demonstrates"
   bullets to mention the `core/react/pagination` library.
@@ -575,28 +575,28 @@ by the user. The findings are copied from
 | File | Date/Time (EDT) | Description |
 |------|-----------------|-------------|
 | `dev-log/pagination/pagination-end-to-end-plan.md` | 2026-08-21 14:30 | New. Five-session plan for the deferred work in `dev-log/pagination/pagination-table-skeleton.md` items 2-7. TanStack stays in `openapi-ts.config.ts`; consumer uses a hand-rolled `useQuery` wrapper (Bug 8 workaround). Bug 8 upstream report draft included. |
-| `examples/pagination/spring-service/src/main/java/com/archipelago/pagination/example/shell/ShellRow.java` | 2026-08-21 14:45 | Session 1. Added `@AllArgsConstructor` (Lombok) so the 5-arg JPQL `SELECT new` projection in `SeaShellRepository.findPage` resolves. |
-| `examples/pagination/spring-service/src/main/java/com/archipelago/pagination/example/domain/SeaShellRepository.java` | 2026-08-21 14:45 | Session 1. Added `Page<ShellRow> findPage(Pageable)` with JPQL `SELECT new` join (`b.name, s.species, s.color, s.size, s.discoveredOn` from `SeaShell s JOIN s.beach b`) and a separate `countQuery = "SELECT count(s) FROM SeaShell s"` (Spring Data cannot auto-derive a count from a `SELECT new` projection). |
-| `examples/pagination/spring-service/src/main/java/com/archipelago/pagination/example/shell/ShellPaginationController.java` | 2026-08-21 14:45 | Session 1. Switched from `@GetMapping` + `return null;` to `@PostMapping("/page") + @RequestBody PaginationRequest`. Wired the JPA repository through `PaginationMapper.toPageable` and `JpaPaginationMapper.toResponse`. Added Springdoc `@Operation` / `@Tag`. The controller sets `response.setStart(request.getStart())` after the mapper call (the mapper is intentionally request-agnostic). |
-| `examples/pagination/README.md` | 2026-08-21 14:45 | Session 1. Updated the Status section: the BFF endpoint `POST /api/seashell/page` is now implemented; remaining work is the controller IT (Session 2), the shared `core/react/pagination` library (Session 3), and the consumer page (Session 4). |
+| `examples/seashell-island/spring-service/src/main/java/com/archipelago/pagination/example/shell/ShellRow.java` | 2026-08-21 14:45 | Session 1. Added `@AllArgsConstructor` (Lombok) so the 5-arg JPQL `SELECT new` projection in `SeaShellRepository.findPage` resolves. |
+| `examples/seashell-island/spring-service/src/main/java/com/archipelago/pagination/example/domain/SeaShellRepository.java` | 2026-08-21 14:45 | Session 1. Added `Page<ShellRow> findPage(Pageable)` with JPQL `SELECT new` join (`b.name, s.species, s.color, s.size, s.discoveredOn` from `SeaShell s JOIN s.beach b`) and a separate `countQuery = "SELECT count(s) FROM SeaShell s"` (Spring Data cannot auto-derive a count from a `SELECT new` projection). |
+| `examples/seashell-island/spring-service/src/main/java/com/archipelago/pagination/example/shell/ShellPaginationController.java` | 2026-08-21 14:45 | Session 1. Switched from `@GetMapping` + `return null;` to `@PostMapping("/page") + @RequestBody PaginationRequest`. Wired the JPA repository through `PaginationMapper.toPageable` and `JpaPaginationMapper.toResponse`. Added Springdoc `@Operation` / `@Tag`. The controller sets `response.setStart(request.getStart())` after the mapper call (the mapper is intentionally request-agnostic). |
+| `examples/seashell-island/README.md` | 2026-08-21 14:45 | Session 1. Updated the Status section: the BFF endpoint `POST /api/seashell/page` is now implemented; remaining work is the controller IT (Session 2), the shared `core/react/pagination` library (Session 3), and the consumer page (Session 4). |
 | `dev-log/pagination/pagination-table-skeleton.md` | 2026-08-21 14:45 | Session 1. Marked "Recommended next steps" items 2 (`SeaShellRepository.findPage`) and 3 (`SeaShellController`) as SHIPPED. Documented the renames vs. the original spec (`ShellRow` vs. `SeaShellRow`, `ShellPaginationController` vs. `SeaShellController`, path `/api/seashell/page` vs. `/api/seashells/page`). |
-| `examples/pagination/spring-service/build/openapi/openapi.json` | 2026-08-21 14:50 | Session 1. Regenerated by `./gradlew :examples:pagination:spring-service:generateOpenApi`. The spec now includes `POST /api/seashell/page` (operationId `postPage`, body `PaginationRequest`, response `PaginationResponseShellRow`). |
-| `examples/pagination/react-ui/src/api/generated/sdk.gen.ts` | 2026-08-21 14:50 | Session 1. Regenerated by `./gradlew :examples:pagination:react-ui:generateReactApiClient`. The old `getPage(options)` is replaced by `postPage(options)` calling `POST /api/seashell/page` with `body: PaginationRequest`. The `hello` SDK function is unchanged. |
-| `examples/pagination/react-ui/src/api/generated/types.gen.ts` | 2026-08-21 14:50 | Session 1. Regenerated. New `PostPageData` (with `body: PaginationRequest`, `url: '/api/seashell/page'`) and `PostPageResponse = PaginationResponseShellRow`. The old `GetPageData` / `GetPageResponse` are removed. The stripper removed 34 `exampleSetFlag` keys (Bug 8); Bug 8 Finding 2 (the v0.66.7 `mediaType.ts` null-check) did NOT fire on the new spec. |
-| `examples/pagination/spring-service/src/test/java/com/archipelago/pagination/example/shell/ShellPaginationControllerIT.java` | 2026-08-21 13:50 | Session 2. New `MockMvc` IT against the Testcontainers Postgres. Three cases: (1) sorted + paged request returns the expected slice and `totalCount`; (2) `FilterCriteria` on the request does not break the query (empty-wiring path); (3) invalid `pageSize` returns HTTP 400 (via `PaginationExceptionHandler`). Seeds its own deterministic 100-shell dataset (1 beach × 100 shells, `Species-000` … `Species-099`) so assertions are independent of Faker's randomness. Uses `@ActiveProfiles("test")` to disable `MockDataSeeder`. |
-| `examples/pagination/spring-service/src/main/java/com/archipelago/pagination/example/web/PaginationExceptionHandler.java` | 2026-08-21 13:50 | Session 2. New `@RestControllerAdvice` mapping `PaginationValidationException` → HTTP 400 with a `{ error: "pagination_validation", message, timestamp }` body. Scoped to the example (not the pagination lib) because the lib is deliberately JPA-agnostic AND HTTP-agnostic; a future session will introduce a universal error-handling strategy. |
-| `examples/pagination/spring-service/src/main/java/com/archipelago/pagination/example/MockDataSeeder.java` | 2026-08-21 13:50 | Session 2. New `@Component` extracted from `PaginationExampleApplication.initData()`. `@Profile("!test")` so integration tests can opt out of the production seed path. Extracted to a separate class because `@Profile` on a method of an existing `@SpringBootApplication` is a no-op — Spring's profile-aware condition evaluator only acts on `@Bean` methods and on `@Component` classes. |
-| `examples/pagination/spring-service/src/main/java/com/archipelago/pagination/example/PaginationExampleApplication.java` | 2026-08-21 13:50 | Session 2. Removed the `initData()` method (moved to `MockDataSeeder`) and its now-unused imports (`Beach`, `SeaShell`, `EventListener`, `ApplicationReadyEvent`, `Profile`, `PlatformTransactionManager`). The class is now just the `main` + Spring Boot entry point + the autowired `MockDataService` / `EntityManager` / `TransactionTemplate` collaborators (still used by `MockDataSeeder`). |
-| `examples/pagination/spring-service/src/test/java/com/archipelago/pagination/example/ExampleApplicationIT.java` | 2026-08-21 13:50 | Session 2. Added `@ActiveProfiles("test")` so the seeder is disabled for this test. Previously the test had no profile, so the seeder ran and the `assertEquals(1, beachRepository.findAll().size())` assertion at line 139 intermittently saw 11 (10 seeded + 1 inserted) instead of 1. The pre-existing in-flight change `assertEquals(11, …) → assertEquals(1, …)` is no longer needed as a "fix the race" workaround — the race is structurally eliminated. |
-| `examples/pagination/spring-service/src/main/resources/db/migration/V3__beach_region_widened.sql` | 2026-08-21 13:50 | Session 2. New migration widening `beach.region` from `varchar(40)` to `varchar(120)` to match the `Beach` entity's `@Column(length = 120)`. The pre-existing schema/entity mismatch caused `PSQLException: value too long for type character varying(40)` in `initData()` whenever Faker's `MockDataEnum.ADDRESS_COUNTRY` produced a > 40-char country name. Intermittent and unpredictable. |
-| `examples/pagination/README.md` | 2026-08-21 13:50 | Session 2. Updated the "Status" section to mark the controller IT, the `PaginationExceptionHandler`, and the V3 migration as shipped. Appended a "Pagination endpoint IT" section describing the three test cases and the test-profile mechanism that disables `MockDataSeeder`. |
+| `examples/seashell-island/spring-service/build/openapi/openapi.json` | 2026-08-21 14:50 | Session 1. Regenerated by `./gradlew :examples:seashell-island:spring-service:generateOpenApi`. The spec now includes `POST /api/seashell/page` (operationId `postPage`, body `PaginationRequest`, response `PaginationResponseShellRow`). |
+| `examples/seashell-island/react-ui/src/api/generated/sdk.gen.ts` | 2026-08-21 14:50 | Session 1. Regenerated by `./gradlew :examples:seashell-island:react-ui:generateReactApiClient`. The old `getPage(options)` is replaced by `postPage(options)` calling `POST /api/seashell/page` with `body: PaginationRequest`. The `hello` SDK function is unchanged. |
+| `examples/seashell-island/react-ui/src/api/generated/types.gen.ts` | 2026-08-21 14:50 | Session 1. Regenerated. New `PostPageData` (with `body: PaginationRequest`, `url: '/api/seashell/page'`) and `PostPageResponse = PaginationResponseShellRow`. The old `GetPageData` / `GetPageResponse` are removed. The stripper removed 34 `exampleSetFlag` keys (Bug 8); Bug 8 Finding 2 (the v0.66.7 `mediaType.ts` null-check) did NOT fire on the new spec. |
+| `examples/seashell-island/spring-service/src/test/java/com/archipelago/pagination/example/shell/ShellPaginationControllerIT.java` | 2026-08-21 13:50 | Session 2. New `MockMvc` IT against the Testcontainers Postgres. Three cases: (1) sorted + paged request returns the expected slice and `totalCount`; (2) `FilterCriteria` on the request does not break the query (empty-wiring path); (3) invalid `pageSize` returns HTTP 400 (via `PaginationExceptionHandler`). Seeds its own deterministic 100-shell dataset (1 beach × 100 shells, `Species-000` … `Species-099`) so assertions are independent of Faker's randomness. Uses `@ActiveProfiles("test")` to disable `MockDataSeeder`. |
+| `examples/seashell-island/spring-service/src/main/java/com/archipelago/pagination/example/web/PaginationExceptionHandler.java` | 2026-08-21 13:50 | Session 2. New `@RestControllerAdvice` mapping `PaginationValidationException` → HTTP 400 with a `{ error: "pagination_validation", message, timestamp }` body. Scoped to the example (not the pagination lib) because the lib is deliberately JPA-agnostic AND HTTP-agnostic; a future session will introduce a universal error-handling strategy. |
+| `examples/seashell-island/spring-service/src/main/java/com/archipelago/pagination/example/MockDataSeeder.java` | 2026-08-21 13:50 | Session 2. New `@Component` extracted from `PaginationExampleApplication.initData()`. `@Profile("!test")` so integration tests can opt out of the production seed path. Extracted to a separate class because `@Profile` on a method of an existing `@SpringBootApplication` is a no-op — Spring's profile-aware condition evaluator only acts on `@Bean` methods and on `@Component` classes. |
+| `examples/seashell-island/spring-service/src/main/java/com/archipelago/pagination/example/PaginationExampleApplication.java` | 2026-08-21 13:50 | Session 2. Removed the `initData()` method (moved to `MockDataSeeder`) and its now-unused imports (`Beach`, `SeaShell`, `EventListener`, `ApplicationReadyEvent`, `Profile`, `PlatformTransactionManager`). The class is now just the `main` + Spring Boot entry point + the autowired `MockDataService` / `EntityManager` / `TransactionTemplate` collaborators (still used by `MockDataSeeder`). |
+| `examples/seashell-island/spring-service/src/test/java/com/archipelago/pagination/example/ExampleApplicationIT.java` | 2026-08-21 13:50 | Session 2. Added `@ActiveProfiles("test")` so the seeder is disabled for this test. Previously the test had no profile, so the seeder ran and the `assertEquals(1, beachRepository.findAll().size())` assertion at line 139 intermittently saw 11 (10 seeded + 1 inserted) instead of 1. The pre-existing in-flight change `assertEquals(11, …) → assertEquals(1, …)` is no longer needed as a "fix the race" workaround — the race is structurally eliminated. |
+| `examples/seashell-island/spring-service/src/main/resources/db/migration/V3__beach_region_widened.sql` | 2026-08-21 13:50 | Session 2. New migration widening `beach.region` from `varchar(40)` to `varchar(120)` to match the `Beach` entity's `@Column(length = 120)`. The pre-existing schema/entity mismatch caused `PSQLException: value too long for type character varying(40)` in `initData()` whenever Faker's `MockDataEnum.ADDRESS_COUNTRY` produced a > 40-char country name. Intermittent and unpredictable. |
+| `examples/seashell-island/README.md` | 2026-08-21 13:50 | Session 2. Updated the "Status" section to mark the controller IT, the `PaginationExceptionHandler`, and the V3 migration as shipped. Appended a "Pagination endpoint IT" section describing the three test cases and the test-profile mechanism that disables `MockDataSeeder`. |
 | `dev-log/pagination/pagination-table-skeleton.md` | 2026-08-21 13:50 | Session 2. Marked "Recommended next step" #5 (`SeaShellControllerIT`) as SHIPPED, with a pointer to this plan file. |
-| `examples/pagination/react-ui/src/HomePage.tsx` | 2026-08-23 11:00 | Pre-Session-3. New top-level dev-shell component. Hand-rolled `useHashRoute()` hook + `NavLink` sub-component. Mounts `<HelloPanel />` and the placeholder `<PaginationPanel />` based on the current hash segment. Exports `useHashRoute` for testability. |
-| `examples/pagination/react-ui/src/PaginationPanel.tsx` | 2026-08-23 11:00 | Pre-Session-3. New placeholder. No `useQuery`, no MUI dep, no SDK import. Replaced in Session 4. |
-| `examples/pagination/react-ui/src/main.tsx` | 2026-08-23 11:00 | Pre-Session-3. Replaced the direct `<HelloPanel />` mount with `<HomePage />`; kept `QueryClientProvider` at the root. |
-| `examples/pagination/react-ui/src/index.ts` | 2026-08-23 11:00 | Pre-Session-3. Added real exports of `HomePage` and `PaginationPanel`. |
-| `examples/pagination/react-ui/index.html` | 2026-08-23 11:00 | Pre-Session-3. Updated the mount-node comment to reference `HomePage` and the hash router. |
-| `examples/pagination/README.md` | 2026-08-23 11:00 | Pre-Session-3. Appended a "Home page (pre-Session-3)" subsection to the Status section. |
+| `examples/seashell-island/react-ui/src/HomePage.tsx` | 2026-08-23 11:00 | Pre-Session-3. New top-level dev-shell component. Hand-rolled `useHashRoute()` hook + `NavLink` sub-component. Mounts `<HelloPanel />` and the placeholder `<PaginationPanel />` based on the current hash segment. Exports `useHashRoute` for testability. |
+| `examples/seashell-island/react-ui/src/PaginationPanel.tsx` | 2026-08-23 11:00 | Pre-Session-3. New placeholder. No `useQuery`, no MUI dep, no SDK import. Replaced in Session 4. |
+| `examples/seashell-island/react-ui/src/main.tsx` | 2026-08-23 11:00 | Pre-Session-3. Replaced the direct `<HelloPanel />` mount with `<HomePage />`; kept `QueryClientProvider` at the root. |
+| `examples/seashell-island/react-ui/src/index.ts` | 2026-08-23 11:00 | Pre-Session-3. Added real exports of `HomePage` and `PaginationPanel`. |
+| `examples/seashell-island/react-ui/index.html` | 2026-08-23 11:00 | Pre-Session-3. Updated the mount-node comment to reference `HomePage` and the hash router. |
+| `examples/seashell-island/README.md` | 2026-08-23 11:00 | Pre-Session-3. Appended a "Home page (pre-Session-3)" subsection to the Status section. |
 | `dev-log/misc/pre-session3-home-page.md` | 2026-08-23 11:00 | Pre-Session-3. New dev-log file (per AGENTS.md §5). |
 | `dev-log/pagination/pagination-end-to-end-plan.md` | 2026-08-23 11:00 | Pre-Session-3. This row. |
 | `core/react/pagination/package.json` | 2026-08-23 12:30 | Session 3. Added `@mui/x-data-grid@^7`, `@emotion/react@^11`, `@emotion/styled@^11` as runtime deps. Added `vitest@^2`, `@testing-library/react@^16`, `@testing-library/jest-dom@^6`, `jsdom@^25` as devDeps. Added `test` and `test:watch` scripts. The `build` script now uses `tsc -p tsconfig.build.json` (the build-specific tsconfig excludes the test files + `vitest.config.ts` so the `tsc` build stays inside the `src/` rootDir). |
@@ -647,7 +647,7 @@ section predicted this would be likely; confirmed end-to-end.
 
 **Pre-existing test failures discovered during verification (NOT
 caused by this session, but blocking the plan's "all green"
-verification).** `./gradlew :examples:pagination:spring-service:test`
+verification).** `./gradlew :examples:seashell-island:spring-service:test`
 exhibits two pre-existing intermittent failures:
 
 1. **Schema/entity mismatch on `beach.region`.** The V1 Flyway
@@ -779,7 +779,7 @@ varying(40)` in `initData()` whenever Faker's
 Intermittent and unpredictable; the user decided to fix it as part
 of Session 2 (Q3) so verification could actually run.
 
-**Verification:** `./gradlew :examples:pagination:spring-service:test`
+**Verification:** `./gradlew :examples:seashell-island:spring-service:test`
 runs **5 tests, 0 failures, 0 errors, 100% green** in 15s. Verified
 across 3 consecutive runs (the plan's "verify the IT passes 3x in
 a row" gate). The new IT contributes 3 tests
@@ -878,7 +878,7 @@ plugin does not apply the `java` plugin).
 `usePaginatedQuery` hook, the federation singleton, the Bug 8
 generator fix. None of those touched this session.
 
-## Session 4 — `examples/pagination/react-ui` consumer (progress)
+## Session 4 — `examples/seashell-island/react-ui` consumer (progress)
 
 2026-08-23 — Landed the MUI X DataGrid consumer of
 `POST /api/seashell/page`. Replaces the placeholder
@@ -895,7 +895,7 @@ sequence-counter fetching pattern, and renders a real
 MUI X DataGrid. The consumer's `fetchPage` is a
 stable `useCallback` (empty deps) that the library
 re-fires on every grid state change. The consumer
-file is `examples/pagination/react-ui/src/PaginationTableDemo.tsx`
+file is `examples/seashell-island/react-ui/src/PaginationTableDemo.tsx`
 (new); the placeholder `PaginationPanel.tsx` is
 now a thin re-export of `<PaginationTableDemo />` as
 `<PaginationPanel />` (per `pre-session3-home-page.md`
@@ -947,24 +947,24 @@ unchanged).
 
 **Files added / modified this session:**
 
-- `examples/pagination/spring-service/src/main/java/com/archipelago/pagination/example/shell/ShellRow.java`
+- `examples/seashell-island/spring-service/src/main/java/com/archipelago/pagination/example/shell/ShellRow.java`
   — added `UUID id` as the first field; the Lombok
   `@AllArgsConstructor` now takes 6 args.
-- `examples/pagination/spring-service/src/main/java/com/archipelago/pagination/example/domain/SeaShellRepository.java`
+- `examples/seashell-island/spring-service/src/main/java/com/archipelago/pagination/example/domain/SeaShellRepository.java`
   — JPQL `SELECT new` argument list updated to
   prepend `s.id`; matches the new `ShellRow`
   constructor order.
-- `examples/pagination/spring-service/build/openapi/openapi.{json,yaml}`
+- `examples/seashell-island/spring-service/build/openapi/openapi.{json,yaml}`
   — regenerated by
-  `./gradlew :examples:pagination:spring-service:generateOpenApi`.
+  `./gradlew :examples:seashell-island:spring-service:generateOpenApi`.
   The `ShellRow` schema gains a top-level
   `id: string` (UUID format) field.
-- `examples/pagination/react-ui/src/api/generated/default/{types.gen.ts, default.d.ts, services/seashell.gen.ts}`
+- `examples/seashell-island/react-ui/src/api/generated/default/{types.gen.ts, default.d.ts, services/seashell.gen.ts}`
   — regenerated by
-  `./gradlew :examples:pagination:react-ui:generateTsClient`.
+  `./gradlew :examples:seashell-island:react-ui:generateTsClient`.
   The `ShellRow` type gains a leading
   `id?: string` field.
-- `examples/pagination/react-ui/package.json` —
+- `examples/seashell-island/react-ui/package.json` —
   added `@emotion/react ^11.11.4`,
   `@emotion/styled ^11.11.5`,
   `@mui/x-data-grid ^7.0.0`, and the `link:`
@@ -978,21 +978,21 @@ unchanged).
   `@treemark/core-react-lib`) is the cross-island
   flow; the `link:` path is the in-monorepo dev
   flow that this session needs.
-- `examples/pagination/react-ui/src/PaginationTableDemo.tsx`
+- `examples/seashell-island/react-ui/src/PaginationTableDemo.tsx`
   — new. The consumer component.
-- `examples/pagination/react-ui/src/PaginationPanel.tsx`
+- `examples/seashell-island/react-ui/src/PaginationPanel.tsx`
   — replaced the placeholder body with a thin
   re-export of `<PaginationTableDemo />` as
   `<PaginationPanel />`.
-- `examples/pagination/react-ui/src/index.ts` —
+- `examples/seashell-island/react-ui/src/index.ts` —
   added
   `export { PaginationTableDemo } from './PaginationTableDemo'`.
 - `settings.gradle` — removed the stale
   "intentionally NOT included yet" comment for
-  `examples:pagination:react-ui`; the module is
+  `examples:seashell-island:react-ui`; the module is
   already on line 35.
 - `dev-log/pagination/pagination-table-skeleton.md` — marked
-  deferred-step 7 (the `examples/pagination/react-ui`
+  deferred-step 7 (the `examples/seashell-island/react-ui`
   consumer) as SHIPPED in 3 occurrences (the
   "Recommended next steps" section item 7, the
   same in a different session's "Recommended next
@@ -1001,32 +1001,32 @@ unchanged).
 
 **Verification (this session):**
 
-- `./gradlew :examples:pagination:spring-service:test`
+- `./gradlew :examples:seashell-island:spring-service:test`
   — green (5 tests, 0 failures, 0 errors; the
   pre-existing `ExampleApplicationIT` and
   `ShellPaginationControllerIT` are unaffected by
   the JPQL `SELECT new` argument-list change; the
   `id` field flows through the `ShellRow`
   constructor cleanly).
-- `./gradlew :examples:pagination:spring-service:generateOpenApi`
+- `./gradlew :examples:seashell-island:spring-service:generateOpenApi`
   — green; the regenerated `openapi.json` and
   `openapi.yaml` reflect the new `ShellRow.id`
   field.
-- `./gradlew :examples:pagination:react-ui:generateTsClient`
+- `./gradlew :examples:seashell-island:react-ui:generateTsClient`
   — green; the regenerated `types.gen.ts`,
   `default.d.ts`, and `services/seashell.gen.ts`
   reflect the new `id?: string` field.
-- `./gradlew :examples:pagination:react-ui:pnpmInstall`
+- `./gradlew :examples:seashell-island:react-ui:pnpmInstall`
   — green; 61 new packages installed (the MUI
   peer deps + the linked library + the MUI
   X DataGrid hoisted from the library); the lockfile
   now contains the linked
   `archipelago-architecture-core-react-pagination`.
-- `cd examples/pagination/react-ui && ./node_modules/.bin/tsc --noEmit`
+- `cd examples/seashell-island/react-ui && ./node_modules/.bin/tsc --noEmit`
   — green. The new `<PaginationTableDemo />` and
   the library's `<PaginatedTable<ShellRow>>` typecheck
   against the generated `ShellRow` shape.
-- `./gradlew :examples:pagination:react-ui:assemble`
+- `./gradlew :examples:seashell-island:react-ui:assemble`
   — green. The new `PaginationTableDemo.tsx` is in
   the emitted `dist/`.
 - `./gradlew :core:react:pagination:test` — green
@@ -1058,7 +1058,7 @@ unchanged).
   474-481). The BFF's JPQL `WHERE 1=1` is unchanged
   this session.
 - **Session 5 work** (plan lines 364-388): update
-  `examples/pagination/README.md` Status +
+  `examples/seashell-island/README.md` Status +
   "What this example demonstrates" sections; final
   cross-references in
   `pagination-table-skeleton.md` +

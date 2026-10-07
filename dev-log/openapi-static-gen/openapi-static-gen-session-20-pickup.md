@@ -268,7 +268,7 @@ the temp dir INSTEAD of the original. The synthetic class:
 - `build-plugin/README.md` (full, earlier reads).
 - `core/spring/pagination/README.md` (full, earlier reads).
 - `AGENTS.md` (root, full, earlier reads).
-- The README files in `core/spring/jpa/`, `examples/pagination/`, and
+- The README files in `core/spring/jpa/`, `examples/seashell-island/`, and
   the root `README.md` are not on the code path of this change. The
   change is one new helper method + a conditional in the temp-dir-write
   step + a revert of the BFS back to the original Session 17 design,
@@ -302,9 +302,9 @@ existing `org.ow2.asm:asm:9.7.1` dep in `build-plugin/build.gradle`).
 ### Verification
 
 After the fix, the lifecycle log should show:
-- `SpringOpenApiBaseTask: matched 2 @RestController class(es) in packages [com.archipelago.pagination.example]: com.archipelago.pagination.example.shell.ShellPaginationController, com.archipelago.pagination.example.web.HelloController`.
-- `SpringOpenApiBaseTask: emitted synthetic stub for com.archipelago.pagination.example.shell.ShellPaginationController (omitted N fields, dropped superclass chain)`.
-- `SpringOpenApiBaseTask: emitted synthetic stub for com.archipelago.pagination.example.web.HelloController`.
+- `SpringOpenApiBaseTask: matched 2 @RestController class(es) in packages [com.archipelago.seashell.example]: com.archipelago.seashell.example.shell.ShellPaginationController, com.archipelago.seashell.example.web.HelloController`.
+- `SpringOpenApiBaseTask: emitted synthetic stub for com.archipelago.seashell.example.shell.ShellPaginationController (omitted N fields, dropped superclass chain)`.
+- `SpringOpenApiBaseTask: emitted synthetic stub for com.archipelago.seashell.example.web.HelloController`.
 - `SpringOpenApiBaseTask: wrote N .class file(s) to <tempDir>` (N includes the synthetic stubs + the DTOs).
 - `[diag] RequestMappingHandlerMapping: 9 handlers` (or 8 + 2 consumer GET endpoints).
 - `[diag] getBeansWithAnnotation(RestController.class): 3 beans` (or 2 + 1 consumer bean).

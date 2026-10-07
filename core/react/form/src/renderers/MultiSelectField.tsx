@@ -65,9 +65,12 @@ export function MultiSelectField(props: FieldRendererProps): JSX.Element {
         <MuiTextField
             name={name}
             select
-            SelectProps={{
-                multiple: true,
-            }}
+            // MUI v6+ replaced `<TextField select multiple>`'s
+            // `SelectProps={{ multiple: true }}` with
+            // `slotProps={{ select: { multiple: true } }}`.
+            // The form lib was on v5 until the Bucket C
+            // resolution; lifting to v7 forced this switch.
+            slotProps={{ select: { multiple: true } }}
             label={label ?? name}
             value={currentValue}
             required={required}

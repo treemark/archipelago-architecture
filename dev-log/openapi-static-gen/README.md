@@ -239,7 +239,7 @@ rendering.
   / 13-schema spec; the retired `getShell` operation is
   removed from the assertions. **Build status: GREEN**
   on `:build-plugin:test` (41 tests) and
-  `:examples:pagination:spring-service:build` (including
+  `:examples:seashell-island:spring-service:build` (including
   `generateOpenApi` + the `ShellPaginationControllerIT`).
 - `openapi-static-gen-session-32-cleanups.md` — session
   32: two parked-items cleanup. (1) Drop the unused
@@ -263,7 +263,7 @@ rendering.
   before/after two walks as a source-level guard
   for the `deleteOnExit()` call. **Build status: GREEN**
   on `:build-plugin:test` (42 tests, +1) and
-  `:examples:pagination:spring-service:build`.
+  `:examples:seashell-island:spring-service:build`.
   (The first-attempt per-walk temp-dir design for
   item #2 was rolled back mid-session: it broke the
   Groovy `entry.file()` consumer with an NPE at
@@ -303,7 +303,7 @@ rendering.
   it surfaces in the example's `generateOpenApi`
   integration test. **Build status: GREEN** on
   `:build-plugin:test` (43 tests, +1) and
-  `:examples:pagination:spring-service:build`
+  `:examples:seashell-island:spring-service:build`
   (including the now-correct `ValueSource`
   discriminated union in the spec — 517 lines,
   up from 438 in the broken spec, vs. 507 in the
@@ -345,7 +345,7 @@ rendering.
   chain by consuming standard `file:` URLs with the
   JVM's built-in `jar:` handler. **Build status:
   GREEN** on `:build-plugin:test` (125 tests, +6) and
-  `:examples:pagination:spring-service:build`
+  `:examples:seashell-island:spring-service:build`
   (including `generateOpenApi` + the
   `ShellPaginationControllerIT` integration test).
   The generated `openapi.json` is **byte-identical** to

@@ -231,9 +231,11 @@ consumer does.
 ## Peer / runtime version policy
 
 - **React:** `^18.2.0` (matches the framework-wide pin).
-- **MUI Material:** `^5.16.0` (the v5 line; v6 / v7 introduce
-  breaking changes that the renderer code does not yet account
-  for).
+- **MUI Material:** `^7.0.0` (the v7 line; the v5 → v6/7 lift
+  forced one source fix in `MultiSelectField.tsx` —
+  `SelectProps={{ multiple: true }}` →
+  `slotProps={{ select: { multiple: true } }}` — but the
+  remaining renderer components are v5/v7-API-compatible).
 - **@emotion/react + @emotion/styled:** `^11.11.x` (MUI's
   required peer deps).
 - **react-hook-form:** `^7.52.0` (the dispatcher uses

@@ -204,3 +204,76 @@ versioned spec, and the user confirmed 3.1.0 is acceptable).
 
 - [atoll-open-questions.md](atoll-open-questions.md) — open questions for the
   next session, with context, options, and ownership notes.
+
+---
+
+## Subsequent decisions (added 2026-09-23)
+
+The historical record above covers the atoll scaffolding session
+and the 2026-07-30 BFF→UI contract wiring. Since then, the
+foundation atoll depends on has moved: the auth lib
+(`core/spring/authentication` + `:google`) landed, the
+`react-typescript-client` SDK generator is established, and the
+pagination example became a real running island. Atoll has not
+been visited since the scaffolding session.
+
+The pre-implementation reconciliation pass that picks up this
+work lives in three follow-up files (all markdown, no code
+changes):
+
+- [`atoll-fundamentals-revisited.md`](atoll-fundamentals-revisited.md) —
+  the markdown-only reconciliation pass. Defines the router,
+  federation, mount, and remote-discovery contracts. Closes
+  Open Question #2.
+- [`atoll-host-shell-mvp-plan.md`](atoll-host-shell-mvp-plan.md) —
+  Session A plan: atoll SPA gets `react-router-dom` v6,
+  `RemoteMount`, `RouteRegistry`, a placeholder BFF
+  `MeController`, and a `remotes.json`. Corrects the atoll
+  README's rotted "via Webpack Module Federation" line.
+- [`atoll-pagination-federation-plan.md`](atoll-pagination-federation-plan.md) —
+  Session B plan: the pagination example becomes an MF
+  remote, exposes `./HomePage`, keeps its hash router scoped
+  inside the federation boundary.
+
+Open Questions #1, #3, #7, #14 from this file's chronological
+neighbour `atoll-open-questions.md` are unchanged. #2 is now
+closed (see the updated file). A new #15 (`federationShared`
+extraction to `core/core-react-lib`) is added.
+
+---
+
+## Terminology and restructure (added 2026-09-23)
+
+This historical record of the atoll scaffolding session uses
+"atoll" in the old sense (the atoll directory at the repo
+root is one concrete shell SPA). Under the new terminology
+landed in
+`dev-log/atoll/atoll-terminology-and-restructure-plan.md`:
+
+- "Atoll" is now a deployment unit (a collection of islands
+  hosted by one master SPA), not a single shell SPA.
+- The concrete atoll that this scaffolding session created
+  is `pacific-atoll`. Today it lives at `atoll/`; Session 3
+  moves it to `examples/pacific-atoll/`.
+- The "Subsequent decisions" section above describes three
+  Sessions (A, B, C) of federation work. Session 0 of the
+  new chain adds Sessions 1, 2, 3 (library isolation,
+  seashell-island rename, pacific-atoll restructure) which
+  prepare the ground for Sessions A–C.
+
+A reader of this historical file who needs the up-to-date
+state should consult, in order:
+
+1. `dev-log/atoll/atoll-terminology-and-restructure-plan.md`
+   — the canonical terminology and the four-session chain.
+2. `dev-log/atoll/atoll-library-isolation-plan.md`,
+   `dev-log/atoll/atoll-seashell-island-rename-plan.md`,
+   `dev-log/atoll/atoll-pacific-atoll-restructure-plan.md` —
+   the three pre-implementation cleanup sessions.
+3. The rewritten versions of the four files in this folder
+   (each has a "Terminology pass (2026-09-23)" section that
+   maps old terms to new paths).
+
+The historical content above is preserved for context; it is
+not the source of truth for current paths or current
+contracts.

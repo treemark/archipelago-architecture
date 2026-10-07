@@ -103,7 +103,7 @@ Given a BFF spec with two operations:
 - `GET  /api/hello` (tag: `hello`, no params, 200: `HelloResponse`)
 
 the generator emits the following tree under
-`examples/pagination/react-ui/src/api/generated/default/`:
+`examples/seashell-island/react-ui/src/api/generated/default/`:
 
 ```
 default/
@@ -459,7 +459,7 @@ Plus new test methods asserting:
 - `services/index.ts` re-exports each per-tag file only.
 - The `default.d.ts` is *not* re-exported from any barrel.
 
-### 7. Regenerated artifacts under `examples/pagination/react-ui/`
+### 7. Regenerated artifacts under `examples/seashell-island/react-ui/`
 
 After the generator lands, regenerate and commit:
 
@@ -583,11 +583,11 @@ single source of truth:
 - `./gradlew :build-plugin:test` is green with the new
   golden files and the new test methods listed in
   Generator changes #6.
-- `./gradlew :examples:pagination:react-ui:generateTsClient`
+- `./gradlew :examples:seashell-island:react-ui:generateTsClient`
   succeeds; the per-tag files appear under
   `src/api/generated/default/services/` and the old
   `sdk.gen.ts` is gone.
-- `cd examples/pagination/react-ui && ./node_modules/.bin/tsc
+- `cd examples/seashell-island/react-ui && ./node_modules/.bin/tsc
   --noEmit` is clean. The `HelloPanel.tsx` consumer
   typechecks against the new `HelloService` class.
 - A quick manual `import { SeashellService } from
@@ -628,7 +628,7 @@ single source of truth:
   change was the biggest single piece. Order followed:
   model -> parser -> template -> generator wiring ->
   golden test -> regenerate example artifacts.
-- (closed) **Update `examples/pagination:react-ui/src/HelloPanel.tsx`**
+- (closed) **Update `examples/seashell-island:react-ui/src/HelloPanel.tsx`**
   to construct `HelloService(client)` once at module
   scope and call `helloService.hello(...)` on it. The
   change is mechanical and the existing `tsc --noEmit`

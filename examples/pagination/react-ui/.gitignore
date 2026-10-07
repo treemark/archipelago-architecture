@@ -1,5 +1,0 @@
-# Generated OpenAPI client
-src/api/generated/
-!src/api/generated/.gitkeep
-node_modules
-dist

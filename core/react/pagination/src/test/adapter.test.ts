@@ -15,7 +15,10 @@
 //   7. Empty input smoke (no sort, no filter, page 0).
 
 import { describe, it, expect, vi } from 'vitest';
-import { GridFilterInputMultipleValue } from '@mui/x-data-grid';
+import {
+    GridFilterInputMultipleValue,
+    type GridFilterOperator,
+} from '@mui/x-data-grid';
 import {
     archipelagoFilterOperators,
     muiFilterModelToFilterCriteria,
@@ -484,6 +487,47 @@ describe('archipelagoFilterOperators', () => {
         expect(ops).toHaveLength(1);
         expect(ops[0]?.InputComponent).toBe(GridFilterInputMultipleValue);
         expect(ops[0]?.requiresFilterValue).toBe(true);
+    });
+
+    it('returns entries assignable to GridFilterOperator<R, any, any>[] for a row-typed consumer (Session 4 regression)', () => {
+        // Session 4 regression: under MUI X DataGrid v7,
+        // `GridFilterOperator` and `GridBaseColDef` both carry
+        // a row-type generic. Before the generic signature on
+        // `archipelagoFilterOperators<R>`, the helper returned
+        // a non-generic `GridFilterOperator[]`, which forced
+        // the entries to `GridFilterOperator<any, any, any>[]`
+        // and broke row-typed column definitions such as
+        // `GridColDef<ShellRow>[]`. This test pins the new
+        // contract: the helper's return is assignable to a
+        // row-typed `GridFilterOperator<R, any, any>[]` slot
+        // when the caller specifies `R`.
+        interface ShellRow {
+            id: string;
+        }
+        const ops = archipelagoFilterOperators<ShellRow>('string', [
+            'EQUALS',
+            'CONTAINS',
+            'IS_NULL',
+        ]);
+        // The assignment is the assertion: it would not
+        // type-check against the pre-fix return type.
+        const typed: GridFilterOperator<ShellRow, any, any>[] = ops;
+        expect(typed).toBe(ops);
+        expect(typed).toHaveLength(3);
+    });
+
+    it('defaults R to any when no row type is specified (backward-compatible call sites)', () => {
+        // Pre-fix call sites call the helper without a type
+        // argument (`archipelagoFilterOperators('string', ops)`).
+        // After the generic signature lands, those calls must
+        // still compile and produce the same runtime shape.
+        // `R = any` keeps them working without any consumer
+        // change at the call site.
+        const ops = archipelagoFilterOperators('string', ['EQUALS']);
+        // The wide return type is the same shape the pre-fix
+        // callers got; structurally identical entries.
+        expect(ops).toHaveLength(1);
+        expect(ops[0]?.value).toBe('equals');
     });
 });
 

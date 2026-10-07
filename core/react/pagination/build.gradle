@@ -28,7 +28,7 @@
 // is benign (esbuild's platform-binary postinstall is allowlisted
 // in `pnpm-workspace.yaml`). See
 // `dev-log/2026-07-30-pnpm-workspace-resolution.md` and the
-// sibling `examples/pagination/react-ui/pnpm-workspace.yaml`
+// sibling `examples/seashell-island/react-ui/pnpm-workspace.yaml`
 // for the full rationale.
 
 plugins {

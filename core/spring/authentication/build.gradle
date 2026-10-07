@@ -1,0 +1,62 @@
+// core/spring/authentication — the framework's provider-agnostic
+// authentication aggregator.
+//
+// Owns the SPI every authentication provider implements
+// (AuthenticationProvider, AuthenticatedUser), the Spring Security
+// wiring (AuthenticationFilter, AuthenticationEntryPoint,
+// AuthPrincipalAuthentication), and the typed exception
+// hierarchy. Knows about identity, not authorization.
+//
+// Provider-specific implementations (Google, Microsoft, Auth0,
+// Cognito, ...) live in sibling modules under
+// `:core:spring:authentication:<provider>` and depend on this
+// module via `api project(':core:spring:authentication')`.
+//
+// Dependency policy:
+//   * `archipelago.spring-lib` (applied via the parent
+//     `core/spring/build.gradle` `allprojects { apply plugin:
+//     'archipelago.spring-lib' }`) provides Lombok +
+//     `spring-boot-starter` (which brings spring-core,
+//     spring-context, etc., but NOT spring-security-*). Lombok +
+//     shared api-scope deps are NOT re-declared here.
+//   * `spring-boot-starter-security` is declared `api` because
+//     `AuthenticationFilter`, `AuthenticationEntryPoint`, and
+//     `AuthPrincipalAuthentication` are part of the framework
+//     contract — every consumer gets them on its compile
+//     classpath. Mirrors the form lib's `api` scope on
+//     `spring-boot-starter-web`.
+//   * `jakarta.servlet-api` is `compileOnly` (provided by the
+//     servlet container at runtime; shipping it in
+//     `implementation` would double-publish it on the runtime
+//     classpath).
+//   * **No Google deps, no RBAC deps, no JPA deps, no web deps
+//     beyond the servlet API.** This module is the
+//     provider-agnostic core; provider specifics live in
+//     sibling modules.
+//   * **Authentication ≠ authorization.** This lib ships the SPI
+//     seam (`AuthenticationProvider`, `AuthenticatedUser`) but
+//     no role / permission / tenancy machinery. Those concerns
+//     belong to a future `:core:spring:authentication:rbac`
+//     module (or wherever RBAC lands). The framework's
+//     "decoupled code over coupled code" value (see
+//     `documentation/architecture/fundamentals.md`) names
+//     `@RequiresRole` as the canonical example of the pattern,
+//     but the auth lib does NOT own the annotation or its
+//     interceptor — those are authorization concerns.
+
+plugins {
+    id 'archipelago.spring-lib'
+}
+
+description = 'core-spring-authentication — provider-agnostic authentication contracts (SPI, filter, entry point, typed exceptions)'
+
+dependencies {
+    def springBootVersion = project.findProperty('spring-boot.version')
+
+    // Spring Security. `api` scope — see dependency policy above.
+    api "org.springframework.boot:spring-boot-starter-security:${springBootVersion}"
+
+    // Jakarta Servlet API. `compileOnly` — provided at runtime
+    // by the servlet container.
+    compileOnly 'jakarta.servlet:jakarta.servlet-api:6.0.0'
+}

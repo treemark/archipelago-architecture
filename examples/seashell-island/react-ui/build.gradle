@@ -1,0 +1,51 @@
+plugins {
+    id "archipelago.react-container"
+    // Opt-in: see dev-log/pagination-java-velocity-generator.md.
+    // Replaces the old archipelago.react-openapi-client
+    // (Hey API v0.66 + post-generation rewrites for Bugs
+    // 5/7/8/10/12). The new plugin reads the BFF's
+    // openapi.json in-JVM via swagger-parser, renders a
+    // Velocity template, and writes three files per spec
+    // into src/api/generated/<specName>/:
+    //   - default.d.ts  — paths / components / operations
+    //                     type surface (openapi-typescript
+    //                     v7 shape)
+    //   - sdk.gen.ts    — per-operation openapi-fetch SDK
+    //                     functions
+    //   - index.ts      — barrel re-export
+    // The runtime createClient singleton lives in the
+    // hand-maintained src/api/client.ts (not generated).
+    // A QueryClientProvider mount in src/main.tsx is the
+    // documented expectation for the eventual atoll-shell
+    // host, which will own the provider tree.
+    id "archipelago.react-typescript-client"
+}
+
+tsClient {
+
+    specs {
+        spec('default') {
+            specFile        = file('../spring-service/build/openapi/openapi.json')
+            producerProject = ':examples:seashell-island:spring-service'
+            producerTaskName = 'generateOpenApi'
+        }
+    }
+    mode = 'types+fetch-client+react-query'
+}
+
+
+
+// Treat the benign `[ERR_PNPM_IGNORED_BUILDS]` warning
+// from pnpm 9.5 as exit-0. Without this override,
+// `pnpm install` exits non-zero on every fresh checkout
+// because pnpm refuses to run the `esbuild` and `vite`
+// postinstall scripts by default (a supply-chain
+// hardening measure added in pnpm 9.4). The allow-list
+// lives in `pnpm-workspace.yaml`'s `onlyBuiltDependencies`
+// block, but pnpm 9.5 still exits 1 when the list is
+// present and a dep needs the allow-list; only pnpm 10+
+// honors it as exit-0. Same rationale as
+// `core/react/form/build.gradle` lines 28-32.
+pnpmInstall {
+    ignoreExitValue = true
+}

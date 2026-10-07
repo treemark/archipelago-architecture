@@ -18,7 +18,7 @@ scaffolds with Vite. No follow-up needed.
 
 ---
 
-## 2. Cross-island remote discovery
+## 2. Cross-island remote discovery — **CLOSED 2026-09-23**
 
 **Question:** When the shell loads, how does it know each island's
 `remoteEntry.js` URL? Two reasonable strategies:
@@ -35,18 +35,30 @@ scaffolds with Vite. No follow-up needed.
   the shell to the full list of islands at build time, which conflicts
   with the "operational independence" principle.
 
-**Why it matters now:** the `atoll-react-ui/vite.config.ts` currently has an
-empty `remotes: {}` block. Whichever path we pick determines whether the
-shell's build needs every island registered or can resolve them dynamically
-at runtime.
+**Decision (closed 2026-09-23 in
+`dev-log/atoll/atoll-fundamentals-revisited.md`):** both (A) and (B),
+serving different environments.
 
-**What's pending:** a concrete mechanism for (A) — needs the Pulumi stack
-implementation in `atoll-pulumi/` to actually write to SSM, plus a
-Gradle/task in `atoll-react-ui` to read those values into the build. (B)
-just needs the `remotes.json` file and a Vite plugin that turns it into
-`federation({ remotes })`.
+- **Dev / local:** (B). A checked-in `atoll/atoll-react-ui/remotes.json`
+  lists each island's `{ name, url, scope }`. Read at host boot via
+  Vite's JSON import. Zero network, visible in PR diffs, one-line
+  onboarding per island. **Terminology pass 2026-09-23:** under the
+  new atoll-vs-island framing, the path becomes
+  `examples/pacific-atoll/atoll-react-ui/remotes.json` after
+  Session 3.
+- **Production:** (A). The host's first render fetches
+  `GET /api/shell/remotes` from the atoll BFF (the concrete
+  pacific-atoll BFF after Session 3). The BFF reads
+  `/archipelago/${environment}/islands/${islandName}/remoteEntryUrl`
+  from SSM at startup (TTL-cached) and returns the same shape as
+  `remotes.json`.
 
-**Owner:** TBD. Probably a joint atoll + new-island-onboarding effort.
+Both sources populate the same `RemoteRegistry` in the host's runtime;
+`RouteRegistry` references `RemoteRegistry` entries by name. Session A
+ships (B); Session C ships (A).
+
+**Resolved in:** `dev-log/atoll/atoll-fundamentals-revisited.md`
+§"The remote-discovery contract".
 
 ---
 
@@ -329,4 +341,65 @@ is registry-resolved, not workspace-resolved. Q2's workspace
 relocation work is unaffected by this resolution.
 
 **Status:** closed.
+
+
+---
+
+## 15. Establish `core/react/atoll/` as the canonical home for atoll horizontal concerns
+
+**Question (added 2026-09-23 in
+`dev-log/atoll/atoll-fundamentals-revisited.md`,
+reworded 2026-09-23 in
+`dev-log/atoll/atoll-terminology-and-restructure-plan.md`):**
+Today the canonical `federationShared` map lives in
+`atoll/atoll-react-ui/vite.config.ts`. That works as long as the
+concrete atoll is the only host. The moment a second consumer of
+the same map appears (a second MF host, or a consumer island that
+wants to ship its own singleton declarations), the map should
+move to `core/react/atoll/` where any island or atoll can import it.
+
+**Why it matters now:** Session A of the atoll-federation work
+makes the rule operational ("`federationShared` lives in exactly
+one place"). Under the new atoll-vs-island terminology, "one
+place" is `core/react/atoll/` — the canonical home for atoll-
+shaped React concerns (federation contracts, MF host chrome,
+the shared `AuthProvider`-for-atolls). Session 3 creates the
+placeholder; a follow-up session fills it with real content.
+
+**Recommendation:** defer until the concrete atoll has a second
+consumer of the map. Sessions A and B of the federation work
+together provide that consumer (the pacific-atoll host + the
+seashell-island example as a remote), so this question is
+"pick-up-able" once both sessions land.
+
+**Status:** open. Tracked so the canonical home gets established
+in the right place under the new terminology.
+
+---
+
+## 16. Consumer-isolation cleanup — **TRACKED 2026-09-23**
+
+**Question:** Several `core/` source files (Javadoc, TSDoc,
+inline source comments, test fixtures, READMEs) reference
+`examples/pagination/...` directly. Under the
+consumer-isolation principle (now documented in
+`documentation/architecture/fundamentals.md` §"Functional
+Organization"), this is a violation: a downstream consumer of
+`core/spring/form` doesn't have `examples/seashell-island/` on
+their classpath.
+
+**Decision (tracked, not closed — pending Session 1):**
+Session 1 (planned in
+`dev-log/atoll/atoll-library-isolation-plan.md`) strips every
+`examples/` reference from `core/` source and replaces it with
+a self-sufficient, concept-only description. Acceptance
+criterion: `grep -r 'examples/' core/` returns zero hits.
+
+**Why it matters now:** the references are already wrong-by-
+construction (they reference a directory a downstream consumer
+doesn't have). They got into `core/` because the example was
+the first consumer and the docs were written from the author's
+perspective. The cleanup is mechanical and well-scoped.
+
+**Status:** open. Lands in Session 1's act-mode execution.
 

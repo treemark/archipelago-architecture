@@ -1,10 +1,10 @@
-# Fix `examples:pagination:react-ui:generateTsClient` BFF `dependsOn`
+# Fix `examples:seashell-island:react-ui:generateTsClient` BFF `dependsOn`
 
 ## Summary
 
 User ran `./gradlew clean assemble` and got:
 
-> Property \'$1\' specifies file \'.../examples/pagination/spring-service/build/openapi/openapi.json\' which doesn\'t exist.
+> Property \'$1\' specifies file \'.../examples/seashell-island/spring-service/build/openapi/openapi.json\' which doesn\'t exist.
 
 The `archipelago.react-typescript-client` plugin (in
 `build-plugin/.../typescript/TypescriptClientPlugin.groovy`) registered
@@ -32,7 +32,7 @@ Validated by:
 - `./gradlew :build-plugin:compileGroovy` (plugin compiles)
 - `./gradlew :build-plugin:test --tests \'com.archipelago.plugins.react.typescript.*\'`
   (existing `TypescriptClientSupportTest` passes)
-- `./gradlew :examples:pagination:spring-service:clean :examples:pagination:react-ui:generateTsClient --rerun-tasks`
+- `./gradlew :examples:seashell-island:spring-service:clean :examples:seashell-island:react-ui:generateTsClient --rerun-tasks`
   (forces the exact failure scenario the user hit; now `BUILD
   SUCCESSFUL` — `generateOpenApi` is pulled in as a transitive
   dependency, produces the spec, then `generateTsClient` consumes it).
@@ -47,12 +47,12 @@ Validated by:
 - Consider mirroring the same `dependsOn` wiring in any other
   consumer-side plugin that reads the BFF\'s `build/openapi/openapi.json`
   directly (none today, but worth a quick scan if a new one is added).
-- The `examples:pagination:assemble` task reports `UP-TO-DATE` on
+- The `examples:seashell-island:assemble` task reports `UP-TO-DATE` on
   a no-op rebuild even when child subprojects\' `assemble`s have work
   to do. That\'s a Gradle quirk for aggregator tasks with no actions,
   not a correctness bug — but if it ever becomes confusing in CI,
   swap the aggregator for a real `assemble` that depends on each
-  child\'s `assemble` (or just call `./gradlew :examples:pagination:*:assemble`).
+  child\'s `assemble` (or just call `./gradlew :examples:seashell-island:*:assemble`).
 
 ## Change log
 

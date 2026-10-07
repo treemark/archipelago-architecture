@@ -1,6 +1,5 @@
 package com.archipelago.plugins.react.typescript
 
-import com.archipelago.plugins.react.ApiClientSupport
 import com.archipelago.plugins.react.typescript.generator.OpenApiTypescriptGenerator
 import org.gradle.api.Plugin
 import org.gradle.api.Project
@@ -66,8 +65,36 @@ import org.gradle.api.tasks.PathSensitivity
  *
  * When no specs are resolvable (consumer has no sibling BFF and no
  * explicit {@code specs { }} block), the plugin is a no-op: no
- * {@code package.json} patches are applied, and no
- * {@code generateTsClient} task is registered.
+ * {@code package.json} patches are applied, no
+ * {@code generateTsClient} task is registered, and no
+ * {@code .gitignore} addendum is written.
+ *
+ * <p><b>{@code .gitignore} maintenance.</b> The plugin idempotently
+ * patches the project's {@code .gitignore} (when one exists) to
+ * ignore the generated SDK tree while preserving a
+ * {@code .gitkeep} placeholder so the directory remains tracked.
+ * The patch is a single block keyed by a sentinel comment; re-runs
+ * detect the sentinel and no-op. A pre-existing rule for the same
+ * output dir (manually maintained) is preserved — the sentinel is
+ * appended after it on the next run.
+ *
+ * <p><b>{@code clean} and {@code cleanTsClient}.</b> The plugin
+ * registers a {@code cleanTsClient} task that wipes
+ * {@code src/api/generated/} and re-creates the
+ * {@code .gitkeep} placeholder. It also ensures a {@code clean}
+ * task exists on the consumer project (the conventional name the
+ * root {@code ./gradlew clean} aggregator picks up): if
+ * {@code BasePlugin} is already on the project, the existing
+ * {@code clean} is reused and made to depend on
+ * {@code cleanTsClient}; if no {@code clean} task exists (the
+ * typical case — {@code archipelago.react-container} registers its
+ * own {@code assemble} without transitively applying {@code base}),
+ * the plugin registers its own {@code clean} task that mirrors
+ * the conventional {@code BasePlugin.clean} behaviour (depends on
+ * {@code cleanTsClient} AND deletes {@code project.buildDir} on
+ * {@code doLast}). The plugin does NOT apply {@code base} itself
+ * — doing so would collide with {@code react-container}'s
+ * pre-existing {@code assemble} task registration.
  */
 class TypescriptClientPlugin implements Plugin<Project> {
 
@@ -101,6 +128,52 @@ class TypescriptClientPlugin implements Plugin<Project> {
                 'Runs as part of the standard React build chain.'
         }
 
+        // We register a `cleanTsClient` task that wipes the
+        // generated output dir and re-creates the .gitkeep
+        // placeholder. We also ensure a `clean` task exists on
+        // the project (the conventional name the root
+        // `./gradlew clean` aggregator picks up):
+        //
+        //   - If the consumer's plugin chain has applied
+        //     `BasePlugin` (rare for the typical
+        //     `archipelago.react-*` consumer since
+        //     `archipelago.react-container` registers its own
+        //     `assemble` and does NOT transitively apply
+        //     `base`), `clean` is found via `findByName()` and
+        //     we wire `clean.dependsOn 'cleanTsClient'`.
+        //
+        //   - If `clean` does NOT exist (the typical
+        //     `react-container` / `react-lib` consumer),
+        //     `archipelago.react-typescript-client` registers
+        //     its own `clean` task that mirrors the
+        //     conventional `BasePlugin.clean` behaviour:
+        //     `clean.dependsOn 'cleanTsClient'` +
+        //     `clean.doLast { project.delete(project.buildDir) }`.
+        //
+        // We cannot apply `base` ourselves because the
+        // `assemble` task it registers would collide with
+        // `archipelago.react-container`'s pre-existing
+        // `assemble` registration (verified empirically:
+        // `LifecycleBasePlugin` throws "Cannot add task
+        // 'assemble' as a task with that name already
+        // exists.").
+        def cleanTsClientProvider = project.tasks.register('cleanTsClient') {
+            group = 'build'
+            description =
+                'Deletes the generated src/api/generated/<specName>/ ' +
+                'tree and re-creates the .gitkeep placeholder so the ' +
+                'directory remains tracked by git.'
+        }
+        def existingClean = project.tasks.findByName('clean')
+        def cleanTask = existingClean ?: project.tasks.register('clean') {
+            group = 'build'
+            description =
+                'Deletes the project build directory AND the ' +
+                'generated src/api/generated/<specName>/ tree ' +
+                '(re-creating the .gitkeep placeholder so the ' +
+                'directory remains tracked by git).'
+        }
+
         project.afterEvaluate {
             def support = new TypescriptClientSupport()
             def cfg = support.configure(project, ext)
@@ -113,6 +186,60 @@ class TypescriptClientPlugin implements Plugin<Project> {
 
             // Patch package.json idempotently.
             TypescriptClientSupport.patchPackageJson(project, cfg)
+
+            // Patch .gitignore idempotently so the generated
+            // SDK tree is ignored by default while the .gitkeep
+            // placeholder remains tracked. See B1 idempotency
+            // rules on TypescriptClientSupport.ensureGitignore.
+            TypescriptClientSupport.ensureGitignore(project, cfg.outputDir)
+
+            // Wire `clean.dependsOn 'cleanTsClient'` so
+            // `./gradlew clean` (and the root `./gradlew clean`
+            // aggregator) wipes the generated SDK. Two cases:
+            //
+            //   1. The plugin registered `clean` itself (the
+            //      typical `react-container` / `react-lib`
+            //      consumer — `BasePlugin` is NOT applied). We
+            //      wire the `cleanTsClient` dependency AND add a
+            //      `doLast` to delete `project.buildDir` (the
+            //      conventional `BasePlugin.clean` behaviour
+            //      we mirror so `./gradlew clean` cleans both
+            //      the Java build output AND the generated
+            //      SDK in one pass).
+            //
+            //   2. `BasePlugin` already registered `clean` (a
+            //      hypothetical case where the consumer's
+            //      plugin chain pulls in `base` before this
+            //      plugin runs). We just add the dependency;
+            //      `BasePlugin.clean` already deletes
+            //      `project.buildDir`.
+            if (existingClean == null) {
+                cleanTask.configure {
+                    dependsOn 'cleanTsClient'
+                    doLast {
+                        if (project.buildDir.exists()) {
+                            project.delete(project.buildDir)
+                        }
+                    }
+                }
+            } else {
+                cleanTask.configure { dependsOn 'cleanTsClient' }
+            }
+            // `cleanTsClient` body: project.delete respects
+            // the `--dry-run` and `--quiet` flags Gradle's
+            // clean already enforces; using it integrates with
+            // the stock clean log output. The actual wipe +
+            // placeholder re-creation lives in
+            // TypescriptClientSupport.wipeOutputDir (a static
+            // helper) so tests can exercise the semantics
+            // directly without invoking Task.execute() (which
+            // is not part of the public API in recent Gradle
+            // versions).
+            cleanTsClientProvider.configure {
+                doLast {
+                    TypescriptClientSupport.wipeOutputDir(cfg.outputDir)
+                }
+            }
 
             // Wire inputs + outputs + doLast body.
             taskProvider.configure {
@@ -130,36 +257,47 @@ class TypescriptClientPlugin implements Plugin<Project> {
                     outputs.file(new File(specDir, BARREL_FILE))
                     outputs.dir(new File(specDir, SERVICES_SUBDIR))
                 }
-                // Order: ensure each spec's producer (the BFF's
-                // generateOpenApi task) has run before this task
-                // resolves its input file. Mirrors the existing
-                // bootJar.dependsOn 'generateOpenApi' wiring in
-                // archipelago.spring-service-openapi. Only wired
-                // for the convention-derived 'default' spec
-                // (synthesised by ApiClientSupport.deriveBffSpecFile)
-                // so explicitly-supplied specs { spec('...') }
-                // entries stay free for the consumer to order
-                // themselves. Tolerates a BFF that did NOT apply
-                // archipelago.spring-service-openapi (no
-                // generateOpenApi task) by logging + skipping — the
-                // input file is then the consumer's responsibility.
+                // Order: ensure each spec's upstream Gradle producer
+                // has run before this task resolves its input file.
+                // The producer is declared explicitly per spec
+                // entry (`producerProject` + `producerTaskName`); specs
+                // without those fields are static files (e.g. an
+                // external partner's manually-authored OpenAPI YAML)
+                // and get no `dependsOn` edge. See
+                // dev-log/pagination/typescript-client-plugin-explicit-bff-deps.md
+                // for the rationale and migration notes.
                 cfg.specs.each { specEntry ->
-                    def autoSpec = ApiClientSupport.deriveBffSpecFile(project)
-                    if (autoSpec == null || autoSpec != specEntry.specFile) {
+                    if (specEntry.producerProject == null
+                            || specEntry.producerTaskName == null) {
+                        // External / manually-authored file — no
+                        // Gradle edge. The `inputs.file` wiring
+                        // above already captures it for UP-TO-DATE
+                        // checks.
                         return
                     }
-                    def bff = project.rootProject.findProject(
-                        "${project.parent.path}:spring-service")
-                    if (bff == null) {
+                    def producer = project.rootProject.findProject(
+                        specEntry.producerProject)
+                    if (producer == null) {
+                        project.logger.warn(
+                            "archipelago.react-typescript-client: " +
+                            "spec '${specEntry.name}' declares " +
+                            "producerProject " +
+                            "'${specEntry.producerProject}' but the " +
+                            "project is not in the build. Treating " +
+                            "as a static spec (no dependsOn).")
                         return
                     }
-                    def genTask = bff.tasks.findByName('generateOpenApi')
+                    def genTask = producer.tasks.findByName(
+                        specEntry.producerTaskName)
                     if (genTask == null) {
                         project.logger.info(
                             "archipelago.react-typescript-client: " +
-                            "BFF '${bff.path}' has no generateOpenApi " +
-                            "task; generateTsClient will run only if the " +
-                            "spec file already exists at '${specEntry.specFile}'.")
+                            "spec '${specEntry.name}' " +
+                            "producerProject '${producer.path}' has " +
+                            "no task '${specEntry.producerTaskName}'. " +
+                            "generateTsClient will run only if the " +
+                            "spec file already exists at " +
+                            "'${specEntry.specFile}'.")
                         return
                     }
                     dependsOn genTask
