@@ -1,7 +1,0 @@
-node_modules/
-dist/
-.vite/
-
-# Generated OpenAPI client
-src/api/generated/*.ts
-!src/api/generated/.gitkeep

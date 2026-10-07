@@ -1,5 +1,0 @@
-plugins {
-    id 'archipelago.spring-lib'
-}
-
-description = 'atoll-spring-lib — shell-only shared Java business logic'

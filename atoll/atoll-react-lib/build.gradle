@@ -1,5 +1,0 @@
-plugins {
-    id 'archipelago.react-lib'
-}
-
-description = 'atoll-react-lib — shell-only shared React components'
