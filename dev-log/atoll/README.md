@@ -133,6 +133,38 @@ scaffolding phase through samples planning.
   regression). Recommended next step: Session 3
   (pacific-atoll consumes `core/react/routing` and
   `core/react/atoll/` — SPA concretion).
+- `pacific-atoll-session-3-and-6-spa-concretion.md` —
+  Sessions 3+6 (Executed 2026-10-07): the SPA-side
+  concretion. `core/react/atoll/` library lands
+  (Session 6 — types-only federation chrome +
+  `federationShared` runtime export per Q15
+  close-out). Pacific-atoll consumes both
+  `core/react/routing/` and `core/react/atoll/`;
+  `package.json` adds `react-router-dom`,
+  `@module-federation/runtime`, and the two `link:`
+  references; `src/main.tsx` wraps the mount in
+  `<BrowserRouter>` + `<Routes>` + `ShellFrame`
+  layout; the seven chrome tsx files land
+  (`RouteRegistry.tsx`, `RemoteRegistry.ts`,
+  `RemoteMount.tsx`, `RemoteError.tsx`,
+  `ErrorBoundary.tsx`, `Landing.tsx`, `ShellFrame.tsx`),
+  plus `styles.css` and `remotes.json`. Both
+  `assemble` and `buildReact` (Vite) pass; the
+  sibling libs all still pass. Recommended next
+  step: Session 4 (mount seashell-island; gated on
+  Session B of the prior chain).
+- `pacific-atoll-port-allocation-and-run-configs.md`
+  — Follow-up to Sessions 3+6 (Executed 2026-10-07):
+  the IDEA run configurations (`.run/PacificAtollReactUi.run.xml`
+  + `.run/PacificAtollAtollExampleApplication.run.xml`)
+  + the +1 port offset (pacific-atoll = SPA `:5174` +
+  BFF `:8090`, one off seashell-island's `:5173` +
+  `:8080`). The allocation is baked into
+  `vite.config.ts` + the BFF run config's
+  `PROGRAM_PARAMETERS="--server.port=8090"`. Both
+  islands can now run side-by-side without port
+  collisions; Session 4 (mount seashell-island) is
+  the next dependency-gated session.
 - `pacific-atoll-example.md` (renamed from
   `pacific-atol-example.md` 2026-10-07, typo fix) —
   v3 plan, deferred state until Session 1 lands.

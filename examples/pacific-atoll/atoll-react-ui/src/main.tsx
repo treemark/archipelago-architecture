@@ -1,21 +1,33 @@
 // main.tsx — pacific-atoll's Vite entry point.
 //
-// Session 1 (skeleton) mounts a one-line placeholder so
-// `./gradlew :examples:pacific-atoll:atoll-react-ui:build`
-// succeeds end-to-end. The real shell lands in
-// Session 3 (SPA concretion):
-//   - wrap in <BrowserRouter> from core/react/routing
-//     (Session 2)
-//   - wrap in <ShellFrame> from core/react/atoll/
-//     (Session 6)
-//   - mount seashell-island's <HomePage /> under the
-//     router outlet (Session 4).
+// Session 3 (this session) wires the SPA concretion:
+//   - wrap the mount in `<BrowserRouter>` from
+//     `react-router-dom` v6.
+//   - render `<Routes>` with a layout `<Route>` whose
+//     `element` is `<ShellFrame />` (the chrome layout).
+//   - iterate the host's `RouteRegistry` for the inner
+//     routes. Today's `RouteRegistry` has one entry
+//     (the `Landing` at `/`); Session 4 adds the
+//     `/seashell/*` federation mount.
 //
-// See dev-log/atoll/pacific-atoll-example.md §"What the
-// act-mode work looks like".
+// The `RouteEntry` shape (the per-row contract) is
+// imported from `core/react/routing/` — the framework-
+// level routing chrome. The atoll-shape federation
+// chrome (consumed by `RemoteMount.tsx` when Session 4
+// adds the seashell-island route) is in
+// `core/react/atoll/`. The two libs are siblings; the
+// concrete route table and chrome live here in
+// pacific-atoll.
+//
+// See `dev-log/atoll/pacific-atoll-example.md` §"What
+// the act-mode work looks like".
 
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
+import { BrowserRouter, Route, Routes } from 'react-router-dom';
+import { ShellFrame } from './shell/ShellFrame';
+import { RouteRegistry } from './shell/RouteRegistry';
+import './styles.css';
 
 const mountNode = document.getElementById('root');
 if (!mountNode) {
@@ -26,6 +38,18 @@ if (!mountNode) {
 
 createRoot(mountNode).render(
     <StrictMode>
-        <p>pacific-atoll — Session 1 skeleton (Sessions 2-8 wire the real shell).</p>
+        <BrowserRouter>
+            <Routes>
+                <Route element={<ShellFrame />}>
+                    {RouteRegistry.map((r) => (
+                        <Route
+                            key={r.path}
+                            path={r.path}
+                            element={<r.element />}
+                        />
+                    ))}
+                </Route>
+            </Routes>
+        </BrowserRouter>
     </StrictMode>
 );

@@ -372,8 +372,19 @@ together provide that consumer (the pacific-atoll host + the
 seashell-island example as a remote), so this question is
 "pick-up-able" once both sessions land.
 
-**Status:** open. Tracked so the canonical home gets established
-in the right place under the new terminology.
+**Status: closed 2026-10-07.** `core/react/atoll/` lands
+in this session (the combined Session 3 + Session 6 pass;
+see
+`dev-log/atoll/pacific-atoll-session-3-and-6-spa-concretion.md`).
+The canonical `federationShared` map lives at
+`core/react/atoll/src/federation-shared.ts` and is exposed
+as a subpath export from the lib's `package.json`
+(`./federation-shared`). Pacific-atoll imports the lib;
+islands (when they land, e.g. Session B for seashell-island)
+will import the same subpath. Q15's rule is now operational:
+the canonical home is a single import, and any island or
+atoll that wants to add a singleton MUST add it here, not
+in its own `vite.config.ts`.
 
 ---
 

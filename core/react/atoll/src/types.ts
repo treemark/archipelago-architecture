@@ -1,0 +1,168 @@
+// types.ts — the type-level contracts for the
+// `core/react/atoll` library.
+//
+// This lib is **types-only** by design (see
+// `dev-log/atoll/pacific-atoll-example.md` "Open questions"
+// §"library vs implementation"). The framework's
+// strong-typing + decoupled-code values push the
+// atoll-shape horizontal concerns into a library, while
+// the per-consumer concretions (the concrete
+// `RemoteRegistry`, the `<RemoteMount>` implementation, the
+// `<AlertsStrip />` / `<ProfileBadge />` / `<TopNav />`
+// components) stay in the consumer (pacific-atoll today)
+// until a second atoll appears.
+//
+// Exports (the atoll-shape public surface):
+//   * `RemoteMountProps` — the `<RemoteMount>` runtime
+//                          resolver's props shape.
+//   * `RemoteEntry`      — one row of the host's
+//                          `RemoteRegistry`.
+//   * `RemoteRegistry`   — the host's `RemoteRegistry` type
+//                          alias.
+//   * `AlertsStripProps` — slim-frontend prop type
+//                          (placeholder; the data shape is
+//                          a BFF endpoint contract that
+//                          doesn't exist yet).
+//   * `ProfileBadgeProps`— same as above.
+//   * `TopNavProps`      — same as above.
+//
+// What is NOT in this public surface (and why):
+//   * The `RouteRegistry` *interface*. That lives in
+//     `core/react/routing` (routing is a framework-level
+//     horizontal concern; federation chrome is atoll-shape).
+//     The two libs are siblings, not parent/child.
+//   * The `<RemoteMount>` *implementation*. Per-consumer
+//     concretion; pacific-atoll's lives at
+//     `examples/pacific-atoll/atoll-react-ui/src/shell/RemoteMount.tsx`
+//     (Session 3). The library exposes the shape; the
+//     consumer wires the actual `@module-federation/runtime`
+//     `loadRemote(...)`.
+//   * A concrete `RemoteRegistry`. The host's
+//     `RemoteRegistry` is a per-atoll concretion populated
+//     from `remotes.json` (dev) or the BFF-mediated SSM
+//     lookup (production).
+//   * The `<AlertsStrip />` / `<ProfileBadge />` /
+//     `<TopNav />` *implementations*. Per the slim-frontend
+//     rule (master plan §"Why pacific-atoll stays minimal"),
+
+/**
+ * The `<RemoteMount>` runtime resolver's props.
+ *
+ * - `remoteName`    — the consumer-facing name in the host's
+ *                     `RemoteRegistry` (e.g.
+ *                     `'seashellIsland'`).
+ * - `exposedModule` — the federation scope's exposed-module
+ *                     name (e.g. `'./HomePage'`).
+ *
+ * Used by pacific-atoll's
+ * `examples/pacific-atoll/atoll-react-ui/src/shell/RemoteMount.tsx`
+ * (Session 3). The implementation is the consumer's
+ * concern; the lib exposes the props shape.
+ */
+export interface RemoteMountProps {
+    remoteName: string;
+    exposedModule: string;
+}
+
+/**
+ * One row of the host's `RemoteRegistry`.
+ *
+ * - `name`  — the consumer-facing name the host's
+ *             `RouteRegistry` references
+ *             (e.g. `'seashellIsland'`).
+ * - `scope` — the federation scope declared by the
+ *             island's `vite.config.ts`
+ *             (`federation({ name: 'seashell', ... })`).
+ *             The host's `loadRemote` call is
+ *             `${scope}/${exposedModule}`.
+ * - `url`   — the URL of the island's `remoteEntry.js`
+ *             (e.g. `http://localhost:5173/remoteEntry.js`
+ *             in dev).
+ *
+ * Matches the `RemoteEntry` shape the host-shell MVP plan
+ * defines in `dev-log/atoll/atoll-host-shell-mvp-plan.md`
+ * lines 188-192.
+ */
+export interface RemoteEntry {
+    name: string;
+    scope: string;
+    url: string;
+}
+
+/**
+ * The host's `RemoteRegistry` — `ReadonlyArray<RemoteEntry>`.
+ *
+ * Pacific-atoll's concretion is populated at module load
+ * from `examples/pacific-atoll/atoll-react-ui/remotes.json`
+ * (dev; Session 3) and from the BFF-mediated
+ * `GET /api/shell/remotes` endpoint (production; Session C
+ * of the prior chain, per Q2 in
+ * `dev-log/atoll/atoll-open-questions.md`).
+ *
+ * Session C replaces the populator with a BFF-fetched
+ * loader; the consumer API stays the same.
+ */
+export type RemoteRegistry = ReadonlyArray<RemoteEntry>;
+
+/**
+ * The `<AlertsStrip />` slim-frontend component's props.
+ *
+ * Renders the alerts list from the
+ * `/api/atoll/configuration/alerts` BFF endpoint (lands in
+ * Session 7 once `core/spring/atoll/` ships the
+ * configuration surface). The component is a thin
+ * `useQuery(...)` wrapper that renders the alerts list;
+ * the data shape is whatever the BFF returns, parsed by
+ * the component into a presentational list.
+ *
+ * Per the slim-frontend rule (master plan §"Why pacific-
+ * atoll stays minimal"), the component delegates to the
+ * generated SDK; data, validation, persistence, and
+ * business rules live in the BFF.
+ */
+export interface AlertsStripProps {
+    /** When true, render a compact (icon-only) version. */
+    compact?: boolean;
+    /** Maximum number of alerts to show before "more" link. */
+    maxVisible?: number;
+}
+
+/**
+ * The `<ProfileBadge />` slim-frontend component's props.
+ *
+ * Renders the current user's display name and picture from
+ * the `/api/atoll/me` BFF endpoint (lands in Session 7+).
+ * The component is a thin `useQuery('/api/atoll/me')`
+ * wrapper that renders an avatar + name.
+ *
+ * Per the slim-frontend rule, validation, sign-in flow, and
+ * user-profile persistence live in the BFF; the component
+ * is a presentational wrapper only.
+ */
+export interface ProfileBadgeProps {
+    /** When true, render a compact (icon-only) version. */
+    compact?: boolean;
+}
+
+/**
+ * The `<TopNav />` slim-frontend component's props.
+ *
+ * Renders the top-bar nav that walks the host's
+ * `NavDescriptor` (a `ReadonlyArray<NavItem>` from
+ * `core/react/routing`). The nav is a presentational list
+ * of `<NavLink>` items; route resolution lives in
+ * `react-router-dom` and route *selection* lives in the
+ * host's `RouteRegistry` (a pacific-atoll concretion).
+ */
+export interface TopNavProps {
+    /**
+     * Optional override for the "current route" highlight.
+     * When unset, the component reads the current pathname
+     * from the `react-router-dom` `useLocation` hook.
+     */
+    currentPath?: string;
+}
+//     the components are presentational + state hand-off
+//     wrappers around BFF endpoints; their concrete
+//     implementations land in pacific-atoll (or a future
+//     atoll) once the BFF endpoints exist.

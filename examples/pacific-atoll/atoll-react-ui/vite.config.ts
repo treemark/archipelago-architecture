@@ -1,22 +1,43 @@
 // vite.config.ts — Vite dev server + production build for
 // pacific-atoll's master SPA.
 //
-// Session 1 is the skeleton; federation chrome and the
-// Module Federation host wiring land in Sessions 5/6 (see
-// dev-log/atoll/pacific-atoll-example.md §"What the act-mode
-// work looks like"). The config is the no-federation
-// baseline, modeled on
-// examples/seashell-island/react-ui/vite.config.ts:
+// Session 1 is the skeleton; Session 3 wires the routing
+// chrome (consumed from `core/react/routing/`) and the
+// federation chrome (consumed from `core/react/atoll/`).
+// The canonical `federationShared` map lives in
+// `core/react/atoll/src/federation-shared.ts` (Q15
+// close-out). The dev `remotes.json` is the host's
+// `RemoteRegistry` source (dev path; production path is
+// Session C of the prior chain, BFF-mediated SSM lookup).
 //
-//   - server.port: 5173 (Vite default).
-//   - server.proxy['/api']: 'http://localhost:8080' — the
-//     BFF. The shell's future chrome endpoints (the
-//     placeholder MeController, the
-//     /api/shell/remotes endpoint) resolve via this proxy
-//     in dev. In dev, the Vite origin and the BFF origin
-//     are different; the proxy makes the SDK's
-//     `fetch('/api/...')` calls same-origin from the
-//     browser's perspective.
+// The host does NOT use `@module-federation/vite` — only
+// islands use the Vite plugin (it declares the
+// `exposes: { ... }` manifest). The host uses
+// `@module-federation/runtime`'s `init`/`loadRemote` for
+// the runtime resolver (see
+// `src/shell/RemoteMount.tsx`). The host's `vite.config.ts`
+// is intentionally just the React plugin; the federation
+// plumbing is in the `RemoteMount` runtime. The
+// `federationShared` map is consumed by **islands**' Vite-
+// plugin `federation({ shared: federationShared })` calls
+// (Session B for seashell-island, when it lands) — not by
+// the host.
+//
+//   - server.port: 5174 (one off seashell-island's 5173,
+//     avoids port clash when both are running — seashell-
+//     island's federation manifest and the atoll host's
+//     Vite dev server share a single network namespace;
+//     running them on the same port would either fail
+//     with EADDRINUSE or, worse, silently re-route
+//     pacific-atoll's SPA to seashell-island's app).
+//   - server.proxy['/api']: 'http://localhost:8090' —
+//     the BFF. The pacific-atoll BFF is on 8090 (one off
+//     seashell-island's 8080) per the same reason.
+//     seashell-island's BFF stays on 8080 so the two
+//     can run side-by-side. The atoll's `/api` proxy
+//     points at 8090; the atoll-shell hosts islands
+//     whose own `/api` proxies point at 8080 (each
+//     island manages its own BFF endpoint).
 
 import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
@@ -24,12 +45,12 @@ import react from '@vitejs/plugin-react';
 export default defineConfig({
     plugins: [react()],
     server: {
-        port: 5173,
+        port: 5174,
         host: '127.0.0.1',
         cors: true,
         proxy: {
             '/api': {
-                target: 'http://localhost:8080',
+                target: 'http://localhost:8090',
                 changeOrigin: true,
             },
         },

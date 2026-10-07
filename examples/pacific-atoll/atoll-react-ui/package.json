@@ -12,8 +12,12 @@
     "preview": "vite preview"
   },
   "dependencies": {
+    "@module-federation/runtime": "^0.6.0",
+    "archipelago-architecture-core-react-atoll": "link:../../../core/react/atoll",
+    "archipelago-architecture-core-react-routing": "link:../../../core/react/routing",
     "react": "^18.2.0",
-    "react-dom": "^18.2.0"
+    "react-dom": "^18.2.0",
+    "react-router-dom": "^6.26.0"
   },
   "devDependencies": {
     "@types/react": "^18.2.0",

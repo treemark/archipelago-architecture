@@ -4,13 +4,15 @@ The atoll host's BFF. Serves the master SPA's chrome endpoints
 (current user, shell alerts, the cross-island remote-discovery
 endpoint) and proxies per-island APIs.
 
-**Session 1 (skeleton) status:** the BFF builds, packages,
-and `bootRun` starts the embedded Tomcat on :8080. No
-`@RestController` classes exist yet — the BFF is the
-Spring Boot runtime scaffolding only. Session 7 (BFF
-concretion) adds the atoll-specific `MeController`
-placeholder and the `/api/shell/remotes` BFF-mediated
-endpoint that the host reads in production (per Q2 in
+**Sessions 1, 2, 3, and 6 status:** the BFF builds,
+packages, and `bootRun` starts the embedded Tomcat on
+**:8090** (one off seashell-island's 8080, so the two
+can run side-by-side). No `@RestController` classes
+exist yet — the BFF is the Spring Boot runtime
+scaffolding only. Session 7 (BFF concretion) adds the
+atoll-specific `MeController` placeholder and the
+`/api/shell/remotes` BFF-mediated endpoint that the
+host reads in production (per Q2 in
 [`dev-log/atoll/atoll-open-questions.md`](../../../../dev-log/atoll/atoll-open-questions.md)).
 
 ## Application class
@@ -40,12 +42,15 @@ island BFFs at `com.archipelago.<island>.example.*` (e.g.
 ## Running
 
 ```bash
-# BFF on :8080 (default)
-./gradlew :examples:pacific-atoll:atoll-spring-service:bootRun
-
-# Different port (avoids 8080 collision with another
-# island's BFF)
+# BFF on :8090 (the static port for pacific-atoll —
+# avoids 8080 collision with seashell-island's BFF)
 ./gradlew :examples:pacific-atoll:atoll-spring-service:bootRun --args='--server.port=8090'
+
+# Or use the IDEA run configuration
+# (.run/PacificAtollAtollExampleApplication.run.xml) —
+# the `--server.port=8090` PROGRAM_PARAMETERS is baked
+# in, so click "Run" and the BFF starts on 8090
+# without typing the override.
 
 # Generate the OpenAPI spec without booting the app
 ./gradlew :examples:pacific-atoll:atoll-spring-service:generateOpenApi
