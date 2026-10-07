@@ -57,3 +57,48 @@ scaffolding phase through samples planning.
   `examples/pacific-atoll/`, deletes empty `*-lib/`
   placeholders, creates the `core/react/atoll/` placeholder
   for atoll horizontal concerns.
+- `pacific-atol-example.md` — replaces the Session 3
+  stub for the "create `examples/pacific-atoll/`" half.
+  v1 (2026-10-07 13:00) decomposed the act-mode work
+  into four follow-up sessions (skeleton → routing
+  chrome → mount seashell-island → extract shared
+  concerns to `core/react/atoll/`), threaded the
+  consumer-isolation principle (shared concerns →
+  `core/<tier>/atoll/`; concrete wiring → pacific-atoll),
+  and explicitly scoped out the atoll-side `AuthProvider`
+  (a separate `dev-log/authentication/` plan that depends
+  on the routing piece this plan delivers). v2 (2026-10-07
+  13:30) revised per user clarification: sharpened the
+  JPA-free bullet (pacific-atoll is one example of a
+  non-data-owning atoll; the framework's optionality is
+  per-atoll); added the slim-frontend rule (presentational
+  + state hand-off; data, validation, persistence, and
+  business rules live in the BFF); promoted
+  `core/spring/atoll/` from a deferred placeholder to a
+  real library from the start (auth + configuration as
+  initial cross-cutting concerns, consumer pattern
+  mirrors `core/spring/authentication/google/`); and
+  restructured the four-session decomposition into six
+  (skeleton → routing → mount seashell-island →
+  `core/spring/atoll/` library → `core/react/atoll/`
+  library → pacific-atoll consumes both). v3 (2026-10-07
+  14:00) revised per round-4 user clarification: moved
+  auth endpoints out of `core/spring/atoll/` into
+  `core/spring/authentication` (the existing auth lib
+  is extended to expose the `/api/auth/**` URL surface
+  via auto-config); introduced **`core/react/routing`**
+  as a new tier-sibling for the cross-cutting routing
+  chrome (the `RouteRegistry` interface, the mountable
+  shell, `<Outlet />` + `<NavLink />` patterns — a
+  framework-level horizontal concern, not atoll-specific);
+  restated pacific-atoll's role as **concretion-not-
+  library** (pacific-atoll imports libs and provides
+  concretions); and restructured the six-session
+  decomposition into eight (skeleton → routing library
+  → SPA concretion → mount seashell-island → spring/atoll
+  library → react/atoll library → BFF concretion →
+  auth extension). The on-disk section order is the
+  physical layout; the §"What the act-mode work looks
+  like" intro explicitly notes the topological-order
+  vs physical-order distinction.
+
