@@ -62,36 +62,101 @@ ships (B); Session C ships (A).
 
 ---
 
-## 3. Nx workspace location
+## 3. Nx workspace location — **RESOLVED 2026-10-07 (status quo confirmed)**
 
-**Question:** Where does the Nx workspace for the frontend monorepo live?
-Two options from the frontend doc:
+**Question (as raised 2026-07):** Where does the Nx
+workspace for the frontend monorepo live? Two options
+from the pre-restructure frontend doc:
 
-- **A. Standalone Nx workspace rooted at `atoll/atoll-react-ui`.** Each
-  island's `react-ui` could become a sibling Nx app, but the workspace root
-  lives in the atoll submodule. Simpler to bootstrap; couples the Nx
-  workspace to the shell island.
-- **B. Top-level `nx/` directory** at the repo root, containing all
-  islands' UIs (and the shell). Recommended by the frontend doc. Cleaner
-  separation, but a larger structural change. Each island's `react-ui` would
-  be an Nx app under `nx/apps/atoll-react-ui/`, `nx/apps/inventory-react-ui/`,
-  etc.
+- **A. Standalone Nx workspace rooted at `atoll/atoll-react-ui`.**
+  Each island's `react-ui` becomes a sibling Nx app,
+  but the workspace root lives in the atoll submodule.
+- **B. Top-level `nx/` directory** at the repo root,
+  containing all islands' UIs (and the shell).
+  Recommended by the (then-current) frontend doc.
 
-**Why it matters now:** atoll currently doesn't have an Nx workspace. The
-`federation-shared-config` library, the shared `ui-primitives` Radix
-library, the shared `ui-tokens` design library, and Storybook are all
-referenced by the frontend doc but not implemented. Where they live
-determines where the atoll shell's dependencies get installed.
+**Why the question was stale:** the question was
+written before the 2026-09-23 atoll-vs-island
+terminology shift and the 2026-10-07 pacific-atoll
+sessions. The path references (`atoll/atoll-react-ui`,
+`core/core-react-lib`) no longer exist; the
+"shell as a single SPA" mental model was replaced by
+"an atoll hosts a federation of islands."
 
-**Decision needed before:** any non-trivial shared frontend library work
-(adding `@radix-ui/*` wrappers, design tokens, etc.). For now, atoll's
-`package.json` declares `@archipelago/core-react-lib` as a workspace
-dependency — that assumes `core/core-react-lib` (or some equivalent)
-exists and hosts shared frontend code.
+**What the 2026-10-07 audit found:** the in-repo
+frontend layout is **already a working per-module
+pnpm-workspace topology**, just not named as one.
+Each React module is its own self-contained pnpm
+workspace — its own `package.json`, its own
+`pnpm-lock.yaml`, and its own `node_modules/`:
 
-**Owner:** TBD. Probably needs input from whoever owns core.
+- `core/react/{form,pagination,routing,atoll}/` —
+  4 sibling modules, each a complete pnpm project.
+- `examples/seashell-island/react-ui/` and
+  `examples/pacific-atoll/atoll-react-ui/` — each a
+  complete pnpm project.
+
+Cross-module dependencies use pnpm's **`link:`
+protocol** (`examples/pacific-atoll/atoll-react-ui/package.json`
+declares
+`"archipelago-architecture-core-react-atoll": "link:../../../core/react/atoll"`,
+which symlinks the consumer's `node_modules/` entry
+back to the producer's source directory). There is
+**no top-level pnpm-workspace aggregator** that pulls
+all of these together — Gradle orchestrates each
+module's pnpm build independently via
+`./gradlew :core:react:atoll:buildReactLib`,
+`./gradlew :examples:pacific-atoll:atoll-react-ui:buildReact`,
+etc.
+
+**Decision (status quo confirmed):**
+
+- **The per-module pnpm-workspace topology stays.**
+  It is the simplest viable topology at the current
+  scale (4 shared libs + 2 react-ui modules), it
+  matches the framework's "each module is a
+  self-contained pnpm project" pattern that
+  external implementors can adopt verbatim, and
+  it has zero overhead compared to Nx for what we
+  actually do today.
+- **The framework's stance is workspace-agnostic.**
+  External implementors may use Nx, pnpm workspaces,
+  yarn workspaces, npm workspaces, or no workspace
+  aggregator at all; the `archipelago.*` plugins
+  produce a self-contained module regardless.
+  The in-repo choice sets no precedent for
+  external implementors.
+- **Nx is documented as considered-and-rejected at
+  this scale.** Nx would add an orchestrator on
+  top of Gradle; we have one orchestrator already
+  (Gradle) and one package manager (pnpm). Adding
+  Nx would mean two orchestrators coordinating,
+  which is complexity without payoff at the current
+  project count.
+
+**Triggers that would reopen this question:**
+
+1. The shared-lib count exceeds ~15 JS projects
+   and CI rebuild time becomes a bottleneck (Nx's
+   task caching and affected-only builds would
+   pay back).
+2. Hand-scaffolding new `examples/<island>/react-ui/`
+   modules becomes painful enough that codegen
+   (Nx generators, or a hand-rolled alternative)
+   would pay for itself.
+3. Cross-package boundary enforcement (Q16) needs
+   to be mechanical; Nx tags + lint rules would
+   replace the current `grep` check.
+
+**Resolved in:**
+[`dev-log/atoll/pacific-atoll-doc-housekeeping-session.md`](pacific-atoll-doc-housekeeping-session.md)
+— the 2026-10-07 housekeeping session that
+refreshed this question against the post-restructure
+state and confirmed the per-module pnpm-workspace
+pattern as the in-repo decision.
 
 ---
+
 
 ## 4. Auth source for the shell BFF
 

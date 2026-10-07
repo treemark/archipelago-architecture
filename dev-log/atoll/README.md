@@ -57,7 +57,7 @@ scaffolding phase through samples planning.
   `examples/pacific-atoll/`, deletes empty `*-lib/`
   placeholders, creates the `core/react/atoll/` placeholder
   for atoll horizontal concerns.
-- `pacific-atol-example.md` — replaces the Session 3
+- `pacific-atoll-example.md` — replaces the Session 3
   stub for the "create `examples/pacific-atoll/`" half.
   v1 (2026-10-07 13:00) decomposed the act-mode work
   into four follow-up sessions (skeleton → routing
@@ -167,4 +167,10 @@ scaffolding phase through samples planning.
   the next dependency-gated session.
 - `pacific-atoll-example.md` (renamed from
   `pacific-atol-example.md` 2026-10-07, typo fix) —
-  v3 plan, deferred state until Session 1 lands.
+  v3 master plan; Sessions 1, 2, 3+6, and the
+  port-allocation follow-up have landed against it.
+- `pacific-atoll-doc-housekeeping-session.md` —
+  this session (Executed 2026-10-07): the
+  markdown-only housekeeping pass (typo fixes,
+  repo-doc sweep, Q3 close-out, aggregator
+  cleanup).

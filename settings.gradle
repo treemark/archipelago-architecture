@@ -19,7 +19,6 @@ include("core:spring:mockdata")
 include("core:spring:form")
 include("core:spring:web")
 
-include("core:react")
 include("core:react:form")
 include("core:react:pagination")
 include("core:react:routing")

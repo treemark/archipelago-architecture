@@ -123,6 +123,26 @@ The runtime `createClient` singleton is **not** generated. It lives in the consu
 
 ## Monorepo and Project Structure
 
+> **Status (2026-10-07).** The text in this section describes a
+> proposed Nx-monorepo layout that the framework considered but
+> did not adopt. The in-repo decision is documented in
+> `dev-log/atoll/atoll-open-questions.md` §3: each React module
+> is its own self-contained pnpm workspace (its own
+> `package.json`, `pnpm-lock.yaml`, and `node_modules/`); cross-module
+> dependencies use pnpm's `link:` protocol; Gradle orchestrates
+> each module's pnpm build independently. There is no top-level
+> pnpm-workspace aggregator. The framework's stance is
+> **workspace-agnostic** — external implementors may use Nx,
+> pnpm workspaces, yarn workspaces, npm workspaces, or no
+> workspace aggregator at all; the `archipelago.*` plugins
+> produce a self-contained module regardless.
+>
+> The body of this section is preserved for historical context
+> and for downstream consumers who do choose an Nx-style layout.
+> The "Recommended Structure" tree does not match the in-repo
+> layout (`archipelago-architecture/`); see `README.md`
+> §"Project Structure" for the actual layout.
+
 An Nx monorepo is recommended to host the shell, all islands, the shared Radix primitive library, and Storybook under unified tooling without coupling their deployment pipelines.[cite:98][cite:100]
 
 ### Recommended Structure
@@ -494,13 +514,13 @@ The following rules are non-negotiable for any agent or developer adding a new i
 
 | Layer | Technology | Role |
 |---|---|---|
-| Master SPA shell | React + Vite + `@module-federation/vite` (host) | Orchestrates island mounting and routing |
+| Atoll host SPA | React + Vite + `@module-federation/vite` (host) | Orchestrates island mounting and routing inside one concrete atoll. The "shell" lives in a specific atoll (e.g. pacific-atoll's `atoll-react-ui/`), not as a project-wide shell. |
 | Islands | React + Vite + `@module-federation/vite` (remotes) | Independently deployed full-stack application slices |
 | UI primitives | Radix Primitives (`@radix-ui/*`) | Accessible, unstyled behavior layer[cite:33][cite:78] |
 | Component development | Storybook + `@module-federation/storybook-addon` | Isolated component authoring and documentation[cite:99][cite:100] |
 | API contracts | OpenAPI 3.x (per BFF) | Machine-readable service contracts per island[cite:84] |
 | API client layer | Generated TypeScript stubs (`archipelago.react-typescript-client` — in-JVM Velocity generator producing the `openapi-typescript` v7 `paths` / `components` / `operations` shape plus a per-operation `openapi-fetch` SDK function layer; runtime uses `openapi-fetch` + `openapi-react-query`) | Type-safe, contract-bound service communication |
-| Monorepo tooling | Nx workspace | Unified build graph, library management, Storybook presets[cite:98][cite:100] |
+| Frontend package management | pnpm-workspace (per-module) | Each React module is its own self-contained pnpm workspace — its own `package.json`, `pnpm-lock.yaml`, and `node_modules/`. Cross-module deps use pnpm's `link:` protocol. There is no top-level pnpm-workspace aggregator; Gradle orchestrates each module's pnpm build independently. See `dev-log/atoll/atoll-open-questions.md` §3 for the in-repo decision and the framework's **workspace-agnostic** stance. |
 | Shared dependency control | Module Federation `shared` singleton config | Prevents duplicate React/Radix instances[cite:93][cite:96] |
 | Gradle–frontend bridge | `com.github.node-gradle.node` (v7.1.0+) | Orchestrates pnpm builds from Gradle, wires OpenAPI generation as task dependencies |
 

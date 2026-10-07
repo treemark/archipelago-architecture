@@ -165,7 +165,7 @@ meant to be production-shaped. Under the user-stated
 
 This session lands **markdown only**:
 
-- `dev-log/atoll/pacific-atol-example.md` — this plan
+- `dev-log/atoll/pacific-atoll-example.md` — this plan
   (this file).
 - `dev-log/atoll/README.md` — append a chronology entry for
   this session.
@@ -747,7 +747,7 @@ under `dev-log/authentication/`.
 
 ## Acceptance criterion (this session)
 
-- `dev-log/atoll/pacific-atol-example.md` exists,
+- `dev-log/atoll/pacific-atoll-example.md` exists,
   contains this content, and is referenced from
   `dev-log/atoll/README.md`'s chronology in this same
   session.
