@@ -305,6 +305,39 @@ index.ts}`). The task's `doLast` body invokes
 the JVM-side Velocity generator; no Node process is started,
 no `generate:api` script is needed.
 
+The plugin also registers a `cleanTsClient` task that wipes
+the generated SDK directory and re-creates the `.gitkeep`
+placeholder so the directory remains tracked by git. It also
+ensures a `clean` task exists on the consumer project (the
+conventional name the root `./gradlew clean` aggregator picks
+up): if `BasePlugin` is already on the project (hypothetical —
+`archipelago.react-container` does not transitively apply it),
+the existing `clean` is reused and made to depend on
+`cleanTsClient`; if no `clean` task exists (the typical case),
+the plugin registers its own `clean` task that mirrors the
+conventional `BasePlugin.clean` behaviour (depends on
+`cleanTsClient` AND deletes `project.buildDir` on `doLast`), so
+`./gradlew clean` (root or local) removes the generated SDK in
+one pass. The plugin does NOT apply `base` itself — doing so
+would collide with `react-container`'s pre-existing `assemble`
+task registration. `cleanTsClient` remains runnable directly via
+`./gradlew cleanTsClient` for the per-task wipe.
+
+The plugin additionally maintains the consumer's `.gitignore`
+when one is present: it appends an idempotent addendum
+(`src/api/generated/` ignored, `src/api/generated/.gitkeep`
+preserved) keyed by a sentinel comment, so re-runs no-op. A
+pre-existing consumer-authored rule for the same output dir is
+preserved — only the sentinel is appended beside it, so future
+runs of `ensureGitignore` detect the auto-managed marker and
+short-circuit. Consumers that have no `.gitignore` (uncommon)
+get only a `.gitkeep` placeholder created — the plugin never
+auto-creates a `.gitignore`, treating its absence as opt-out.
+See the
+[`ensureGitignore`](../../build-plugin/src/main/groovy/com/archipelago/plugins/react/typescript/TypescriptClientSupport.groovy)
+idempotency contract (B1) for the full three-rule decision
+table.
+
 Gradle's dependency engine guarantees every spec's upstream
 producer task has run before `generateTsClient`. Each spec
 entry declares its upstream Gradle producer via

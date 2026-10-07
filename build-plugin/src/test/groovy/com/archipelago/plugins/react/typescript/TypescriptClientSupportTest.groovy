@@ -249,4 +249,106 @@ class TypescriptClientSupportTest {
         assertTrue TypescriptClientSupport.VALID_MODES.contains('types+fetch-client')
         assertTrue TypescriptClientSupport.VALID_MODES.contains('types+fetch-client+react-query')
     }
+
+    @Test
+    void ensureGitignoreAppendsWhenAbsent() {
+        // A consumer with no .gitignore present: the helper
+        // creates the .gitkeep placeholder but does NOT create
+        // a .gitignore (absence is treated as opt-out).
+        def project = ProjectBuilder.builder()
+            .withProjectDir(consumerDir)
+            .build()
+        def outputDir = new File(consumerDir, 'src/api/generated')
+        TypescriptClientSupport.ensureGitignore(project, outputDir)
+        assertFalse 'no .gitignore should be auto-created',
+            new File(consumerDir, '.gitignore').exists()
+        assertTrue '.gitkeep placeholder should be created',
+            new File(outputDir, '.gitkeep').exists()
+    }
+
+    @Test
+    void ensureGitignoreAppendsBlockWhenPresentWithoutSentinel() {
+        // Consumer has a hand-written .gitignore with no rule
+        // for src/api/generated — full addendum should be
+        // appended (rule + carve-out + sentinel).
+        def project = ProjectBuilder.builder()
+            .withProjectDir(consumerDir)
+            .build()
+        def gitignore = new File(consumerDir, '.gitignore')
+        gitignore.text = 'node_modules\ndist\n'
+        def outputDir = new File(consumerDir, 'src/api/generated')
+        TypescriptClientSupport.ensureGitignore(project, outputDir)
+
+        def text = gitignore.text
+        assertTrue 'existing rules must be preserved',
+            text.contains('node_modules')
+        assertTrue 'existing rules must be preserved',
+            text.contains('dist')
+        assertTrue 'ignore rule must be added',
+            text.contains('src/api/generated/')
+        assertTrue 'carve-out for .gitkeep must be added',
+            text.contains('!src/api/generated/.gitkeep')
+        assertTrue 'sentinel must be present for future idempotency',
+            text.contains(TypescriptClientSupport.GITIGNORE_MARKER)
+        assertTrue '.gitkeep placeholder must be created',
+            new File(outputDir, '.gitkeep').exists()
+    }
+
+    @Test
+    void ensureGitignoreIsIdempotent() {
+        // Running ensureGitignore twice on a consumer with an
+        // existing .gitignore must not duplicate the rule.
+        def project = ProjectBuilder.builder()
+            .withProjectDir(consumerDir)
+            .build()
+        def gitignore = new File(consumerDir, '.gitignore')
+        gitignore.text = 'node_modules\n'
+        def outputDir = new File(consumerDir, 'src/api/generated')
+        TypescriptClientSupport.ensureGitignore(project, outputDir)
+        def firstRun = gitignore.text
+        TypescriptClientSupport.ensureGitignore(project, outputDir)
+        def secondRun = gitignore.text
+        assertEquals 'ensureGitignore must be idempotent — second run changes nothing.',
+            firstRun, secondRun
+        if (firstRun != secondRun) {
+            // Surface the diff in the failure message. GStrings
+            // containing '}' characters confuse the Groovy
+            // parser when inlined directly inside an assertEquals
+            // argument list, so we render them via String.valueOf.
+            org.junit.Assert.fail("firstRun:\n" + firstRun +
+                "\nsecondRun:\n" + String.valueOf(secondRun))
+        }
+    }
+
+    @Test
+    void ensureGitignorePreservesExistingRule() {
+        // B1: the consumer (or a previous manual edit) already
+        // has the ignore rule. The helper appends ONLY the
+        // sentinel marker so future runs no-op on rule (1) of
+        // the idempotency contract — the rule itself is NOT
+        // duplicated.
+        def project = ProjectBuilder.builder()
+            .withProjectDir(consumerDir)
+            .build()
+        def gitignore = new File(consumerDir, '.gitignore')
+        gitignore.text = 'node_modules\nsrc/api/generated/\n!src/api/generated/.gitkeep\n'
+        def outputDir = new File(consumerDir, 'src/api/generated')
+        TypescriptClientSupport.ensureGitignore(project, outputDir)
+
+        def text = gitignore.text
+        // The rule appears once (the original, untouched).
+        int ruleCount = text.split('\n').findAll { it.trim() == 'src/api/generated/' }.size()
+        assertEquals 'ignore rule must appear exactly once (no duplicate).',
+            1, ruleCount
+        if (ruleCount != 1) {
+            // Same GString-in-assertEquals gotcha as
+            // ensureGitignoreIsIdempotent — render the text
+            // via String.valueOf so the '}'-bearing content
+            // doesn't confuse the parser.
+            org.junit.Assert.fail("text:\n" + String.valueOf(text))
+        }
+        // The sentinel is present so the next run will no-op.
+        assertTrue 'sentinel must be appended',
+            text.contains(TypescriptClientSupport.GITIGNORE_MARKER)
+    }
 }
