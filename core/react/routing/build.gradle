@@ -1,0 +1,126 @@
+// core/react/routing — shared React library that exposes the
+// framework-level router-integration type contracts. Ships
+// **type-level contracts only**: the `RouteEntry` /
+// `RouteRegistry` shape, plus the nav-helper types. The
+// library does NOT ship concrete route tables, a
+// `<BrowserRouter>` mount, or a `<RoutingShell />`
+// implementation; those are per-consumer concretions
+// (pacific-atoll's today; any future atoll's tomorrow).
+// The plan (`dev-log/atoll/pacific-atoll-example.md` §"Open
+// questions", the "library vs implementation" bullet)
+// defers the implementation move until a second atoll
+// appears.
+//
+// Depends on `react-router-dom` v6 as a peer dep (the
+// `react` + `react-dom` peer-dep pins match the rest of
+// the `core/react/*` family).
+//
+// The Gradle file mirrors `core/react/form/build.gradle`
+// lines 32-119 and `core/react/pagination/build.gradle`
+// lines 44-131 (the `pnpmInstall { ignoreExitValue = true }`
+// + `pnpmExecProvider` + `pnpmTest` + `test` alias wiring).
+// This session is types-only so no Vitest suite is added;
+// the wiring is included to match the sibling-lib shape so
+// `./gradlew :core:react:routing:test` resolves for a
+// future test-suite addition.
+
+plugins {
+    id 'archipelago.react-lib'
+}
+
+dependencies {
+    // Runtime: react, react-dom, react-router-dom v6 are
+    // declared in package.json (the plugin's pnpm path picks
+    // them up). No Gradle-level deps for this lib.
+}
+
+// Treat the benign `[ERR_PNPM_IGNORED_BUILDS]` warning from
+// pnpm 9.5 as exit-0. See file-level comment for the
+// rationale.
+pnpmInstall {
+    ignoreExitValue = true
+}
+
+// Resolves the pnpm exec path the same way
+// `NpmGithubPackagesPublishPlugin.resolvePnpmExec` does — by
+// asking the `com.github.gradle.node` plugin's extension for
+// the computed pnpm executable. Falls back to the bare `pnpm`
+// on PATH if the extension isn't available (defensive; in this
+// module the node plugin is always applied via
+// `archipelago.react-lib`).
+def pnpmExecProvider = { ->
+    try {
+        def nodeExt = com.github.gradle.node.NodeExtension.get(project)
+        def vc = new com.github.gradle.node.variant.VariantComputer()
+        def pnpmDirProvider = vc.computePnpmDir(nodeExt)
+        def pnpmBinDirProvider = vc.computePnpmBinDir(pnpmDirProvider)
+        def pnpmBinDir = pnpmBinDirProvider.get().asFile
+        def pnpmExecProvider = vc.computePnpmExec(nodeExt, pnpmDirProvider)
+        def pnpmExec = pnpmExecProvider.get()
+        def execFile = new File(pnpmExec)
+        if (execFile.isAbsolute()) {
+            if (!execFile.absolutePath.contains('/bin/')) {
+                execFile = new File(pnpmBinDir, 'pnpm')
+            }
+        } else {
+            execFile = new File(pnpmBinDir, 'pnpm')
+        }
+        return execFile.absolutePath
+    } catch (Exception ignored) {
+        return 'pnpm'
+    }
+}
+
+def pnpmTest = tasks.register('pnpmTest') {
+    group = 'verification'
+    description = "Run 'pnpm run test' for ${project.name} (the Vitest suite)."
+    dependsOn 'pnpmInstall'
+
+    inputs.file('package.json')
+    def tsconfig = file('tsconfig.json')
+    if (tsconfig.exists()) {
+        inputs.file(tsconfig)
+    }
+    def vitestConfig = file('vitest.config.ts')
+    if (vitestConfig.exists()) {
+        inputs.file(vitestConfig)
+    }
+    inputs.dir('src')
+
+    doLast {
+        // Mirror the optional GITHUB_TOKEN pass-through that
+        // the plugin's `pnpmBuild` task uses. The token is
+        // only needed for GitHub Packages fetches of
+        // cross-island @archipelago/* deps; local in-monorepo
+        // builds work without it. Also inject the pnpm bin
+        // dir into PATH so that pnpm 9.5's `runDepsStatusCheck`
+        // (which spawns a child `pnpm install`) can find
+        // pnpm — the Gradle daemon's PATH doesn't include
+        // the node-plugin's pnpm directory.
+        def pnpmExecPath = pnpmExecProvider()
+        def pnpmBinDir = new File(pnpmExecPath).parent
+        def buildToken = project.findProperty('github_token')?.toString()
+            ?: System.getenv('GITHUB_TOKEN')
+        def env = buildToken ? ['GITHUB_TOKEN': buildToken] : [:]
+        env['PATH'] = "${pnpmBinDir}:${System.getenv('PATH') ?: ''}"
+        project.exec {
+            commandLine pnpmExecPath, 'run', 'test'
+            workingDir = project.projectDir
+            environment env
+        }
+    }
+}
+
+// The `archipelago.react-lib` plugin does not apply the
+// `java` plugin (no source set, no `check` task), so the
+// standard `tasks.named('check')` wiring is not available.
+// Register a `test` alias so `./gradlew :core:react:routing:test`
+// works (the Gradle convention from the `java` world); the
+// `pnpmTest` task is the canonical name. No Vitest suite
+// today; the task is wired for a future revision that adds
+// implementation + tests.
+tasks.register('test').configure {
+    dependsOn pnpmTest
+    group = 'verification'
+    description = "Alias of pnpmTest. Runs the Vitest suite (none today; placeholder for a future revision)."
+}

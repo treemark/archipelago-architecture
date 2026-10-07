@@ -882,4 +882,9 @@ auto-config.
 | `dev-log/atoll/pacific-atol-example.md` → `dev-log/atoll/pacific-atoll-example.md` | 2026-10-07 14:30 | Session 1: rename — typo fix (missing second "l"). Via `git mv`. |
 | `dev-log/atoll/pacific-atoll-skeleton-session-1.md` | 2026-10-07 14:35 | Session 1: new — session-of-record for the skeleton land. Markdown-only. |
 | `dev-log/atoll/README.md` | 2026-10-07 14:35 | Session 1: append Session 1 chronology entry. |
+| `core/react/routing/{build.gradle,package.json,tsconfig.json,pnpm-workspace.yaml,.gitignore,README.md,src/types.ts,src/index.ts}` (8 new files) | 2026-10-07 14:40 | Session 2 executed (Follow-up session 2 of this plan). New framework-level horizontal-concern library; types-only. `:core:react:routing:assemble` + `:core:react:routing:buildReactLib` + `:core:react:routing:pnpmTest` all pass. Sibling `:core:react:form` / `:core:react:pagination` / `:examples:pacific-atoll:*` still pass (no regression). See `dev-log/atoll/pacific-atoll-routing-session-2.md` for the session-of-record. |
+| `settings.gradle` | 2026-10-07 14:40 | Session 2: add `include("core:react:routing")` next to the existing `core:react:form` / `core:react:pagination` includes. |
+| `dev-log/atoll/pacific-atoll-routing-session-2.md` | 2026-10-07 14:40 | Session 2: new — session-of-record for the routing-library land. Markdown-only. |
+| `dev-log/atoll/README.md` | 2026-10-07 14:40 | Session 2: append Session 2 chronology entry. |
+| `dev-log/atoll/pacific-atoll-example.md` | 2026-10-07 14:40 | Session 2: append Session 2 change-log entry (this row). |
 

@@ -40,14 +40,18 @@ examples/pacific-atoll/
 
 ## Status
 
-**Session 1 (skeleton) of
-[`dev-log/atoll/pacific-atoll-example.md`](../../dev-log/atoll/pacific-atoll-example.md).**
-The build wiring is in place; the SPA's `src/main.tsx` is a
-one-line placeholder; the BFF has no controllers yet. Subsequent
-sessions layer on the real concerns:
+**Session 1 (skeleton) and Session 2
+([`core/react/routing/`](../../dev-log/atoll/pacific-atoll-routing-session-2.md))
+of
+[`dev-log/atoll/pacific-atoll-example.md`](../../dev-log/atoll/pacific-atoll-example.md).** The
+build wiring is in place; the SPA's `src/main.tsx` is a
+one-line placeholder; the BFF has no controllers yet;
+the framework-level routing chrome is in
+`core/react/routing/`. Subsequent sessions layer on the
+real concerns:
 
-- Session 2: `core/react/routing/` library
-- Session 3: SPA wraps the mount in a router outlet
+- ~~Session 2: `core/react/routing/` library~~ (landed)
+- Session 3: SPA wraps the mount in a router outlet (consumes `core/react/routing`)
 - Session 4: seashell-island mounts as the first hosted remote
 - Session 5: `core/spring/atoll/` library
 - Session 6: `core/react/atoll/` library
@@ -91,8 +95,12 @@ sessions layer on the real concerns:
   The `atoll` segment in the package signals "atoll-level BFF,
   not island BFF" — parallel to island BFFs at
   `com.archipelago.<island>.example.*`.
-- **No `core/react/atoll/` deps yet.** Sessions 2-6 introduce
-  them. Session 1 is just the build wiring.
+- **No `core/react/atoll/` deps yet.** Sessions 3-6
+  introduce them (Session 3 consumes
+  `core/react/routing/`, which has landed in
+  Session 2; Session 6 introduces
+  `core/react/atoll/`). Session 1 is just the build
+  wiring.
 
 ## See also
 

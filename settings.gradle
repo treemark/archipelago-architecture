@@ -22,6 +22,7 @@ include("core:spring:web")
 include("core:react")
 include("core:react:form")
 include("core:react:pagination")
+include("core:react:routing")
 
 include("core:pulumi")
 

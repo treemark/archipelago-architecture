@@ -111,6 +111,28 @@ scaffolding phase through samples planning.
   clearer). Whole island builds end-to-end; BFF
   `bootRun` starts in 1.055s. Recommended next step:
   Session 2 (`core/react/routing/` library).
+- `pacific-atoll-routing-session-2.md` — Session 2
+  (Executed 2026-10-07): the `core/react/routing/`
+  library. New Gradle module
+  (`include("core:react:routing")` in
+  `settings.gradle`), `build.gradle` (mirrors
+  `core/react/form/build.gradle`'s pnpm wiring),
+  `package.json` (named
+  `archipelago-architecture-core-react-routing`,
+  `react-router-dom@^6.26.0` peer dep),
+  `tsconfig.json`, `pnpm-workspace.yaml`, `.gitignore`,
+  `src/types.ts` (the `RouteEntry` / `RouteRegistry` /
+  `NavItem` / `NavDescriptor` type contracts), and a
+  README. Library is **types-only** — the plan's
+  "Open questions" defers the implementation move
+  until a second atoll appears. `./gradlew
+  :core:react:routing:assemble` and
+  `:core:react:routing:buildReactLib` both pass; the
+  sibling `:core:react:form` and
+  `:core:react:pagination` builds still pass (no
+  regression). Recommended next step: Session 3
+  (pacific-atoll consumes `core/react/routing` and
+  `core/react/atoll/` — SPA concretion).
 - `pacific-atoll-example.md` (renamed from
   `pacific-atol-example.md` 2026-10-07, typo fix) —
   v3 plan, deferred state until Session 1 lands.
