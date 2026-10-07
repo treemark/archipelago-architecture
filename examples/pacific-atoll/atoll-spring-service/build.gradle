@@ -1,0 +1,34 @@
+plugins {
+    id "archipelago.spring-service"
+    // Opt-in plugin: adds spring-boot-starter-web +
+    // springdoc-openapi-starter-webmvc-ui and registers a
+    // `generateOpenApi` task. Pacific-atoll's SPA consumes
+    // the spec via the react-typescript-client plugin in a
+    // later session. No `@RestController` classes exist yet
+    // (Session 1 = skeleton); the generator produces an
+    // empty `paths` block, which is the documented baseline.
+    // See dev-log/openapi-hello-base-approach.md and
+    // dev-log/openapi-static-gen-session-17-pickup.md.
+    id "archipelago.spring-service-openapi"
+}
+
+description = 'examples-pacific-atoll-atoll-spring-service — atoll host BFF (shell chrome endpoints)'
+
+dependencies {
+    // Spring Boot web/springdoc are added by
+    // archipelago.spring-service-openapi (above); consumers
+    // do not declare them.
+
+    // Framework's web conventions (CORS helper + openapi
+    // bean-shape holders used by the spec generator).
+    api project(":core:spring:web")
+
+    // Test runner.
+    def springBootVersion = project.findProperty('spring-boot.version')
+    testImplementation "org.springframework.boot:spring-boot-starter-test:${springBootVersion}"
+}
+
+tasks.named('test') {
+    useJUnitPlatform()
+    include '**/*Test.class', '**/*Tests.class', '**/*IT.class'
+}

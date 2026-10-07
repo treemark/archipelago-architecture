@@ -1,0 +1,8 @@
+# Generated OpenAPI client (Session 7 wires
+# archipelago.react-typescript-client; the actual files land
+# in src/api/generated/<specName>/).
+src/api/generated/*.ts
+!src/api/generated/.gitkeep
+
+node_modules
+dist

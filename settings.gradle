@@ -37,10 +37,13 @@ include("examples:seashell-island:spring-service")
 include("examples:hello")
 include("examples:hello:spring-service")
 
-//include("atoll")
-//include("atoll:atoll-react-ui")
-//include("atoll:atoll-react-lib")
-//include("atoll:atoll-spring-service")
-//include("atoll:atoll-spring-lib")
-//include("atoll:atoll-pulumi-lib")
-//include("atoll:atoll-pulumi")
+// Concrete atoll — pacific-atoll. The reference atoll that
+// hosts islands (initially: seashell-island). Session 1
+// (skeleton) ships the build wiring + the two empty
+// submodules; Sessions 2-8 wire the libraries, routing,
+// federation, and auth. Module names keep the "atoll-"
+// prefix because pacific-atoll IS the atoll —
+// "pacific-atoll-atoll-react-ui" would be silly.
+include("examples:pacific-atoll")
+include("examples:pacific-atoll:atoll-react-ui")
+include("examples:pacific-atoll:atoll-spring-service")

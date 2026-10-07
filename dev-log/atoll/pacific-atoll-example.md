@@ -2,19 +2,28 @@
 
 ## Status
 
-Markdown-only plan, lands in this session. The plan
-decomposes the act-mode work into four reviewable follow-up
-sessions per AGENTS.md §5 and the prior chain's
-session-per-axis approach. No code, Gradle, source, or
-non-`atoll/` markdown is touched in this session.
+Plan landed across sessions. v1 (2026-10-07 13:00) was a
+markdown-only plan that decomposed the act-mode work
+into four reviewable follow-up sessions per AGENTS.md §5
+and the prior chain's session-per-axis approach. v2
+(13:30) and v3 (14:00) refined the decomposition in
+response to user clarifications; v3 is the current shape
+(eight follow-up sessions). The plan file was renamed
+`pacific-atol-example.md` → `pacific-atoll-example.md`
+on 2026-10-07 to fix a typo. **Follow-up session 1
+(pacific-atoll directory skeleton) executed 2026-10-07
+14:35** — see
+[`dev-log/atoll/pacific-atoll-skeleton-session-1.md`](pacific-atoll-skeleton-session-1.md)
+for the session-of-record.
 
 This plan **supersedes** `atoll-pacific-atoll-restructure-plan.md`
 (the prior chain's Session 3 stub) for the "create
 `examples/pacific-atoll/`" half. The
 "create `core/<tier>/atoll/` placeholders" half of Session 3
-is folded into this plan as **follow-up session 4** because
+is folded into this plan as **follow-up session 5/6** (the
+`core/spring/atoll/` + `core/react/atoll/` libraries) because
 the user-stated principle ("framework logic in core") makes
-that placeholder a prerequisite for pacific-atoll to stay
+those libraries prerequisites for pacific-atoll to stay
 minimal.
 
 ## Summary
@@ -865,7 +874,12 @@ auto-config.
 
 | File | Date/Time (EDT) | Description |
 |------|-----------------|-------------|
-| `dev-log/atoll/pacific-atol-example.md` | 2026-10-07 13:00 | New: plan for creating the `examples/pacific-atoll/` concrete atoll. Adopts Session A at the new path, names the routing-piece-first ordering the auth work depends on, threads the consumer-isolation principle (shared concerns → `core/<tier>/atoll/`; concrete wiring → `pacific-atoll`). Decomposes the act-mode work into four reviewable follow-up sessions. Markdown-only; no code, Gradle, or non-`atoll/` markdown changes. |
-| `dev-log/atoll/pacific-atol-example.md` | 2026-10-07 13:30 | v2 revisions per user clarification in plan mode. (1) Sharpened the JPA-free bullet: pacific-atoll is *one example* of a non-data-owning atoll; the framework's optionality is per-atoll. (2) Added the slim-frontend rule: pacific-atoll's React components are presentational + state hand-off; data, validation, persistence, and business rules live in the BFF. (3) Promoted `core/spring/atoll/` from a deferred placeholder to a real library from the start, with auth + configuration as the initial cross-cutting concerns; consumer pattern mirrors `core/spring/authentication/google/`. (4) Restructured the four-session decomposition into six: skeleton → routing → mount seashell-island → `core/spring/atoll/` library → `core/react/atoll/` library → pacific-atoll consumes both. (5) Updated constraints, what-this-plan-doesn't-do, acceptance criteria, and open-questions sections to match. Markdown-only; no code, Gradle, or non-`atoll/` markdown changes. |
-| `dev-log/atoll/pacific-atol-example.md` | 2026-10-07 14:00 | v3 revisions per round-4 user clarification. (1) Moved **auth endpoints out of `core/spring/atoll/` into `core/spring/authentication`** — the existing auth library is extended (follow-up session 8) to expose the `/api/auth/**` URL surface; pacific-atoll consumes that lib. `core/spring/atoll/` narrows to non-auth atoll BFF cross-cutting concerns (configuration only initially). (2) Introduced **`core/react/routing`** as a new tier-sibling (parallel to `core/react/form` / `core/react/pagination`) for the cross-cutting routing chrome (the `RouteRegistry` *interface*, the mountable shell, `<Outlet />` + `<NavLink />` patterns). Routing is a framework-level horizontal concern; it is **not** atoll-specific and is **not** defined in pacific-atoll. (3) Restated pacific-atoll's role as **concretion-not-library**: pacific-atoll is a consumer that imports libraries from `core/` and provides atoll-specific concretions. (4) Restructured the six-session decomposition into eight: skeleton → `core/react/routing` library → pacific-atoll consumes SPA libraries (routing + atoll) → mount seashell-island → `core/spring/atoll/` library (configuration only) → `core/react/atoll/` library (federation chrome + slim-frontend prop types) → pacific-atoll consumes BFF libraries (`core/spring/atoll` + `core/spring/authentication`) → `core/spring/authentication` extended with auth endpoints. (5) Updated constraints, what-this-plan-doesn't-do, acceptance criteria, open-questions, and see-also sections to match. (6) On-disk section order is the physical layout; the §"What the act-mode work looks like" intro explicitly notes the topological-order vs physical-order distinction. Markdown-only; no code, Gradle, or non-`atoll/` markdown changes. |
+| `dev-log/atoll/pacific-atoll-example.md` (renamed from `pacific-atol-example.md` 2026-10-07, typo fix) | 2026-10-07 13:00 | New: plan for creating the `examples/pacific-atoll/` concrete atoll. Adopts Session A at the new path, names the routing-piece-first ordering the auth work depends on, threads the consumer-isolation principle (shared concerns → `core/<tier>/atoll/`; concrete wiring → `pacific-atoll`). Decomposes the act-mode work into four reviewable follow-up sessions. Markdown-only; no code, Gradle, or non-`atoll/` markdown changes. |
+| `dev-log/atoll/pacific-atoll-example.md` (renamed from `pacific-atol-example.md` 2026-10-07, typo fix) | 2026-10-07 13:30 | v2 revisions per user clarification in plan mode. (1) Sharpened the JPA-free bullet: pacific-atoll is *one example* of a non-data-owning atoll; the framework's optionality is per-atoll. (2) Added the slim-frontend rule: pacific-atoll's React components are presentational + state hand-off; data, validation, persistence, and business rules live in the BFF. (3) Promoted `core/spring/atoll/` from a deferred placeholder to a real library from the start, with auth + configuration as the initial cross-cutting concerns; consumer pattern mirrors `core/spring/authentication/google/`. (4) Restructured the four-session decomposition into six: skeleton → routing → mount seashell-island → `core/spring/atoll/` library → `core/react/atoll/` library → pacific-atoll consumes both. (5) Updated constraints, what-this-plan-doesn't-do, acceptance criteria, and open-questions sections to match. Markdown-only; no code, Gradle, or non-`atoll/` markdown changes. |
+| `dev-log/atoll/pacific-atoll-example.md` (renamed from `pacific-atol-example.md` 2026-10-07, typo fix) | 2026-10-07 14:00 | v3 revisions per round-4 user clarification. (1) Moved **auth endpoints out of `core/spring/atoll/` into `core/spring/authentication`** — the existing auth library is extended (follow-up session 8) to expose the `/api/auth/**` URL surface; pacific-atoll consumes that lib. `core/spring/atoll/` narrows to non-auth atoll BFF cross-cutting concerns (configuration only initially). (2) Introduced **`core/react/routing`** as a new tier-sibling (parallel to `core/react/form` / `core/react/pagination`) for the cross-cutting routing chrome (the `RouteRegistry` *interface*, the mountable shell, `<Outlet />` + `<NavLink />` patterns). Routing is a framework-level horizontal concern; it is **not** atoll-specific and is **not** defined in pacific-atoll. (3) Restated pacific-atoll's role as **concretion-not-library**: pacific-atoll is a consumer that imports libraries from `core/` and provides atoll-specific concretions. (4) Restructured the six-session decomposition into eight: skeleton → `core/react/routing` library → pacific-atoll consumes SPA libraries (routing + atoll) → mount seashell-island → `core/spring/atoll/` library (configuration only) → `core/react/atoll/` library (federation chrome + slim-frontend prop types) → pacific-atoll consumes BFF libraries (`core/spring/atoll` + `core/spring/authentication`) → `core/spring/authentication` extended with auth endpoints. (5) Updated constraints, what-this-plan-doesn't-do, acceptance criteria, open-questions, and see-also sections to match. (6) On-disk section order is the physical layout; the §"What the act-mode work looks like" intro explicitly notes the topological-order vs physical-order distinction. Markdown-only; no code, Gradle, or non-`atoll/` markdown changes. |
+| `examples/pacific-atoll/{build.gradle,atoll-react-ui/,atoll-spring-service/}` (12 new files) | 2026-10-07 14:35 | Session 1 executed (Follow-up session 1 of this plan). Manual scaffold — no `ScaffoldIslandPlugin` (per user: revisit the plugin once pacific-atoll's needs are clearer). Island builds end-to-end; BFF `bootRun` starts in 1.055s. See `dev-log/atoll/pacific-atoll-skeleton-session-1.md` for the session-of-record. |
+| `settings.gradle` | 2026-10-07 14:35 | Session 1: drop the commented `atoll:` block; add `examples:pacific-atoll`, `examples:pacific-atoll:atoll-react-ui`, `examples:pacific-atoll:atoll-spring-service`. |
+| `dev-log/atoll/pacific-atol-example.md` → `dev-log/atoll/pacific-atoll-example.md` | 2026-10-07 14:30 | Session 1: rename — typo fix (missing second "l"). Via `git mv`. |
+| `dev-log/atoll/pacific-atoll-skeleton-session-1.md` | 2026-10-07 14:35 | Session 1: new — session-of-record for the skeleton land. Markdown-only. |
+| `dev-log/atoll/README.md` | 2026-10-07 14:35 | Session 1: append Session 1 chronology entry. |
 

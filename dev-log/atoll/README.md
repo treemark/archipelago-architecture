@@ -102,3 +102,15 @@ scaffolding phase through samples planning.
   like" intro explicitly notes the topological-order
   vs physical-order distinction.
 
+- `pacific-atoll-skeleton-session-1.md` — Session 1
+  (Executed 2026-10-07): the pacific-atoll directory
+  skeleton. `examples/pacific-atoll/{build.gradle,atoll-react-ui/,atoll-spring-service/}` and three
+  READMEs. `settings.gradle` updated. Manual scaffold
+  (not `ScaffoldIslandPlugin` — the user opted to
+  revisit the plugin once pacific-atoll's needs are
+  clearer). Whole island builds end-to-end; BFF
+  `bootRun` starts in 1.055s. Recommended next step:
+  Session 2 (`core/react/routing/` library).
+- `pacific-atoll-example.md` (renamed from
+  `pacific-atol-example.md` 2026-10-07, typo fix) —
+  v3 plan, deferred state until Session 1 lands.
