@@ -19,3 +19,10 @@ End-to-end pagination example spanning BFF, JPA, generator, and React UI.
 - `pagination-react-ui-bff-dep-fix.md` — BFF dep fix
 - `2026-08-22-delete-legacy-apiclientsupport.md` — cleanup of the legacy
   `registerGenerateApiClientTask` path
+- `typescript-client-plugin-explicit-bff-deps.md` —
+  `archipelago.react-typescript-client`: explicit per-spec
+  `producerProject` + `producerTaskName` DSL replacing the
+  previous implicit auto-synthesis (which had a chicken-and-egg
+  bug on fresh checkouts); deletes the legacy `OpenApiClient*`
+  classes that were never wired into any consumer after the
+  2026-08-22 swap.

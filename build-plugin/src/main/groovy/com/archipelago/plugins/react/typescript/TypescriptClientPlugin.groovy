@@ -1,6 +1,5 @@
 package com.archipelago.plugins.react.typescript
 
-import com.archipelago.plugins.react.ApiClientSupport
 import com.archipelago.plugins.react.typescript.generator.OpenApiTypescriptGenerator
 import org.gradle.api.Plugin
 import org.gradle.api.Project
@@ -130,36 +129,47 @@ class TypescriptClientPlugin implements Plugin<Project> {
                     outputs.file(new File(specDir, BARREL_FILE))
                     outputs.dir(new File(specDir, SERVICES_SUBDIR))
                 }
-                // Order: ensure each spec's producer (the BFF's
-                // generateOpenApi task) has run before this task
-                // resolves its input file. Mirrors the existing
-                // bootJar.dependsOn 'generateOpenApi' wiring in
-                // archipelago.spring-service-openapi. Only wired
-                // for the convention-derived 'default' spec
-                // (synthesised by ApiClientSupport.deriveBffSpecFile)
-                // so explicitly-supplied specs { spec('...') }
-                // entries stay free for the consumer to order
-                // themselves. Tolerates a BFF that did NOT apply
-                // archipelago.spring-service-openapi (no
-                // generateOpenApi task) by logging + skipping — the
-                // input file is then the consumer's responsibility.
+                // Order: ensure each spec's upstream Gradle producer
+                // has run before this task resolves its input file.
+                // The producer is declared explicitly per spec
+                // entry (`producerProject` + `producerTaskName`); specs
+                // without those fields are static files (e.g. an
+                // external partner's manually-authored OpenAPI YAML)
+                // and get no `dependsOn` edge. See
+                // dev-log/pagination/typescript-client-plugin-explicit-bff-deps.md
+                // for the rationale and migration notes.
                 cfg.specs.each { specEntry ->
-                    def autoSpec = ApiClientSupport.deriveBffSpecFile(project)
-                    if (autoSpec == null || autoSpec != specEntry.specFile) {
+                    if (specEntry.producerProject == null
+                            || specEntry.producerTaskName == null) {
+                        // External / manually-authored file — no
+                        // Gradle edge. The `inputs.file` wiring
+                        // above already captures it for UP-TO-DATE
+                        // checks.
                         return
                     }
-                    def bff = project.rootProject.findProject(
-                        "${project.parent.path}:spring-service")
-                    if (bff == null) {
+                    def producer = project.rootProject.findProject(
+                        specEntry.producerProject)
+                    if (producer == null) {
+                        project.logger.warn(
+                            "archipelago.react-typescript-client: " +
+                            "spec '${specEntry.name}' declares " +
+                            "producerProject " +
+                            "'${specEntry.producerProject}' but the " +
+                            "project is not in the build. Treating " +
+                            "as a static spec (no dependsOn).")
                         return
                     }
-                    def genTask = bff.tasks.findByName('generateOpenApi')
+                    def genTask = producer.tasks.findByName(
+                        specEntry.producerTaskName)
                     if (genTask == null) {
                         project.logger.info(
                             "archipelago.react-typescript-client: " +
-                            "BFF '${bff.path}' has no generateOpenApi " +
-                            "task; generateTsClient will run only if the " +
-                            "spec file already exists at '${specEntry.specFile}'.")
+                            "spec '${specEntry.name}' " +
+                            "producerProject '${producer.path}' has " +
+                            "no task '${specEntry.producerTaskName}'. " +
+                            "generateTsClient will run only if the " +
+                            "spec file already exists at " +
+                            "'${specEntry.specFile}'.")
                         return
                     }
                     dependsOn genTask

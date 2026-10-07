@@ -45,7 +45,13 @@ scaffolding phase through samples planning.
   fixes the `build-plugin/` test paths, renames compose
   runtime names, and regenerates the OpenAPI + React
   client. Build (compileJava + Testcontainers IT) and
-  `build-plugin:test` (119 tests) pass.
+  `build-plugin:test` (119 tests) pass. The 2026-10-07
+  follow-up
+  (`typescript-client-plugin-explicit-bff-deps.md`,
+  in `dev-log/pagination/`) fixed the pre-existing
+  fresh-checkout `pnpmBuild` regression that the Session 2
+  commit's "regenerates the React UI client" claim did
+  not actually address.
 - `atoll-pacific-atoll-restructure-plan.md` — Session 3 plan
   (stub): moves the `atoll/` root directory to
   `examples/pacific-atoll/`, deletes empty `*-lib/`

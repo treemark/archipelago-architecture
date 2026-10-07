@@ -47,9 +47,24 @@ The dev-log folders `dev-log/pagination/`,
 The `.md` content inside was rewritten via mechanical
 `sed` (path + package strings).
 
-The generated React UI client was regenerated as part of
-the rename to keep `src/api/generated/default/*` in sync
-with the new BFF package layout.
+The generated React UI client was **partially** regenerated
+as part of the rename. The git-mv moved the existing
+`services/{hello,index,seashell}.gen.ts` files to the new
+location, but the auto-spec synthesis branch in
+`TypescriptClientSupport.configure()` had a chicken-and-egg
+gate (only synthesised when the BFF's `openapi.json` was
+already on disk; not on a fresh checkout), so the
+`default.d.ts`, `types.gen.ts`, top-level `index.ts`, and
+`services/SeaShellForm.gen.ts` files were NOT produced by
+Session 2's `generateTsClient` invocation. This latent
+regression was unblocked by the 2026-10-07 explicit-deps
+session
+(`dev-log/pagination/typescript-client-plugin-explicit-bff-deps.md`),
+which makes every spec + its upstream Gradle producer
+declarative. After that session, the full 5-file output
+tree (`default.d.ts`, `types.gen.ts`, `index.ts`,
+`services/<tag>.gen.ts`, `services/index.ts`) lands on
+disk from the first `./gradlew assemble`.
 
 `./gradlew :examples:seashell-island:spring-service:build`
 passes (compileJava + Testcontainers IT). `./gradlew
@@ -278,13 +293,22 @@ example has its final name.
 | `.run/Pagination ReactUi.run.xml` | 2026-09-23 18:55 | `git mv` to `.run/Seashell Island ReactUi.run.xml`; `name` attribute + `package-json` path updated to the new example path. |
 | `.run/PaginationExampleApplication.run.xml` | 2026-09-23 18:55 | Deleted by IntelliJ when the application class was renamed (auto-regeneration of the run config on class rename). |
 | `.run/SeashellIslandExampleApplication.run.xml` | 2026-09-23 18:55 | Added by IntelliJ as the regenerated run config; references the new `examples.seashell-island.spring-service.main` module and `com.archipelago.seashell.example.SeashellIslandExampleApplication` class. |
+| `examples/seashell-island/react-ui/src/api/generated/default/*` | 2026-10-07 10:46 | Re-regenerated after the 2026-10-07 explicit-deps session. Now contains the full 5-file output tree (`default.d.ts`, `types.gen.ts`, `index.ts`, `services/{hello,seashell,SeaShellForm}.gen.ts`, `services/index.ts`) — the `default.d.ts`, `types.gen.ts`, top-level `index.ts`, and `services/SeaShellForm.gen.ts` files were missing from the Session 2 regeneration. |
+| `dev-log/atoll/atoll-seashell-island-rename-plan.md` | 2026-10-07 11:50 | §"Known issues inherited from `main`" reframed as a paper trail (the 6 TS2321/TS2322 errors are resolved by the `archipelagoFilterOperators` Bucket A + Bucket C follow-up sessions; pointer added to `dev-log/core/react-pagination-filter-operators-generic.md` §"Bucket C: resolution"). |
 
 ---
 
 
 ## Known issues inherited from `main`
 
-`./gradlew assemble` from the repo root fails on the last
+**Resolved as of 2026-10-07 11:50.** This section is
+preserved as the Session 2 paper trail of how the
+`pnpmBuild` failure was scoped out and later closed; see
+the pointer at the end for the resolution.
+
+---
+
+`./gradlew assemble` from the repo root failed on the last
 task, `:examples:seashell-island:react-ui:pnpmBuild`, with
 **6 pre-existing TypeScript errors** in
 `examples/seashell-island/react-ui/src/PaginationTableDemo.tsx`:
@@ -299,17 +323,32 @@ task, `:examples:seashell-island:react-ui:pnpmBuild`, with
 `feb708c` (the commit immediately before `2d0110b`) on a
 temporary `temp-prerename` branch and running
 `./gradlew :examples:pagination:react-ui:pnpmBuild` — the
-same 6 errors appear at the same source lines (with two
-extra transient `TS2307` "Cannot find module
-'./api/generated/default*'" errors on a fresh checkout, which
-go away once `generateTsClient` runs).
+same 6 errors appear at the same source lines.
 
-The root cause is `core/react/pagination/src/adapter.ts`
-line 559: `archipelagoFilterOperators` returns a non-generic
-`GridFilterOperator[]` rather than
+The earlier dev-log note "with two extra transient `TS2307`
+'Cannot find module './api/generated/default*'' errors on a
+fresh checkout, which go away once `generateTsClient` runs"
+underestimated the bug: those `TS2307` errors were the
+**constant** state on a fresh checkout (the BFF's
+`openapi.json` didn't exist, so the auto-spec synthesis in
+`TypescriptClientSupport.configure()` was skipped, and
+`generateTsClient` ran as a no-op — the SDK was never
+regenerated). The TS2307 errors went away after the
+2026-10-07 explicit-deps session
+(`dev-log/pagination/typescript-client-plugin-explicit-bff-deps.md`).
+After that session, the TS2307 errors were fully resolved;
+the 6 TS2321/TS2322 errors here were Bucket B (the
+`archipelagoFilterOperators` row-type generic fix) plus
+Bucket C (a downstream pnpm-dedupe / `@mui/material`
+major-mismatch issue that surfaced once Bucket B was
+resolved).
+
+The root cause of Bucket B was `core/react/pagination/src/adapter.ts`
+line 559: `archipelagoFilterOperators` returned a
+non-generic `GridFilterOperator[]` rather than
 `GridFilterOperator<R, any, any>[]`. The example annotates
 its column constant as `GridColDef<ShellRow>[]`, and the
-wide return type forces the filter operators to
+wide return type forced the filter operators to
 `GridFilterOperator<any, any, any>[]`, which doesn't satisfy
 `GridFilterOperator<ShellRow, any, any>[]` under MUI X
 DataGrid v7's generic types. The library was previously
@@ -326,18 +365,22 @@ that pre-date Session 2:
   lines 340–365 (a previous session's dev-log entry that
   flagged the bug for the future).
 
-Fixing this requires a library change to
+Fixing Bucket B required a library change to
 `core/react/pagination/src/adapter.ts` (make
 `archipelagoFilterOperators` generic over the row type).
 Per `examples/README.md` §Conventions, examples **must not**
 add new framework conventions — this is a `core/` change, so
 it belongs to a **follow-up library session**, not Session 2.
 
-The follow-up is tracked by
+The follow-up was tracked by
+`dev-log/core/react-pagination-filter-operators-generic.md`.
+That session landed Bucket A (library generic) on
+2026-10-07 11:09, and Bucket C (`@mui/material` v5 → v7
+cross-project alignment) on 2026-10-07 11:50. Both `./gradlew
+assemble` and `./gradlew :examples:seashell-island:react-ui:pnpmBuild`
+are green from a clean checkout as of that date; see
 `dev-log/core/react-pagination-filter-operators-generic.md`
-(new file). That session will land the library fix; this
-session (Session 2) ships the rename with the assemble
-failure scoped out as a known issue.
+§"Bucket C: resolution" for the full diagnosis and fix.
 
 ---
 

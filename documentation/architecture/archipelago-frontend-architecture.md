@@ -277,9 +277,22 @@ plugins {
 }
 
 tsClient {
-    // The 'default' spec is auto-resolved from the sibling
-    // spring-service BFF. The base URL is consumer code
-    // in src/api/client.ts.
+    // Specs are explicit. The plugin does NOT auto-derive a
+    // 'default' spec from a sibling BFF; consumers declare
+    // every spec they consume + its upstream Gradle producer
+    // so the plugin can wire generateTsClient.dependsOn
+    // correctly. The base URL is consumer code in
+    // src/api/client.ts.
+    specs {
+        spec('default') {
+            specFile        = file('../spring-service/build/openapi/openapi.json')
+            producerProject = ':examples:my-island:spring-service'
+            producerTaskName = 'generateOpenApi'
+        }
+        // Add more specs here for multi-BFF consumers or
+        // external / manually-authored specs (omit
+        // producerProject / producerTaskName for those).
+    }
     mode = 'types+fetch-client+react-query'
 }
 ```
@@ -292,12 +305,34 @@ index.ts}`). The task's `doLast` body invokes
 the JVM-side Velocity generator; no Node process is started,
 no `generate:api` script is needed.
 
-Gradle's dependency engine guarantees the BFF's
-`generateOpenApi` task has run before `generateTsClient`
-(the plugin declares the BFF's `openapi.json` as a
-`PathSensitivity.RELATIVE` input). When the BFF's API
-evolves, re-running `generateTsClient` surfaces breaking
-changes immediately in the TypeScript layer.
+Gradle's dependency engine guarantees every spec's upstream
+producer task has run before `generateTsClient`. Each spec
+entry declares its upstream Gradle producer via
+`producerProject` + `producerTaskName` (almost always
+`'generateOpenApi'`, the
+`archipelago.spring-service-openapi` plugin's task name).
+The plugin reads the producer project path + task name from
+each `SpecEntry` and wires
+`generateTsClient.dependsOn '<producerProject>:<producerTaskName>'`
+explicitly. Spec entries without those fields (e.g. an
+external partner's manually-authored OpenAPI YAML) are
+treated as static files — no `dependsOn` edge, but the
+`inputs.file(specFile)` wiring still captures them for
+UP-TO-DATE checks. When a BFF's API evolves, re-running
+`generateTsClient` surfaces breaking changes immediately in
+the TypeScript layer.
+
+The pre-2026-10-07 implementation auto-derived a single
+`'default'` spec from the sibling BFF when no `specs { }`
+block was supplied; that behaviour had a chicken-and-egg
+bug on fresh checkouts (the spec file didn't exist yet, so
+the synthesis branch was skipped, and `generateTsClient`
+ran as a no-op against the stale on-disk SDK). The
+explicit-deps shape is a small ergonomic trade-off
+(consumers declare their BFF binding instead of relying on
+the project-name convention) for a much simpler dependency
+model that works from the first build. See
+`dev-log/pagination/typescript-client-plugin-explicit-bff-deps.md`.
 
 ### Nx and Gradle Coexistence
 

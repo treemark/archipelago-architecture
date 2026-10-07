@@ -170,17 +170,24 @@ const COLUMNS: GridColDef<ShellRow>[] = [
         filterOperators: archipelagoFilterOperators('date', DATE_OPERATORS),
     },
 ];
-// NOTE: the `GridColDef<ShellRow>[]` annotation above
-// triggers latent TypeScript errors against
-// `archipelagoFilterOperators`'s wide return type
-// (`GridFilterOperator[]`). These errors pre-date this
-// session and exist on `main`; the previous
-// `<PaginatedTable columns={COLUMNS} />` call did not
-// surface them because the prop's inferred type accepted
-// whatever the module-level constant produced. A future
-// library fix should make `archipelagoFilterOperators`
-// generic over the row type. Out of scope for this
-// session.
+// `archipelagoFilterOperators` history:
+//   - Session 4 Bucket A (2026-10-07 11:09,
+//     `dev-log/core/react-pagination-filter-operators-generic.md`)
+//     added `<R extends GridValidRowModel = any>` to the
+//     library signature; the row-typed `GridColDef<ShellRow>[]`
+//     annotation above became well-formed at the type level.
+//   - Session 4 Bucket C (2026-10-07 11:50, same dev-log
+//     file, §"Bucket C: resolution") lifted
+//     `@mui/material` from `^5.16.0` to `^7.0.0` in this
+//     example (and `core/react/form`) to align with the
+//     pagination library's transitive `@mui/material@7`
+//     from `@mui/x-data-grid@^7`. That resolved the
+//     pnpm-dedupe / nominal-module-identity mismatch that
+//     was surfacing the `TS2322` errors at the `filterOperators:`
+//     lines above; both the library and the example now
+//     resolve `@mui/material` to the same `.pnpm/<hash>`
+//     directory. `./gradlew assemble` and the consumer's
+//     `pnpmBuild` are green from a clean checkout.
 
 export function PaginationTableDemo() {
     /**

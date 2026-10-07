@@ -1,6 +1,5 @@
 package com.archipelago.plugins.react.typescript
 
-import com.archipelago.plugins.react.ApiClientSupport
 import com.fasterxml.jackson.databind.ObjectMapper
 import com.fasterxml.jackson.databind.SerializationFeature
 import org.gradle.api.Project
@@ -21,17 +20,14 @@ class TypescriptClientSupport {
 
     TypescriptClientConfig configure(Project project,
                                      TypescriptClientExtension ext) {
-        if (ext.specs.isEmpty()) {
-            def autoSpec = ApiClientSupport.deriveBffSpecFile(project)
-            if (autoSpec != null && autoSpec.exists()) {
-                def entry = new TypescriptClientExtension.SpecEntry(
-                    name: 'default', specFile: autoSpec)
-                ext.specs << entry
-                project.logger.info(
-                    "archipelago.react-typescript-client: synthesised " +
-                    "'default' spec from sibling BFF at ${autoSpec.path}")
-            }
-        }
+        // Specs are now fully explicit — no implicit synthesis from
+        // a sibling BFF. Consumers must declare every spec they
+        // consume via `tsClient { specs { spec('name') { ... } } }`
+        // and supply the upstream Gradle producer
+        // (`producerProject` + `producerTask`) so the plugin can
+        // wire `generateTsClient.dependsOn` correctly. See
+        // dev-log/pagination/typescript-client-plugin-explicit-bff-deps.md
+        // for the rationale and migration notes.
         def mode = ext.mode ?: 'types+fetch-client+react-query'
         if (!VALID_MODES.contains(mode)) {
             throw new IllegalArgumentException(

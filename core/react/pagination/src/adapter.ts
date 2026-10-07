@@ -46,6 +46,7 @@ import type {
     GridFilterOperator,
     GridPaginationModel,
     GridSortModel,
+    GridValidRowModel,
 } from '@mui/x-data-grid';
 
 /**
@@ -553,11 +554,24 @@ const MUI_OPERATOR_LABELS: Record<ColumnType, Record<string, string>> = {
  * reads the selected operator and converts it to the
  * framework `FilterOperator`; the framework then runs
  * the JPA predicate server-side.
+ *
+ * <p>Row-type generic: the function is generic over the
+ * row model `R` (default `any`) so consumers can annotate
+ * their column constants as `GridColDef<R>[]` and have
+ * the returned entries satisfy the row-typed
+ * `GridFilterOperator<R, any, any>[]` slot under MUI X
+ * DataGrid v7's generic types. Without this generic, the
+ * wide `GridFilterOperator[]` return type forces the
+ * entries to `GridFilterOperator<any, any, any>[]`, which
+ * is not assignable to the row-typed column definition.
+ * Callers that don't need the row-type link can simply
+ * call the helper without specifying `R` — `R` defaults
+ * to `any`, preserving the historical signature.
  */
-export function archipelagoFilterOperators(
+export function archipelagoFilterOperators<R extends GridValidRowModel = any>(
     columnType: ColumnType,
     frameworkOperators: FilterOperator[]
-): GridFilterOperator[] {
+): GridFilterOperator<R, any, any>[] {
     const labels = MUI_OPERATOR_LABELS[columnType];
     return frameworkOperators.map((op) => {
         const muiValue = FILTER_OPERATOR_TO_MUI[op];
