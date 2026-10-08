@@ -84,6 +84,21 @@ dual-mode shape):
   omitted (server-assigned). The conflict `<Alert>` is
   suppressed in this mode (no version, no 409 possible).
 
+### Federation remote (Session B)
+
+As of Session B (see
+[`dev-log/atoll/pacific-atoll-session-B-seashell-island-federation.md`](../dev-log/atoll/pacific-atoll-session-B-seashell-island-federation.md)),
+seashell-island is also a **Module Federation remote**. An atoll
+host (e.g. pacific-atoll) can mount seashell-island's
+`<HomePage />` inside its own `<ShellFrame />` chrome at runtime
+via the federation manifest served from
+`http://localhost:5173/remoteEntry.js`. The example's standalone
+dev mode (`pnpm run dev`) continues to work as before. Provider
+scope is `seashell`; the canonical `federationShared` map is
+imported from `core/react/atoll` (Q15 close-out, 2026-10-07).
+See the "Consumed as a federated remote" section below for the
+full description and the run-side-by-side commands.
+
 The dialog parameterises both modes via a `mode: 'edit' |
 'create'` prop and an optional `shellId`; the parent's
 tri-state `dialogState` discriminated union drives both.
@@ -254,3 +269,58 @@ The compose defaults (`postgres` / `postgres` /
 `bootRun` connects with no `POSTGRES_*` env-var overrides. The
 integration tests above still use Testcontainers and do not touch
 this compose service.
+
+## Consumed as a federated remote
+
+As of Session B (see
+[`dev-log/atoll/pacific-atoll-session-B-seashell-island-federation.md`](../dev-log/atoll/pacific-atoll-session-B-seashell-island-federation.md)),
+seashell-island is also a **Module Federation remote**: an atoll
+host (e.g. pacific-atoll) can mount seashell-island's
+`<HomePage />` inside its own `<ShellFrame />` chrome at runtime.
+
+- **Standalone dev mode still works** — `pnpm run dev` from this
+  directory serves the example's UI at `http://localhost:5173/`
+  exactly as before.
+- **Federation manifest served on the same port** —
+  `http://localhost:5173/remoteEntry.js` returns the federation
+  manifest with provider scope `seashell` and one exposed module,
+  `./HomePage`.
+- **Provider scope is `seashell`** — the host's `RemoteRegistry`
+  references the example via the consumer-facing name
+  `seashellIsland` and loads the module as
+  `loadRemote('seashell/HomePage')`. Provider scope and consumer
+  alias are deliberately distinct (see
+  `dev-log/atoll/atoll-pagination-federation-plan.md` §"Planned
+  changes").
+- **`shared` map is the canonical `federationShared`** imported
+  from `core/react/atoll/src/federation-shared.ts` via the lib's
+  `./federation-shared` subpath. The host and remote MUST import
+  the same object; the lib is the single source of truth
+  (Q15, closed 2026-10-07).
+- **Hash router stays scoped inside the federation boundary.**
+  Seashell-island's hand-rolled `useHashRoute` keeps managing
+  `window.location.hash`; the host's `BrowserRouter` owns the URL
+  pathname. The two routers manage disjoint URL spaces, so they
+  coexist without conflict.
+
+The Vite config that wires this is
+`react-ui/vite.config.ts`; the federation surface is
+`react-ui/src/module-entry.ts` (re-export of `HomePage`); the
+federation `shared` declaration is the imported `federationShared`
+from `core/react/atoll`. See the Session B session-of-record for the
+session-of-record and acceptance commands.
+
+To run side-by-side with pacific-atoll:
+
+```bash
+# Terminal 1
+./gradlew :examples:seashell-island:react-ui:pnpmDev
+#   → http://localhost:5173/             (seashell-island standalone)
+#   → http://localhost:5173/remoteEntry.js (federation manifest)
+
+# Terminal 2
+./gradlew :examples:pacific-atoll:atoll-react-ui:pnpmDev
+#   → http://localhost:5174/  (pacific-atoll host; mounts
+#                              seashell-island's <HomePage> under
+#                              /seashell/* — once Session 4 lands)
+```

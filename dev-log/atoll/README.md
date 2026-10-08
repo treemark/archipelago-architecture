@@ -174,3 +174,26 @@ scaffolding phase through samples planning.
   markdown-only housekeeping pass (typo fixes,
   repo-doc sweep, Q3 close-out, aggregator
   cleanup).
+- `pacific-atoll-session-B-seashell-island-federation.md` —
+  Session B of the atoll-federation work
+  (Executed 2026-10-07): seashell-island becomes
+  an MF remote. New `src/module-entry.ts`
+  (re-export of `HomePage`), `vite.config.ts`
+  wires `@module-federation/vite`'s
+  `federation()` plugin (`name: 'seashell'`,
+  `exposes: { './HomePage': './src/HomePage.tsx' }`,
+  `shared: federationShared` imported from
+  `core/react/atoll`), `package.json` adds
+  `@module-federation/{vite,enhanced}` and the
+  `link:` to `core/react/atoll`, `src/index.ts`
+  re-exports `./module-entry`, parent README gets
+  a "Consumed as a federated remote" section.
+  `pnpmInstall` + `:assemble` (both `pnpmBuild`
+  tsc and `buildReact` Vite) + `vite build`
+  production (`remoteEntry.js` = 21.33 kB;
+  `grep` confirms `./HomePage` exposed) +
+  `vite` dev server (`:5173/remoteEntry.js`
+  HTTP 200, `:5173/` HTTP 200) all pass.
+  Pacific-atoll's `:examples:pacific-atoll:build`
+  is unaffected. Recommended next step: Session
+  4 (mount seashell-island; now unblocked).

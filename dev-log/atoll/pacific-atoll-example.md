@@ -896,3 +896,12 @@ auto-config.
 | `examples/pacific-atoll/README.md` + `examples/pacific-atoll/atoll-react-ui/README.md` | 2026-10-07 14:55 | Status block: flip Session 3 and Session 6 to "landed"; clarify routing chrome in `core/react/routing/`, federation chrome in `core/react/atoll/`. |
 | `dev-log/atoll/README.md` | 2026-10-07 14:55 | Append Session 3+6 chronology entry. |
 
+| `examples/seashell-island/react-ui/package.json` | 2026-10-07 17:08 | Session B executed. Added `archipelago-architecture-core-react-atoll: link:../../../core/react/atoll` to `dependencies`. Added `@module-federation/enhanced@^0.6.0` and `@module-federation/vite@^1.0.0` to `devDependencies`. Resolved: `enhanced@0.6.16`, `vite@1.23.2`. |
+| `examples/seashell-island/react-ui/src/module-entry.ts` | 2026-10-07 17:08 | Session B: new — the federation surface. Re-exports `HomePage` only. |
+| `examples/seashell-island/react-ui/src/index.ts` | 2026-10-07 17:08 | Session B: appended `export * from './module-entry';` with a comment explaining the federation-vs-package surface split. |
+| `examples/seashell-island/react-ui/vite.config.ts` | 2026-10-07 17:08 | Session B: added `@module-federation/vite`'s `federation()` plugin — `name: 'seashell'`, `filename: 'remoteEntry.js'`, `exposes: { './HomePage': './src/HomePage.tsx' }`, `shared: federationShared` (imported from `core/react/atoll` via the lib's `./federation-shared` subpath). Header comments updated. |
+| `examples/seashell-island/react-ui/pnpm-lock.yaml` | 2026-10-07 17:08 | Session B: updated by `pnpm install` to include the three new deps. |
+| `examples/seashell-island/README.md` | 2026-10-07 17:08 | Session B: added "Consumed as a federated remote" section at the end; added "Federation remote (Session B)" sub-section under the Status block. |
+| `dev-log/atoll/pacific-atoll-session-B-seashell-island-federation.md` | 2026-10-07 17:08 | Session B: new — session-of-record. Documents the verification (`:assemble`, `vite build` production, `vite` dev server), the three terminology-pass clarifications vs. the prior plan, and the unblocking of Session 4. |
+| `dev-log/atoll/README.md` | 2026-10-07 17:08 | Session B: append chronology entry. |
+
