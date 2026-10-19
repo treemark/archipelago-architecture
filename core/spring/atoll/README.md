@@ -23,22 +23,20 @@ endpoint via auto-configuration:
 ```yaml
 atoll:
   islands:
-    - name: seashellIsland
-      scope: seashell
-      url: http://localhost:5173/remoteEntry.js
-      # `exposed-module` is the host-side loadRemote
-      # reference (bare module name, NOT the federation
-      # manifest key). The MF 2.9.2 runtime prepends one
-      # '.' before the container lookup, so passing the
-      # bare name lets the runtime's prepend reproduce the
-      # vessel-side `exposes:` key. Passing "./HomePage"
-      # here would be doubled to "././HomePage" by the
-      # runtime and the container throws "Module does not
-      # exist". See pacific-atoll-session-F (dev-log/atoll/).
-      exposed-module: HomePage
+    - id: seashellIsland
+      base-url: http://localhost:5173/   # dev; production is the deployed island SPA origin
       label: Seashell island
       path-prefix: /seashell
 ```
+
+The four fields are bound verbatim into
+[`IslandDescriptor(id, baseUrl, label, pathPrefix)`](../../../core/spring/atoll/src/main/java/com/archipelago/core/atoll/remotes/IslandDescriptor.java)
+via `AtollRemotesProperties`. See the record's Javadoc for
+field rationale + the post-2026-09-23 reshape (the earlier
+`scope`, `url` (pointing at `remoteEntry.js`), and
+`exposedModule` fields were dropped in Session K.1 when
+the atoll/island coupling pivoted from Module Federation
+to iframe-mount).
 
 The SPA's chrome fetches `GET /api/atoll/remotes` and renders the atoll menu
 by walking the returned list.

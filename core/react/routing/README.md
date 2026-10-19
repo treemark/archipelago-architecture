@@ -16,12 +16,15 @@ not an atoll-specific concern. Per the Glossary in
 [`documentation/architecture/fundamentals.md`](../../../../documentation/architecture/fundamentals.md),
 horizontal concerns live under `core/<tier>/<pattern>/`
 where `<pattern>` is the *pattern* (routing, form,
-pagination, federation chrome), not the *deployment unit*
-(atoll). The `core/react/routing/` library is the
-framework-level home for the router-integration shape; the
-`core/react/atoll/` library (follow-up Session 6) will
-host the atoll-shape federation chrome (`RemoteMount`,
-`federationShared`, the slim-frontend prop types).
+pagination, atoll-shape iframe-mount chrome), not the
+*deployment unit* (atoll). The `core/react/routing/`
+library is the framework-level home for the
+router-integration shape; the `core/react/atoll/`
+library (follow-up Session 6, refined through Pass A /
+B / C of the data-driven shell extraction plan)
+ships atoll-shape iframe-mount contracts AND
+implementations (`<IslandMount>`, `useIslands()`,
+`<AtollIslandsRouter>`, the slim-frontend prop types).
 
 The library is **types-only** by design. The plan
 ([`dev-log/atoll/pacific-atoll-example.md`](../../../../dev-log/atoll/pacific-atoll-example.md)
@@ -49,18 +52,15 @@ of inventing a local one.
 import type { RouteEntry, RouteRegistry } from 'archipelago-architecture-core-react-routing';
 
 // pacific-atoll's per-atoll concretion (follow-up Session 3)
+// The host's BFF serves `GET /api/atoll/remotes`; the SPA's
+// `<AtollIslandsRouter>` reads the manifest and feeds it
+// into `react-router-dom`'s `useRoutes(...)`. The
+// hand-coded `RouteRegistry` lists only the atoll-host
+// concretions (e.g. `Landing`); hosted islands are NOT
+// in this table — the routing chrome drives them via the
+// BFF manifest.
 export const RouteRegistry: RouteRegistry = [
   { path: '/', element: Landing, label: 'Home' },
-  {
-    path: '/seashell/*',
-    element: () => (
-      <RemoteMount
-        remoteName="seashellIsland"
-        exposedModule="HomePage"
-      />
-    ),
-    label: 'Seashell island',
-  },
 ];
 ```
 
@@ -143,4 +143,4 @@ The first run provisions Node 22.13.0 + pnpm via the
 - [`dev-log/atoll/atoll-host-shell-mvp-plan.md`](../../../../dev-log/atoll/atoll-host-shell-mvp-plan.md) — Session A's `RouteEntry` design, adopted by the master plan; this lib's `RouteEntry` mirrors it verbatim.
 - [`core/react/form/README.md`](../form/README.md) — the sibling library. The `createDefaultRegistry` builder pattern + the `types.ts` + `index.ts` shape mirror this lib's types-only structure.
 - [`core/react/pagination/README.md`](../pagination/README.md) — the other sibling. The `fetchPage` prop contract is the pattern this lib's `RouteEntry.element: ComponentType` follows.
-- [`documentation/architecture/fundamentals.md`](../../../../documentation/architecture/fundamentals.md) §"Glossary" — the horizontal-concern definition; routing is the framework-level pattern, atoll-shape concerns (federation chrome) live in `core/react/atoll/`.
+- [`documentation/architecture/fundamentals.md`](../../../../documentation/architecture/fundamentals.md) §"Glossary" — the horizontal-concern definition; routing is the framework-level pattern, atoll-shape concerns (iframe-mount chrome + BFF-manifest registry) live in `core/react/atoll/`.

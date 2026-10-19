@@ -60,8 +60,10 @@ controllers yet; the framework-level routing chrome is in
 manifest-driven shell extracts are in `core/react/atoll/`
 (`<IslandMount>` + `<IslandRegistryBoundary>` +
 `<AtollIslandsRouter>` + `useIslands()` + slim-frontend
-prop types). Sessions K.1, L, M (Pass A + Pass B) and N
-(Pass C) of the federation-pivot chain landed 2026-10-19.
+prop types). Sessions I, K.1, L, M (Pass A + Pass B)
+and N (Pass C) of the data-driven shell extraction plan
+landed 2026-10-19; the iframe-mount + BFF-manifest
+coupling is the result.
 
 Subsequent sessions layer on the real concerns:
 

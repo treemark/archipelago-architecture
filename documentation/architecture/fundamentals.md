@@ -126,10 +126,10 @@ acceptance criterion for the principle.
 **Framework opinion.** At both the SPA tier and the BFF
 tier, islands should be free to consume shared horizontal-
 feature libraries at the version each island pins. Centralized
-version-sync mechanisms (a federation runtime's
-shared-singleton map, a monorepo whose `package-lock.yaml`
-pins every workspace's React, a single shared-config object)
-force every consumer into
+version-sync mechanisms (a monorepo whose `package-lock.yaml`
+pins every workspace's React, a shared `singleton: true`
+map in a federation runtime, a single shared-config object
+applied at build time) force every consumer into
 one version pair and turn a library update into a multi-island
 coordinated migration. The framework prefers mechanisms that
 let each island pin its own versions and distribute *types*,
@@ -767,8 +767,8 @@ documents the terminology shift that landed on 2026-09-23.
 | Term | Definition |
 |------|------------|
 | **Island** | A single domain application: a UI, a BFF, its data, and its IaC. Today's `core/` and `examples/` directories contain islands. The seashell-island is an island. |
-| **Atoll** | A deployment unit that hosts a collection of islands. One atoll = one master SPA (the host) + the islands it federates + the horizontal concerns (auth, routes, chrome) that any deployment with multiple federated islands needs. The metaphor is the literal one — a coral atoll is a ring of islands with shared lagoon. An atoll is not an island. |
-| **Horizontal concern** | A pattern that crosses island boundaries inside one atoll: federation routes, MF host chrome, the `AuthProvider`-wraps-the-federation-boundary contract. Lives under `core/<tier>/<horizontal-name>/`. Generic across all atolls; not atoll-specific in the sense of "only one atoll uses this." |
+| **Atoll** | A deployment unit that hosts a collection of islands. One atoll = one master SPA (the host) + the islands it hosts behind an iframe-mount seam + the horizontal concerns (auth, routes, chrome) that any deployment with multiple hosted islands needs. The metaphor is the literal one — a coral atoll is a ring of islands with shared lagoon. An atoll is not an island. |
+| **Horizontal concern** | A pattern that crosses island boundaries inside one atoll: the iframe-mount coupling chrome in `core/react/atoll/`, the BFF-manifest-driven island registry, the `AuthProvider`-wraps-the-mount-boundary contract. Lives under `core/<tier>/<horizontal-name>/`. Generic across all atolls; not atoll-specific in the sense of "only one atoll uses this." |
 | **Concrete instantiation** | A real, runnable example that exercises the framework's conventions. Lives under `examples/<name>/`. Concrete instantiations are reference implementations, not production targets. |
 | **Seashell-island** | The concrete instantiation at `examples/seashell-island/`. The seashells-and-beaches domain, demonstrating `core/spring/pagination` + `core/spring/form` + `core/react/pagination` + `core/react/form` + the auth lib. |
 | **Pacific-atoll** | The concrete atoll at `examples/pacific-atoll/`. The reference atoll that demonstrates how an atoll hosts islands (initially: seashell-island). Created in the 2026-10-07 pacific-atoll sessions; see `dev-log/atoll/pacific-atoll-example.md` for the master plan. |

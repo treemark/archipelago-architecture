@@ -5,6 +5,21 @@ scaffolding phase through samples planning.
 
 ## Chronology (abbreviated)
 
+- `pacific-atoll-session-O-documentation-cleanup.md` —
+  Session O (Executed 2026-10-19 19:30): markdown-only
+  federation-pivot doc sweep. Rewrites
+  `documentation/architecture/archipelago-frontend-architecture.md`
+  end-to-end (was structurally about Module Federation);
+  updates `documentation/architecture/fundamentals.md`
+  Glossary rows (`Atoll`, `Horizontal concern`); drops
+  stale MF references in `core/react/{routing,atoll,pagination}/README.md`,
+  `core/spring/atoll/README.md`'s deprecated YAML shape,
+  `examples/seashell-island/README.md` §"Consumed as a federated remote",
+  the root `README.md` project tree, and the
+  pacific-atoll / pacific-atoll/atoll-react-ui READMEs.
+  Acceptance: `grep -rn -E '(federation|Federation|federated|RemoteMount|RemoteRegistry|RemoteError|federationShared|@module-federation|RemoteEntry)' documentation/ examples/*/README.md core/react/*/README.md core/spring/atoll/README.md README.md`
+  returns zero hits. Historical Sessions B/C/D/E/F/G/H/
+  I/J/K.1/L/M/N remain verbatim.
 - `atoll-scaffolding.md` — initial scaffolding
 - `atoll-open-questions.md` — open questions / decisions log
 - `plan-atoll-samples-split.md` — plan to split out the samples island

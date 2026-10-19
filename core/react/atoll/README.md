@@ -40,21 +40,15 @@ narrowly reversed here. The routing-chrome deferral
 (in `core/react/routing/`) is unchanged — `<RoutingShell />`
 stays a per-consumer concretion.
 
-The previously-exported `federationShared` runtime map
-(per Q15, closed 2026-10-07) was the federation-era
-singleton-pinning map. After the iframe-mount pivot
-(Sessions I → K.1 → L) the lib no longer participates in
-a runtime-federation boundary — the atoll/island coupling
-is a static `<iframe src={baseUrl}>` with `sandbox`
-tokens (see `IslandMount.tsx` + `IslandMountSandbox.ts`).
-Pass C of the
+**Library status (2026-10-19).** The atoll/island coupling
+is a static `<iframe src={baseUrl}>` with `sandbox` tokens
+(see `IslandMount.tsx` + `IslandMountSandbox.ts`). The
+federation-era `federationShared` runtime map and the legacy
+`RemoteEntry` / `RemoteRegistry` / `RemoteMountProps` types
+were dropped in Pass C of the
 [`atoll-data-driven-shell-extraction-plan.md`](../../../../dev-log/atoll/atoll-data-driven-shell-extraction-plan.md)
-dropped the `federationShared` runtime map and the
-`RemoteEntry` / `RemoteRegistry` / `RemoteMountProps`
-type re-exports entirely (the `federation-shared.ts`
-stub file and the `./federation-shared` package
-subpath are removed; cluster references documented in
-[`dev-log/atoll/pacific-atoll-session-N-federation-cleanup.md`](../../../../dev-log/atoll/pacific-atoll-session-N-federation-cleanup.md)).
+— see
+[`dev-log/atoll/pacific-atoll-session-N-federation-cleanup.md`](../../../../dev-log/atoll/pacific-atoll-session-N-federation-cleanup.md).
 
 ## Public surface
 
@@ -155,15 +149,6 @@ Per D1 of the
 the atoll-shape deferral was narrowly rolled back for
 this lib alone. The routing-chrome deferral (in
 `core/react/routing/`) is unchanged.
-
-The lib no longer participates in a runtime-federation
-boundary — the atoll/island coupling is a static
-`<iframe>` mount instead. Pass C of the
-[`atoll-data-driven-shell-extraction-plan.md`](../../../../dev-log/atoll/atoll-data-driven-shell-extraction-plan.md)
-deleted the `federationShared` runtime map entirely;
-see
-[`dev-log/atoll/pacific-atoll-session-N-federation-cleanup.md`](../../../../dev-log/atoll/pacific-atoll-session-N-federation-cleanup.md)
-for the cleanup pass.
 
 ## Why no tests yet
 

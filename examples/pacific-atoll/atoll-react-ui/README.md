@@ -1,15 +1,15 @@
 # examples/pacific-atoll/atoll-react-ui
 
 The atoll's master SPA — a Vite + React 18 + TypeScript app
-that, once Sessions 2-6 land, hosts islands as Module
-Federation remotes behind a `react-router-dom` v6 shell
-frame.
+that hosts islands behind an iframe-mount seam against the
+BFF's `GET /api/atoll/remotes` manifest, wrapped inside a
+`react-router-dom` v6 shell frame.
 
 **Sessions 1, 2, 3, 4, 6, and C status:** the SPA
 builds end-to-end. `tsc` compiles the chrome
 concretions against the framework-level
 routing chrome (`core/react/routing/`) and the
-atoll-shape federation chrome (`core/react/atoll/`)
+atoll-shape iframe-mount chrome (`core/react/atoll/`)
 + the atoll-shape BFF lib (`core/spring/atoll/`).
 The mount wraps in `<BrowserRouter>` + `<Routes>` +
 the `<ShellFrame />` layout. The concrete `RouteRegistry`
@@ -44,7 +44,7 @@ atoll-react-ui/
 ├── build.gradle                    (id 'archipelago.react-container')
 ├── package.json                    (deps include react-router-dom and the two link: core/react libs)
 ├── tsconfig.json
-├── vite.config.ts                  (host; no @module-federation/vite plugin; iframe-mount chrome is the coupling seam; /api proxied to BFF on :8090)
+├── vite.config.ts                  (host SPA only — Vite + React + plain `react()` plugin; iframe-mount chrome is the coupling seam; /api proxied to BFF on :8090)
 ├── index.html
 ├── pnpm-workspace.yaml             (onlyBuiltDependencies allow-list)
 ├── .gitignore
@@ -89,5 +89,5 @@ no API call yet.
 ## See also
 
 - [`examples/pacific-atoll/README.md`](../README.md) — the atoll-level overview.
-- [`examples/seashell-island/react-ui/`](../../seashell-island/react-ui/) — the reference island SPA; pacific-atoll hosts it as a Module Federation remote in Session 4.
+- [`examples/seashell-island/react-ui/`](../../seashell-island/react-ui/) — the reference island SPA; pacific-atoll hosts it via the iframe-mount seam (the `<IslandMount baseUrl="http://localhost:5173/">` in pac-atoll's atoll-side `RouteRegistry` points at seashell-island's standalone SPA origin).
 - [`dev-log/atoll/pacific-atoll-example.md`](../../../../dev-log/atoll/pacific-atoll-example.md) §"Follow-up session 1" — the master plan.

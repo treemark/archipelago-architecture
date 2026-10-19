@@ -26,7 +26,7 @@ archipelago-architecture/
 ├── examples/                    # Concrete instantiations of the framework (reference islands)
 │   ├── seashell-island/         # Seashell+beach domain; uses core/spring/{pagination,form} + core/react/{pagination,form} + auth
 │   ├── pacific-atoll/           # Concrete atoll hosting seashell-island
-│   │   ├── atoll-react-ui/      # Atoll host SPA (Module Federation host)
+│   │   ├── atoll-react-ui/      # Atoll host SPA (iframe-mount chrome + BFF-manifest-driven registry)
 │   │   └── atoll-spring-service/  # Atoll BFF
 │   ├── hello/                   # Hello-world reference island
 │   └── openAPI-service/         # OpenAPI demo island

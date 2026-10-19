@@ -270,45 +270,44 @@ The compose defaults (`postgres` / `postgres` /
 integration tests above still use Testcontainers and do not touch
 this compose service.
 
-## Consumed as a federated remote
+## Hosted by pacific-atoll
 
-As of Session B (see
-[`dev-log/atoll/pacific-atoll-session-B-seashell-island-federation.md`](../dev-log/atoll/pacific-atoll-session-B-seashell-island-federation.md)),
-seashell-island is also a **Module Federation remote**: an atoll
-host (e.g. pacific-atoll) can mount seashell-island's
-`<HomePage />` inside its own `<ShellFrame />` chrome at runtime.
+As of Sessions I → K.1 → L (2026-10-19;
+see [`dev-log/atoll/atoll-data-driven-shell-extraction-plan.md`](../dev-log/atoll/atoll-data-driven-shell-extraction-plan.md)),
+seashell-island is hosted by pacific-atoll via the
+**iframe-mount seam**. Pacific-atoll's atoll BFF serves
+`GET /api/atoll/remotes` listing the islands it hosts;
+pacific-atoll's `<AtollIslandsRouter>` reads the manifest
+and renders seashell-island inside a
+[`<IslandMount>`](../core/react/atoll/src/IslandMount.tsx)
+with `baseUrl` pointing at this island's SPA (`http://localhost:5173/`
+in dev). Seashell-island runs its own hash router
+(`useHashRoute`) inside the iframe; the iframe `sandbox`
+tokens (`['allow-scripts', 'allow-same-origin']`) isolate
+the iframe-document from pacific-atoll's pathname space.
 
-- **Standalone dev mode still works** — `pnpm run dev` from this
-  directory serves the example's UI at `http://localhost:5173/`
-  exactly as before.
-- **Federation manifest served on the same port** —
-  `http://localhost:5173/remoteEntry.js` returns the federation
-  manifest with provider scope `seashell` and one exposed module,
-  `./HomePage`.
-- **Provider scope is `seashell`** — the host's `RemoteRegistry`
-  references the example via the consumer-facing name
-  `seashellIsland` and loads the module as
-  `loadRemote('seashell/HomePage')`. Provider scope and consumer
-  alias are deliberately distinct (see
-  `dev-log/atoll/atoll-pagination-federation-plan.md` §"Planned
-  changes").
-- **`shared` map is the canonical `federationShared`** imported
-  from `core/react/atoll/src/federation-shared.ts` via the lib's
-  `./federation-shared` subpath. The host and remote MUST import
-  the same object; the lib is the single source of truth
-  (Q15, closed 2026-10-07).
-- **Hash router stays scoped inside the federation boundary.**
-  Seashell-island's hand-rolled `useHashRoute` keeps managing
-  `window.location.hash`; the host's `BrowserRouter` owns the URL
-  pathname. The two routers manage disjoint URL spaces, so they
-  coexist without conflict.
-
-The Vite config that wires this is
-`react-ui/vite.config.ts`; the federation surface is
-`react-ui/src/module-entry.ts` (re-export of `HomePage`); the
-federation `shared` declaration is the imported `federationShared`
-from `core/react/atoll`. See the Session B session-of-record for the
-session-of-record and acceptance commands.
+- **Standalone dev mode still works** — `pnpm run dev` from
+  this directory serves the example's UI at
+  `http://localhost:5173/` exactly as before.
+- **Pacific-atoll's manifest entry** — pacific-atoll's
+  BFF `application.yml` declares the island with
+  `id: seashellIsland`, `baseUrl: http://localhost:5173/`,
+  `path-prefix: /seashell/<...>`. See
+  [`examples/pacific-atoll/atoll-spring-service/src/main/resources/application.yml`](../pacific-atoll/atoll-spring-service/src/main/resources/application.yml).
+- **Iframe sandbox is the security boundary**, not a
+  `federationShared` singleton map. Each side pins
+  its own React / MUI versions independently; the
+  iframe isolates the two React copies. (Pre-pivot, the
+  Module Federation runtime pinned one React version via
+  `federationShared`; after Session L removed the
+  MF scaffold from `ScaffoldIslandPlugin`, that
+  coordination cost is gone.)
+- **Hash router stays scoped inside the iframe.**
+  Seashell-island's hand-rolled `useHashRoute` keeps
+  managing `window.location.hash`; pacific-atoll's
+  `<BrowserRouter>` owns its URL pathname inside the
+  atoll. The two routers manage disjoint URL spaces,
+  so they coexist without conflict.
 
 To run side-by-side with pacific-atoll:
 
@@ -316,11 +315,12 @@ To run side-by-side with pacific-atoll:
 # Terminal 1
 ./gradlew :examples:seashell-island:react-ui:pnpmDev
 #   → http://localhost:5173/             (seashell-island standalone)
-#   → http://localhost:5173/remoteEntry.js (federation manifest)
 
 # Terminal 2
+./gradlew :examples:pacific-atoll:atoll-spring-service:bootRun --args='--server.port=8090'
 ./gradlew :examples:pacific-atoll:atoll-react-ui:pnpmDev
-#   → http://localhost:5174/  (pacific-atoll host; mounts
-#                              seashell-island's <HomePage> under
-#                              /seashell/* — once Session 4 lands)
+#   → http://localhost:5174/   (pacific-atoll host)
+#   → http://localhost:8090/api/atoll/remotes
+#           returns [{id: 'seashellIsland', baseUrl: 'http://localhost:5173/', label: 'Seashell island', pathPrefix: '/seashell'}]
+#   → http://localhost:5174/seashell/* mounts seashell-island in an <iframe src="http://localhost:5173/">
 ```

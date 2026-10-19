@@ -82,12 +82,13 @@ pre-terminology-shift (pre-2026-09-23) placeholders; the
 2026-10-07 pacific-atoll sessions confirmed that atoll horizontal
 concerns live under `core/<tier>/<horizontal-name>/` —
 specifically `core/spring/atoll/` (non-auth BFF cross-cutting
-concerns) and `core/react/atoll/` (federation chrome +
-slim-frontend prop types). The pacific-atoll concrete atoll itself
+concerns) and `core/react/atoll/` (atoll-shape iframe-mount +
+data-driven BFF-manifest registry + slim-frontend prop types).
+The pacific-atoll concrete atoll itself
 is a consumer at `examples/pacific-atoll/` and provides
-**concretions** (the concrete route table, the federation manifest,
-the `application.yml`, the atoll-specific `MeController`); it does
-not redefine cross-cutting types.
+**concretions** (the concrete route table, the BFF manifest
+relay, the `application.yml`, the atoll-specific `MeController`);
+it does not redefine cross-cutting types.
 
 The Maven `groupId` is `com.archipelago` (set in the root `gradle.properties` via `project.group`). The `artifactId` is the full hierarchy name produced by `PublishUtils.determineArtifactName`, which walks the parent chain and joins names with `-` (e.g. `archipelago-architecture` + `core` + `spring` + `atoll`, producing `archipelago-architecture-core-spring-atoll`). For npm-registry publishes, the same artifact name is used as the package-name suffix after the scope (`archipelago.publish.github-packages.npm.scope`, e.g. `@archipelago/...`).
 
