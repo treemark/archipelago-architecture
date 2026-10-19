@@ -2,10 +2,11 @@
 
 ## Status
 
-Plan-of-record 2026-10-19. Four locked decisions;
-execution passes not yet started — each pass gets its
-own `pacific-atoll-session-M-...md` session-of-record
-when you greenlight it.
+Plan landed 2026-10-19. Pass B (shell extraction)
+executed 2026-10-19; Pass A (data-driven routing
+in pac-atoll) and Pass C (federation cleanup)
+pending. Pass B's session-of-record:
+[`pacific-atoll-session-M-shell-extraction.md`](pacific-atoll-session-M-shell-extraction.md).
 
 ## Why this plan exists
 

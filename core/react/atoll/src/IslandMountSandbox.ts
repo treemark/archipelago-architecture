@@ -1,14 +1,14 @@
 // IslandMountSandbox.ts — the IframeSandboxToken type +
 // the DEFAULT_SANDBOX array used by `<IslandMount>` (the
-// atoll's iframe-mount component). Sibling file to
-// `IslandMount.tsx` — kept together so a consumer can
-// override `sandbox` from a single import.
+// atoll-shape iframe-mount component). Lifted to
+// `core/react/atoll/src/` from
+// `examples/pacific-atoll/atoll-react-ui/src/shell/
+//  IslandMountSandbox.ts` per the data-driven shell
+// extraction plan (Pass B).
 //
-// Per Session K.1 Step 6 (Locked Decision 1), this file
-// ships alongside `IslandMount.tsx` in pacific-atoll's
-// shell directory. The tokens type is open to extension
-// (the union literal is `IframeSandboxToken`, the runtime
-// default is `['allow-scripts', 'allow-same-origin']`).
+// The tokens type is open to extension (the union literal
+// is `IframeSandboxToken`, the runtime default is
+// `['allow-scripts', 'allow-same-origin']`).
 //
 // The default omits `allow-top-navigation` deliberately:
 // the SPA boots an iframe that hosts the island's page;

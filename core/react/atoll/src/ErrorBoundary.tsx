@@ -1,26 +1,19 @@
 // ErrorBoundary.tsx — a tiny inline React error boundary
 // class component. Used by `IslandMount.tsx` to catch
 // iframe-load errors and render an injected fallback
-// component. The host-shell MVP plan (`atoll-host-shell-
-// mvp-plan.md` line 293) calls out "no need for
-// `react-error-boundary` yet; one dependency at a time";
-// the same minimal approach is used here.
+// component.
 //
 // `componentDidCatch` is required by the React error-
 // boundary API; the `state.hasError` flag is the
 // canonical signal to render the fallback.
 //
-// Session K.1 (2026-10-19) re-aligns the boundary's
-// fallback contract with Session J line 51 (the lib's
-// `IslandMountProps.fallback`):
-// `ComponentType<{ error: Error; retry: () => void }>`.
-// The pre-K.1 contract passed `{ message, onRetry }`
-// (coupled to `<RemoteError>`); the post-K.1 contract
-// passes the caught `Error` directly + a retry callback
-// so any fallback component can compose its own
-// presentation. The legacy `<RemoteError>` shape is
-// preserved by `IslandMount.tsx`'s default-fallback
-// adapter (`DEFAULT_FALLBACK`).
+// Lifted from
+// `examples/pacific-atoll/atoll-react-ui/src/shell/
+//  ErrorBoundary.tsx` per the data-driven shell
+// extraction plan (Pass B). The fall-through contract
+// `ComponentType<{ error: Error; retry: () => void }>`
+// matches the lib's `<IslandMount>` fallback prop
+// shape.
 
 import { Component, type ErrorInfo, type ReactNode, type ComponentType } from 'react';
 
@@ -52,9 +45,8 @@ export class ErrorBoundary extends Component<
     }
 
     componentDidCatch(error: Error, info: ErrorInfo): void {
-        // Log to the console for now; a future session
-        // (Session D / test-coverage pass or a logging
-        // library addition) wires this to a real error
+        // Log to the console for now; a future
+        // session wires this to a real error
         // reporting surface.
         // eslint-disable-next-line no-console
         console.error('ErrorBoundary caught', error, info);

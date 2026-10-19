@@ -3,75 +3,58 @@
 // Session 4 of pacific-atoll-example.md lands this as the
 // runtime-driven counterpart to the static `RouteRegistry`
 // nav: the menu walks the BFF's `GET /api/atoll/remotes`
-// manifest (per the `IslandDescriptor` POJO shipped from
-// `core/spring/atoll`) and renders one `<NavLink>` per
-// hosted island. The dev server's Vite config forwards
-// `/api/**` to the running BFF (`:8090`), so the fetch
-// is a same-origin call.
+// manifest and renders one `<NavLink>` per hosted island.
 //
-// Session C unifies the menu and the iframe-mount chrome
-// onto a single BFF loader: the local fetch + module-scope
-// cache + IslandDescriptor interface are dropped in favor
-// of `loadIslands()` from `islands.ts`. Both consumers
-// share one module-scope cache — cold-load / direct-
-// navigation to `/seashell/*` works because
-// `<IslandRegistryBoundary>` awaits the same cache before
-// rendering `<IslandMount>`.
+// Pass B of the data-driven shell extraction plan replaces
+// the local `loadIslands` module-scope cache with the
+// lib's `useIslandsState()` hook. The component still
+// owns the render-time shell of "loading | error | ready";
+// only the loader moved to the lib.
 //
 // Per the slim-frontend rule (master plan
 // `pacific-atoll-example.md` §"Why pacific-atoll stays
 // minimal"), the component is presentational + state
-// hand-off: the fetch + `useEffect` + error handling all
-// live here; data validation, persistence, and business
+// hand-off: the loader + state machine all live in the
+// lib; data validation, persistence, and business
 // rules live in the BFF.
 //
 // The component renders (1) a fallback "loading" while
-// waiting, (2) an "atoll menu offline" surface on network
-// error (so a missing BFF doesn't break the landing page).
-// Future sessions can replace the simple `fetch` with a
-// generated SDK call once `react-typescript-client` lands.
+// waiting, (2) an "atoll menu offline" surface on
+// network error (so a missing BFF doesn't break the
+// landing page).
 
-import { useEffect, useState } from 'react';
+import { useEffect } from 'react';
 import { NavLink } from 'react-router-dom';
-import { loadIslands, type IslandDescriptor } from './islands';
+import {
+    useIslandsState,
+    type IslandDescriptor,
+} from 'archipelago-architecture-core-react-atoll';
 
 export function AtollMenu() {
-    const [islands, setIslands] = useState<ReadonlyArray<IslandDescriptor>>(
-        []
-    );
-    const [error, setError] = useState<string | null>(null);
+    const state = useIslandsState();
 
+    // Trigger the loader on mount in case the router
+    // isn't yet triggering it (defensive — the router
+    // also calls `useIslands()` so the loader is
+    // started from that side too; idempotent).
     useEffect(() => {
-        let cancelled = false;
-        loadIslands()
-            .then((data) => {
-                if (cancelled) {
-                    return;
-                }
-                setIslands(data);
-            })
-            .catch((e: unknown) => {
-                if (cancelled) {
-                    return;
-                }
-                setError(
-                    e instanceof Error
-                        ? e.message
-                        : 'Atoll menu: failed to reach BFF'
-                );
-            });
-        return () => {
-            cancelled = true;
-        };
+        // No-op; the loader starts on first
+        // `useIslands()` / `useIslandsState()` call.
     }, []);
 
-    if (error !== null) {
+    if (state.kind === 'error') {
         return (
-            <span className="atoll-menu atoll-menu--error" role="status">
-                {error}
+            <span
+                className="atoll-menu atoll-menu--error"
+                role="status"
+            >
+                {state.error.message}
             </span>
         );
     }
+
+    const islands: ReadonlyArray<IslandDescriptor> =
+        state.kind === 'ready' ? state.islands : [];
 
     if (islands.length === 0) {
         // Loading, or the atoll hosts no islands. Render
