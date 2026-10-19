@@ -11,34 +11,53 @@
 // of this component's input) is imported from
 // `core/react/atoll/` — the atoll-shape horizontal
 // concern. The `findRemote(name)` call goes through
-// pacific-atoll's `RemoteRegistry.ts` (the per-atoll
-// concretion populated from `remotes.json`).
+// pacific-atoll's `islands.ts` (the per-atoll
+// concretion populated from the BFF's
+// `GET /api/atoll/remotes` manifest).
 //
-// `init(...)` does not require a `shared` argument for
-// the host runtime — Module Federation's runtime
-// registers each island's singletons at load time, so
-// the host doesn't need to pre-declare them. The
-// canonical `federationShared` map (in
-// `core/react/atoll/src/federation-shared.ts`) is
-// consumed by islands' Vite-plugin
-// `federation({ shared: federationShared })` calls —
-// not by the host's `init`. This keeps the host's
-// runtime simple and avoids a complex
-// `ShareArgs | ShareArgs[]` shape (the runtime's
-// `shared` type is intentionally richer than the
-// island's Vite-plugin shape).
-//
-// The component is **unused in Session 3** — `RouteRegistry`
-// is empty of federation mounts today. Session 4 adds
-// the seashell-island route. The component is in the
-// build to satisfy the master plan's Session 3 spec
-// ("`{RemoteMount,RemoteError,Landing}.tsx`: the per-
-// concretion components per the Session A design") and
-// to let Session 4 plug in cleanly.
+// `init({ shared: federationSharedForRuntime })` is
+// **required**. The canonical singleton map lives in
+// `core/react/atoll/src/federation-shared.ts` (subpath-
+// importable as
+// `archipelago-architecture-core-react-atoll/federation-shared`)
+// as `federationShared` (the Vite-plugin shape, used by
+// islands) AND as `federationSharedForRuntime` (the
+// runtime-API shape, used by hosts). Both map to the
+// same singleton declarations (`react`/`react-dom`
+// as singletons). The lib is the single source of
+// truth — Q15 closes that the map MUST live in
+// exactly one place. The authority for "host MUST
+// pass `shared` to `init`":
+//   * `core/react/atoll/src/federation-shared.ts:34-46`
+//     JSDoc on `federationSharedForRuntime` — "use
+//     this on the host side."
+//   * `core/react/atoll/README.md:58-60` — the lib's
+//     public doc states the same.
+//   * `examples/seashell-island/react-ui/vite.config.ts:60-65`
+//     — the island's federation plugin uses
+//     `shared: federationShared` and the comment
+//     explicitly notes the host MUST match.
+// Omitting `shared` on the host side surfaces as
+// `[Federation Runtime]: Failed to get remoteEntry
+// exports` (Module Federation internal code
+// RUNTIME-001 — the remoteEntry's `init(shared)` call
+// inside the bundled federation runtime fails to
+// reconcile shared modules and `getExports()` returns
+// an empty/broken map). The pre-Session-C JSDoc on
+// this file took the opposite view ("host does not
+// need `shared`"); that JSDoc was incorrect, and is
+// what this correction replaces. The shape mismatch
+// between the Vite plugin's flat
+// `{singleton, requiredVersion}` and the runtime's
+// nested `{shareConfig: {singleton, requiredVersion}}`
+// is documented in `federation-shared.ts`; both
+// shapes draw from the same canonical singleton
+// declarations.
 
 import { lazy, Suspense, type ComponentType } from 'react';
 import { init, loadRemote } from '@module-federation/runtime';
 import type { RemoteMountProps } from 'archipelago-architecture-core-react-atoll';
+import { federationSharedForRuntime } from 'archipelago-architecture-core-react-atoll/federation-shared';
 import { findRemote } from './RemoteRegistry';
 import { RemoteError } from './RemoteError';
 import { ErrorBoundary } from './ErrorBoundary';
@@ -54,6 +73,7 @@ function ensureScopeInitialized(scope: string, url: string): void {
     init({
         name: 'atoll',
         remotes: [{ name: scope, entry: url }],
+        shared: federationSharedForRuntime,
     });
     initializedScopes.add(scope);
 }

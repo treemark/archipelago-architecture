@@ -60,6 +60,18 @@ ships (B); Session C ships (A).
 **Resolved in:** `dev-log/atoll/atoll-fundamentals-revisited.md`
 §"The remote-discovery contract".
 
+**Status (refreshed 2026-10-07):** the SPA-side dev/prod
+split collapses onto a single BFF source per Session C
+(see
+[`pacific-atoll-session-C-bff-remote-discovery.md`](pacific-atoll-session-C-bff-remote-discovery.md)).
+The dev `remotes.json` is removed; both `<AtollMenu />`
+and `<RemoteMount>` read the BFF's `GET /api/atoll/remotes`
+endpoint via the shared `islands.ts` loader. The
+production SSM Path (the YAML binder → SSM Parameter Store
+swap) is the only remaining Q2 arm and is a follow-up
+session — it changes the BFF's data source, not the SPA's
+contract.
+
 ---
 
 ## 3. Nx workspace location — **RESOLVED 2026-10-07 (status quo confirmed)**
@@ -478,4 +490,168 @@ the first consumer and the docs were written from the author's
 perspective. The cleanup is mechanical and well-scoped.
 
 **Status:** open. Lands in Session 1's act-mode execution.
+
+
+## 17. Where the atoll manifest payload type lives — **CLOSED 2026-10-07 by Session 4**
+
+**Question (raised in Session 4 plan-mode, decided
+in Session 4 act-mode):** The cross-cutting atoll
+manifest payload — a single POJO carrying the
+URL, label, and other details needed by the front end
+about each hosted island — could live in one of
+three places:
+
+- **Option A.** In `examples/pacific-atoll/atoll-spring-service/`
+  as a pacific-atoll-internal type (couples the
+  payload to the concrete atoll; breaks for a second
+  atoll).
+- **Option B.** In `core/spring/atoll/` as the
+  atoll-shape cross-cutting type (mirrors the
+  `core/spring/authentication/google/` consumer
+  pattern).
+- **Option C.** In a top-level `core/spring/web/`
+  umbrella type (too broad — `atoll.*` is its own
+  namespace).
+
+**Decision (closed 2026-10-07 in
+[`pacific-atoll-session-4-mount-seashell-island.md`](pacific-atoll-session-4-mount-seashell-island.md)):**
+**Option B.** The `IslandDescriptor` record lives in
+`core/spring/atoll/`; the `atoll.islands:` block in
+the consumer's `application.yml` is the
+per-consumer concretion. Mirrors the
+`core/spring/authentication/google/` pattern (the
+canonical auto-config + properties lib).
+
+**Why this matters:** Q-§4 (Auth source for the
+shell BFF) was the open question this session's
+plan-mode discussion briefly cited; that citation
+was incorrect — `atoll-open-questions.md` §4 is
+"Auth source for the shell BFF", not a payload-type
+question. The actual payload-type decision was a
+new question raised in Session 4's plan-mode and
+closed in the same session's act-mode. This entry
+captures that retroactive capture. The session-of-
+record's two `atoll-open-questions.md` §4
+references (lines 19–27 and 221–226) were
+corrected in this same wrapper pass to point at
+this Q-17.
+
+**Status: closed.**
+
+
+## 18. SPA-consumed BFF URL namespace — `/api/atoll/*` vs `/api/shell/*`
+
+**Question (raised in Session 4 act-mode):**
+The session chose `/api/atoll/remotes` as the
+SPA-consumed URL for the atoll manifest endpoint.
+The pre-existing prose under `core/react/atoll/`
+(types.ts:98, index.ts:38) and the v3 master plan's
+prior chain (Session C of the atoll-federation
+work; see
+[`atoll-open-questions.md`](atoll-open-questions.md)
+§2) document `/api/shell/remotes` for the same
+purpose. Two reasonable positions:
+
+- **A. Keep `/api/atoll/*`.** Aligns with the
+  atoll-vs-island terminology (`atoll` namespace for
+  atoll-shape cross-cutting concerns); `core/spring/atoll/`
+  ships the endpoint under the `atoll.*` namespace
+  already (cf. `AtollRemotesController.java` line 48:
+  "open question ... will track whether to keep
+  `/api/atoll/*` or revert to `/api/shell/*`").
+- **B. Revert to `/api/shell/*`.** Aligns with the
+  v3 master plan's original choice; the
+  `core/react/atoll/` types reference is unchanged.
+
+**Why it matters now:** the URL is part of the
+SPA's public surface; once Session 7 (BFF consumes
+BFF libs) adds `/api/atoll/me` and
+`/api/atoll/configuration/*`, the URL choice
+becomes the atoll's whole SPA→BFF contract. The
+two namespaces also exist in the pre-existing
+authentication surface (`/api/auth/**` per
+`core/spring/authentication/`), which is the third
+namespace the SPA consumes — the SPA side therefore
+needs a clear convention.
+
+**Recommendation:** keep `/api/atoll/*` (Option
+A). The BFF runtime already uses `/api/atoll/*`
+operationally (the `core/spring/atoll/` library's
+auto-configured `AtollRemotesController` exposes
+`/api/atoll/remotes`); Vite's dev server proxies
+`/api` to the BFF on `:8090`; no env-switching is
+needed in dev or production. The pre-2026-09-23
+`/api/shell/*` references in `core/react/atoll/`
+## 19. Federation runtime `getExports()` failure (RUNTIME-001) — **OPEN 2026-10-07**
+
+**Question:** Despite the loader swap (Session C),
+the federation chrome's correct `findRemote(name)`
+resolution (Session C fix), and the host's correct
+`init({ name, remotes, shared: federationSharedForRuntime })`
+shape (Wrapper-pass-1 fix at 2026-10-07 23:00), the
+click-through on `http://127.0.0.1:5174/seashell`
+still surfaces `[ Federation Runtime ]: Failed to
+get remoteEntry exports` (RUNTIME-001) with:
+
+```
+args: {"remoteName":"seashell",
+"remoteEntryUrl":"http://localhost:5173/remoteEntry.js",
+"remoteEntryKey":"seashell"}
+```
+
+This is the federation **runtime** layer below the
+SPA loader — `@module-federation/runtime@0.6.16`'s
+`getExports()` call is failing after the
+remoteEntry.js is fetched.
+
+**Why it matters now:** the click-through IS the
+acceptance gate for Session C; the morning's
+"Unknown remote" symptom and the Session C
+loader-federation-races have both been removed.
+The remaining layer is Vite + MF runtime integration
+in dev mode. The production path
+(`vite build`) is a known-good path per Session B's
+dev-log: remoteEntry.js = 21.33 kB, fetch returns
+200, `./HomePage` is exposed.
+
+**Investigation directions** (from Session C's
+Handoff section, in priority order):
+
+1. **Browser hard refresh (Cmd+Shift+R / Ctrl+Shift+R).**
+   Module Federation's runtime is module-scoped; the
+   pre-fix instance (`init({ name, remotes })` without
+   `shared`) may persist in the user's browser
+   module graph under Vite's HMR. A hard refresh
+   clears the state. If the symptom clears with a
+   hard refresh, the root cause is HMR state, not a
+   code defect.
+2. **Inspect the remoteEntry.js output.**
+   `curl http://localhost:5173/remoteEntry.js`.
+   Look for the `get`/`init` exports; verify they
+   reflect the `seashell` scope with shared
+   `react`/`react-dom` singletons.
+3. **Try production-mode federation.**
+   `vite build` the seashell-side, serve the static
+   output, test the federation click-through in
+   production mode. If federation works in
+   production but not dev, the dev-server
+   pre-bundling is the cause (Vite + esbuild
+   re-bundle breaks the federation runtime's
+   expectations).
+4. **Verify runtime version pinning.** Both host and
+   island declare `@module-federation/runtime@0.6.x`;
+   pnpm hoisting can shadow versions. A
+   `find . -path '*pnpm*/+runtime@*'` ensures only
+   one version is present.
+
+**Status: open.** Picks up at the start of the next
+session that touches the federation runtime.
+
+(`src/types.ts:98`, `src/index.ts:38`) and
+`vite.config.ts:9-11` are explicitly stale-by-
+2026-09-23 terminology and were refreshed in the
+same Session C pass.
+
+**Status: closed 2026-10-07 by Session C.** See
+[`pacific-atoll-session-C-bff-remote-discovery.md`](pacific-atoll-session-C-bff-remote-discovery.md).
 

@@ -56,27 +56,36 @@ body {
     color: var(--atoll-fg);
 }
 
-.atoll-topnav {
+.atoll-menu {
     display: flex;
     gap: 1rem;
     flex: 1;
 }
 
-.atoll-topnav__link {
+.atoll-menu__link {
     color: var(--atoll-link);
     text-decoration: none;
     padding: 0.25rem 0.5rem;
     border-radius: 4px;
 }
 
-.atoll-topnav__link:hover {
+.atoll-menu__link:hover {
     background: var(--atoll-border);
 }
 
-.atoll-topnav__link--active {
+.atoll-menu__link--active {
     color: var(--atoll-link-active);
     font-weight: 600;
     background: var(--atoll-border);
+}
+
+.atoll-menu--error {
+    color: var(--atoll-error-fg);
+    background: var(--atoll-error-bg);
+    border: 1px solid var(--atoll-error-border);
+    padding: 0.25rem 0.5rem;
+    border-radius: 4px;
+    font-size: 0.95rem;
 }
 
 .atoll-signin-slot {

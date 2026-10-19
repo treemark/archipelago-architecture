@@ -26,6 +26,23 @@ the user-stated principle ("framework logic in core") makes
 those libraries prerequisites for pacific-atoll to stay
 minimal.
 
+**Session progress as of 2026-10-07 21:00:**
+
+| Session | Status | Session-of-record |
+|---------|--------|-------------------|
+| 1 (skeleton) | Landed | [`pacific-atoll-skeleton-session-1.md`](pacific-atoll-skeleton-session-1.md) |
+| 2 (`core/react/routing/`) | Landed | [`pacific-atoll-routing-session-2.md`](pacific-atoll-routing-session-2.md) |
+| 3 (SPA concretion) | Landed | [`pacific-atoll-session-3-and-6-spa-concretion.md`](pacific-atoll-session-3-and-6-spa-concretion.md) |
+| 4 (mount seashell-island + `core/spring/atoll/`) | **Executed** (lib + BFF + SPA concretion landed; manual browser click-through pending) | [`pacific-atoll-session-4-mount-seashell-island.md`](pacific-atoll-session-4-mount-seashell-island.md) |
+| 5 (`core/spring/atoll/` lib) | Folded into Session 4 | (same) |
+| 6 (`core/react/atoll/` lib) | Landed as part of Session 3 | [`pacific-atoll-session-3-and-6-spa-concretion.md`](pacific-atoll-session-3-and-6-spa-concretion.md) |
+| 7 (BFF consumes BFF libs) | Pending | — |
+| 8 (`core/spring/authentication` extends `/api/auth/**`) | Pending | — |
+
+**Prerequisites cleared:** Session B of the atoll-federation
+work (seashell-island as MF remote) landed 2026-10-07 17:08 —
+see [`pacific-atoll-session-B-seashell-island-federation.md`](pacific-atoll-session-B-seashell-island-federation.md).
+
 ## Summary
 
 This plan creates the reference concrete atoll at
@@ -904,4 +921,21 @@ auto-config.
 | `examples/seashell-island/README.md` | 2026-10-07 17:08 | Session B: added "Consumed as a federated remote" section at the end; added "Federation remote (Session B)" sub-section under the Status block. |
 | `dev-log/atoll/pacific-atoll-session-B-seashell-island-federation.md` | 2026-10-07 17:08 | Session B: new — session-of-record. Documents the verification (`:assemble`, `vite build` production, `vite` dev server), the three terminology-pass clarifications vs. the prior plan, and the unblocking of Session 4. |
 | `dev-log/atoll/README.md` | 2026-10-07 17:08 | Session B: append chronology entry. |
+| `settings.gradle` | 2026-10-07 21:00 | Session 4: `include("core:spring:atoll")` (the atoll-shape BFF library; lands with the session). |
+| `core/spring/atoll/build.gradle` | 2026-10-07 21:00 | Session 4: new — `id 'archipelago.spring-lib'`, `api project(":core:spring:web")`. |
+| `core/spring/atoll/README.md` | 2026-10-07 21:00 | Session 4: new — module doc (mirrors `core/spring/authentication/google/README.md` consumer pattern). |
+| `core/spring/atoll/.gitignore` | 2026-10-07 21:00 | Session 4: new — `build/`, `.gradle/`, IDE, OS. |
+| `core/spring/atoll/src/main/java/com/archipelago/core/atoll/remotes/IslandDescriptor.java` | 2026-10-07 21:00 | Session 4: new — record `{name, scope, url, exposedModule, label, pathPrefix}`. The single POJO the BFF returns to the SPA about each island the atoll hosts. |
+| `core/spring/atoll/src/main/java/com/archipelago/core/atoll/remotes/AtollRemotesProperties.java` | 2026-10-07 21:00 | Session 4: new — `@ConfigurationProperties(prefix = "atoll")` binder; the `List<IslandDescriptor> islands` record component extends the prefix to `atoll.islands[*].*` so the Binder correctly recognises indexed list binding. |
+| `core/spring/atoll/src/main/java/com/archipelago/core/atoll/remotes/AtollRemotesAutoConfiguration.java` | 2026-10-07 21:00 | Session 4: new — `@AutoConfiguration` + `@EnableConfigurationProperties(AtollRemotesProperties.class)` + `@Bean` `AtollRemotesController` (with `@ConditionalOnMissingBean`) + `@Bean` `List<IslandDescriptor> atollIslands` (with `@ConditionalOnMissingBean(name = "atollIslands")`). |
+| `core/spring/atoll/src/main/java/com/archipelago/core/atoll/remotes/AtollRemotesController.java` | 2026-10-07 21:00 | Session 4: new — `@RestController` `@RequestMapping("/api/atoll")` exposing `GET /api/atoll/remotes` returning the bound list. |
+| `core/spring/atoll/src/main/resources/META-INF/spring/org.springframework.boot.autoconfigure.AutoConfiguration.imports` | 2026-10-07 21:00 | Session 4: new — single-line registration of `AtollRemotesAutoConfiguration`. |
+| `examples/pacific-atoll/atoll-spring-service/build.gradle` | 2026-10-07 21:00 | Session 4: add `api project(":core:spring:atoll")`; add `staticOpenApi { controllerPackages = ['com.archipelago.pacific.atoll', 'com.archipelago.core.atoll.remotes'] }` so the static OpenAPI walker picks up the lib's controller. |
+| `examples/pacific-atoll/atoll-spring-service/src/main/resources/application.yml` | 2026-10-07 21:00 | Session 4: new — `atoll.islands:` block with one seashell-island entry (name + scope + url + exposedModule + label + pathPrefix). |
+| `examples/pacific-atoll/atoll-react-ui/src/shell/AtollMenu.tsx` | 2026-10-07 21:00 | Session 4: new — runtime-driven top-bar nav. `useEffect` fetches `GET /api/atoll/remotes`, caches in module scope, renders one `<NavLink to={pathPrefix}>{label}</NavLink>` per island. Slim-frontend rule honored. |
+| `examples/pacific-atoll/atoll-react-ui/src/shell/RouteRegistry.tsx` | 2026-10-07 21:00 | Session 4: uncomment the `/seashell/*` route (now a `RemoteMount` concretion). |
+| `examples/pacific-atoll/atoll-react-ui/src/shell/ShellFrame.tsx` | 2026-10-07 21:00 | Session 4: replace inline nav loop with `<AtollMenu />`. |
+| `examples/pacific-atoll/atoll-react-ui/src/styles.css` | 2026-10-07 21:00 | Session 4: rename `atoll-topnav*` selectors to `atoll-menu*`; add `atoll-menu--error` rule. |
+| `dev-log/atoll/pacific-atoll-session-4-mount-seashell-island.md` | 2026-10-07 21:00 | Session 4: new — session-of-record. Documents the lib + BFF + SPA concretion, the `@ConfigurationProperties` binder trap (and fix), and the open items for next-session pickup (browser verification, README updates, `IslandDescriptor` shape unification, Q4 closure, etc.). |
+| `dev-log/atoll/README.md` | 2026-10-07 21:00 | Session 4: append chronology entry. |
 

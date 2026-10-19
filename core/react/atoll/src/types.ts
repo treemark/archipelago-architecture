@@ -38,9 +38,15 @@
 //     consumer wires the actual `@module-federation/runtime`
 //     `loadRemote(...)`.
 //   * A concrete `RemoteRegistry`. The host's
-//     `RemoteRegistry` is a per-atoll concretion populated
-//     from `remotes.json` (dev) or the BFF-mediated SSM
-//     lookup (production).
+//     `RemoteRegistry` is a per-atoll concretion. Pacific-
+//     atoll populates it from the BFF's
+//     `GET /api/atoll/remotes` endpoint — see
+//     `examples/pacific-atoll/atoll-react-ui/src/shell/islands.ts`
+//     (Session C, 2026-10-07). The two-path split (Q2)
+//     collapsed onto a single BFF source; the previously-
+//     separate dev `remotes.json` is removed. The future
+//     production SSM path replaces the BFF's YAML binder
+//     without changing this contract.
 //   * The `<AlertsStrip />` / `<ProfileBadge />` /
 //     `<TopNav />` *implementations*. Per the slim-frontend
 //     rule (master plan §"Why pacific-atoll stays minimal"),
@@ -92,15 +98,19 @@ export interface RemoteEntry {
 /**
  * The host's `RemoteRegistry` — `ReadonlyArray<RemoteEntry>`.
  *
- * Pacific-atoll's concretion is populated at module load
- * from `examples/pacific-atoll/atoll-react-ui/remotes.json`
- * (dev; Session 3) and from the BFF-mediated
- * `GET /api/shell/remotes` endpoint (production; Session C
- * of the prior chain, per Q2 in
- * `dev-log/atoll/atoll-open-questions.md`).
- *
- * Session C replaces the populator with a BFF-fetched
- * loader; the consumer API stays the same.
+ * Pacific-atoll's concretion is populated by the BFF's
+ * `GET /api/atoll/remotes` endpoint via
+ * `examples/pacific-atoll/atoll-react-ui/src/shell/islands.ts`
+ * (Session C, 2026-10-07). The previously-separate dev
+ * `remotes.json` source is removed — both the menu
+ * (`<AtollMenu />`) and the federation chrome
+ * (`<RemoteMount>`'s `findRemote(name)`) share one module-
+ * scope cache in `islands.ts`. The pre-Q2 dev/prod
+ * split (the source of this morning's
+ * "Unknown remote `seashellIsland`" bug) is closed.
+ * Future production SSM work replaces the BFF's YAML
+ * binder behind the same `GET /api/atoll/remotes` URL,
+ * with no change to this contract.
  */
 export type RemoteRegistry = ReadonlyArray<RemoteEntry>;
 

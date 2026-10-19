@@ -6,9 +6,15 @@
 // federation chrome (consumed from `core/react/atoll/`).
 // The canonical `federationShared` map lives in
 // `core/react/atoll/src/federation-shared.ts` (Q15
-// close-out). The dev `remotes.json` is the host's
-// `RemoteRegistry` source (dev path; production path is
-// Session C of the prior chain, BFF-mediated SSM lookup).
+// close-out). The SPA's `RemoteRegistry` populator is
+// the BFF's `GET /api/atoll/remotes` endpoint, fetched
+// at runtime by `src/shell/islands.ts` (Session C,
+// 2026-10-07). The earlier dev `remotes.json` source is
+// removed in the same pass — the Vite `/api` proxy makes
+// a single BFF source serve both dev and production
+// without env-switching. The future production SSM path
+// (still pending) replaces the BFF's YAML binder behind
+// the same URL.
 //
 // The host does NOT use `@module-federation/vite` — only
 // islands use the Vite plugin (it declares the

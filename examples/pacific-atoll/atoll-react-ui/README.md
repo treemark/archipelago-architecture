@@ -5,22 +5,19 @@ that, once Sessions 2-6 land, hosts islands as Module
 Federation remotes behind a `react-router-dom` v6 shell
 frame.
 
-**Sessions 1, 2, 3, and 6 (the combined Session 3+6 pass;
-see
-[`pacific-atoll-session-3-and-6-spa-concretion.md`](../../../../dev-log/atoll/pacific-atoll-session-3-and-6-spa-concretion.md))
-status:** the SPA builds end-to-end. `tsc` compiles
-the chrome concretions against the framework-level
+**Sessions 1, 2, 3, 4, 6, and C status:** the SPA
+builds end-to-end. `tsc` compiles the chrome
+concretions against the framework-level
 routing chrome (`core/react/routing/`) and the
-atoll-shape federation chrome (`core/react/atoll/`).
+atoll-shape federation chrome (`core/react/atoll/`)
++ the atoll-shape BFF lib (`core/spring/atoll/`).
 The mount wraps in `<BrowserRouter>` + `<Routes>` +
 the `<ShellFrame />` layout. The concrete `RouteRegistry`
-has one entry today (`Landing` at `/`); the federation
-chrome (`RemoteMount`, `RemoteRegistry`, `RemoteError`,
-`ErrorBoundary`) is in place but **unused** until
-Session 4 adds the seashell-island route. Session 4
-plugs in the seashell-island remote and the chrome
-lights up seashell-island's `<HomePage />` inside the
-`<Outlet />`.
+has two entries today: `Landing` at `/` and the
+`/seashell/*` federation mount (a `<RemoteRegistryBoundary>`
+awaiting the BFF manifest before rendering `<RemoteMount>`
+which loads seashell-island's `<HomePage />` inside the
+`<Outlet />`).
 
 ## Build wiring
 
@@ -42,20 +39,22 @@ atoll-react-ui/
 ├── build.gradle                    (id 'archipelago.react-container')
 ├── package.json                    (deps include react-router-dom, @module-federation/runtime, and the two link: core/react libs)
 ├── tsconfig.json
-├── vite.config.ts                  (host; no @module-federation/vite plugin; canonical federationShared is consumed by islands)
+├── vite.config.ts                  (host; no @module-federation/vite plugin; canonical federationShared is consumed by islands; /api proxied to BFF on :8090)
 ├── index.html
 ├── pnpm-workspace.yaml             (onlyBuiltDependencies allow-list)
 ├── .gitignore
-├── remotes.json                    (empty; Session 4 adds seashell-island)
 └── src/
     ├── main.tsx                    (BrowserRouter + Routes + ShellFrame + RouteRegistry)
     ├── styles.css                  (chrome styling for .atoll-* classes)
     ├── shell/
     │   ├── ShellFrame.tsx          (header + top-bar nav + <Outlet />)
-    │   ├── Landing.tsx             (landing page; walks RouteRegistry for label'd entries)
-    │   ├── RouteRegistry.tsx       (concrete route table; one entry today)
-    │   ├── RemoteRegistry.ts       (typed module reading remotes.json)
-    │   ├── RemoteMount.tsx         (federation host runtime resolver; unused until Session 4)
+    │   ├── Landing.tsx             (landing page)
+    │   ├── RouteRegistry.tsx       (concrete route table; Landing + /seashell/* federation mount)
+    │   ├── islands.ts              (BFF manifest loader; module-scope cache; shared by menu + federation chrome; Session C)
+    │   ├── RemoteRegistry.ts       (thin re-export of findRemote from islands.ts; was the dev-path populator from remotes.json until Session C)
+    │   ├── RemoteRegistryBoundary.tsx (waits for manifest before rendering federation mount children; Session C)
+    │   ├── AtollMenu.tsx           (top-bar nav; consumes islands.ts loadIslands())
+    │   ├── RemoteMount.tsx         (federation host runtime resolver; wrapped by <RemoteRegistryBoundary>)
     │   ├── RemoteError.tsx         (federation-load error surface with retry)
     │   └── ErrorBoundary.tsx       (inline React error boundary)
     └── api/generated/.gitkeep      (placeholder; Session 7 wires the spec consumer)
@@ -64,14 +63,22 @@ atoll-react-ui/
 ## Why no federation mounts yet
 
 The plan's `dev-log/atoll/pacific-atoll-example.md` decomposes
-the federation work across Sessions 3-6. Sessions 3+6 land
+the federation work across Sessions 3-6 plus the production-
+path arm (Session C of the prior chain). Sessions 3+6 land
 the **chrome** (the `RemoteMount` runtime resolver, the
-`RemoteRegistry` typed module, the federation-shared map
-canonical home in `core/react/atoll/`, the dev `remotes.json`,
-the slim-frontend prop types) but no **mounts** — Session 4
-adds the first remote entry to `remotes.json` and the
-corresponding `/seashell/*` route to `RouteRegistry`. The
-framework-level routing chrome (`RouteEntry` / `RouteRegistry`
+federation-shared map canonical home in `core/react/atoll/`,
+the slim-frontend prop types, the initial dev `remotes.json`
+source for the federation registry) but no **mounts** —
+Session 4 adds the first remote route (`/seashell/*`).
+Session C unifies the SPA's remote-discovery onto a single
+BFF source: the dev `remotes.json` is removed, and both
+`<AtollMenu />` and the federation chrome
+(`<RemoteRegistryBoundary>` → `<RemoteMount>`) read from
+the BFF's `GET /api/atoll/remotes` endpoint via the shared
+`islands.ts` loader (the morning's
+"Unknown remote `seashellIsland`" bug is the kind of
+dev/prod drift this consolidation removes).
+The framework-level routing chrome (`RouteEntry` / `RouteRegistry`
 / `NavItem` / `NavDescriptor`) is in `core/react/routing/`
 (Session 2, landed); the atoll-shape federation chrome
 (`RemoteMount` / `RemoteRegistry` / `federationShared` /

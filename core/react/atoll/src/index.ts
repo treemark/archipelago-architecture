@@ -33,9 +33,13 @@
 //     `examples/pacific-atoll/atoll-react-ui/src/shell/RemoteMount.tsx`
 //     (Session 3).
 //   * A concrete `RemoteRegistry`. The host's
-//     `RemoteRegistry` is a per-atoll concretion populated
-//     from `remotes.json` (dev) or the BFF-mediated
-//     `GET /api/shell/remotes` endpoint (production).
+//     `RemoteRegistry` is a per-atoll concretion. Pacific-
+//     atoll populates it from the BFF's
+//     `GET /api/atoll/remotes` endpoint (Session C,
+//     2026-10-07) — see
+//     `examples/pacific-atoll/atoll-react-ui/src/shell/islands.ts`.
+//     The pre-Session-C dev/prod split is collapsed; the
+//     previously-separate dev `remotes.json` is removed.
 //   * The `federationShared` runtime object. It is exported
 //     as a named module export from `./federation-shared`,
 //     not re-exported from this index. Pacific-atoll's

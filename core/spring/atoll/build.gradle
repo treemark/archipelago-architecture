@@ -1,0 +1,68 @@
+// core/spring/atoll — the framework's atoll-shape Spring
+// library. Owns the BFF-side cross-cutting atoll concerns:
+//
+//   * The `IslandDescriptor` record (the single POJO the
+//     BFF returns to the SPA about each hosted island —
+//     URL + label + scope + exposed module + path prefix).
+//   * The `AtollRemotesProperties` @ConfigurationProperties
+//     binder for `atoll.islands:` (the YAML key under
+//     which consumers declare the islands their atoll hosts).
+//   * The auto-configured `AtollRemotesController`
+//     exposing `GET /api/atoll/remotes`, which returns the
+//     bound `List<IslandDescriptor>` so the SPA's chrome
+//     can render the atoll menu without re-typing the
+//     configuration in JavaScript.
+//
+// Dependency policy:
+//   * `archipelago.spring-lib` (applied via the parent
+//     `core/spring/build.gradle` `allprojects { apply plugin:
+//     'archipelago.spring-lib' }`) provides Lombok +
+//     `spring-boot-starter` (no spring-web). Lombok +
+//     shared api-scope deps are NOT re-declared here.
+//   * `:core:spring:web` is declared `api` because the
+//     library's auto-configured `@RestController` requires
+//     `spring-boot-starter-web` (and the controller's
+//     `GET /api/atoll/remotes` URL is part of the framework
+//     contract for any consumer; the SPA-side generated client
+//     imports the URL from the BFF's OpenAPI spec). Mirrors
+//     the `core/spring/form` + `core/spring/authentication`
+//     patterns: web deps go on `api` scope when the web
+//     types / controllers are part of the framework contract.
+//   * The auto-config registers the controller under
+//     `@ConditionalOnMissingBean(AtollRemotesController.class)`
+//     so a consumer that wants a different URL surface
+//     (e.g. prefix-mounted at `/shell/remotes` instead of
+//     `/api/atoll/remotes`) overrides the default cleanly.
+//
+//   * **No JPA, no Flyway, no Testcontainers, no security.**
+//     This lib is atoll-shape plumbing; data persistence,
+//     auth, and dev-time container deps are consumer
+//     concerns. The atoll-vs-island framing (see
+//     `documentation/architecture/fundamentals.md`
+//     §"Glossary") means the atoll BFF is typically
+//     non-data-owning; the cross-cutting island descriptors
+//     are configuration, not persistence.
+
+plugins {
+    id 'archipelago.spring-lib'
+}
+
+description = 'core-spring-atoll — atoll-shape BFF library (IslandDescriptor + AtollRemotesProperties + GET /api/atoll/remotes auto-config)'
+
+dependencies {
+    // The web starter (so the auto-configured
+    // @RestController can register a @GetMapping handler).
+    // `api` scope — see dep policy above.
+    api project(":core:spring:web")
+
+    // Test scope (mirrors :core:spring:authentication).
+    def springBootVersion = project.findProperty('spring-boot.version')
+    testImplementation "org.springframework.boot:spring-boot-starter-test:${springBootVersion}"
+    testImplementation "org.springframework.boot:spring-boot-test-autoconfigure:${springBootVersion}"
+    testImplementation "org.springframework:spring-test:${springBootVersion}"
+}
+
+tasks.named('test') {
+    useJUnitPlatform()
+    include '**/*Test.class', '**/*Tests.class', '**/*IT.class'
+}

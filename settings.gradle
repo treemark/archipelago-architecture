@@ -19,6 +19,16 @@ include("core:spring:mockdata")
 include("core:spring:form")
 include("core:spring:web")
 
+// core/spring/atoll — the framework's atoll-shape Spring
+// library. Owns the cross-cutting BFF-side atoll concerns:
+// the hosted-island descriptor (`IslandDescriptor` record),
+// the `AtollRemotesProperties` @ConfigurationProperties binder,
+// and the auto-configured `GET /api/atoll/remotes` endpoint
+// that the SPA's chrome consults to render the atoll menu.
+// Sibling to `core/react/atoll/` (the atoll-shape React
+// concerns). Lands with Session 4 (mount seashell-island).
+include("core:spring:atoll")
+
 include("core:react:form")
 include("core:react:pagination")
 include("core:react:routing")

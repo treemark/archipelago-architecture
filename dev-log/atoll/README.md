@@ -197,3 +197,52 @@ scaffolding phase through samples planning.
   Pacific-atoll's `:examples:pacific-atoll:build`
   is unaffected. Recommended next step: Session
   4 (mount seashell-island; now unblocked).
+- `pacific-atoll-session-4-mount-seashell-island.md`
+  — this session (Executed 2026-10-07; wrapper pass
+  22:00 closes the `core/spring/atoll/README.md`
+  binder-prefix doc/source drift, flips the
+  master-plan status row, captures Q-17 + Q-18 in
+  `atoll-open-questions.md`, and reorders the
+  Recommended-next-steps block by build-time
+  dependency). The combined v3 Sessions 4 + 5
+  pass. The `core/spring/atoll/` library lands
+  (`IslandDescriptor` record +
+  `AtollRemotesProperties` binder +
+  `AtollRemotesAutoConfiguration` +
+  `GET /api/atoll/remotes` endpoint).
+  Pacific-atoll's BFF consumes the lib and
+  declares one seashell-island entry in
+  `application.yml`. Pacific-atoll's SPA gains
+  `<AtollMenu />` (fetches `/api/atoll/remotes`,
+  renders `<NavLink>`s per hosted island) and
+  the `/seashell/*` route in `RouteRegistry.tsx`.
+  The ShellFrame menu swap is in place. Both
+  BFFs and both SPA dev servers confirmed
+  running side-by-side; the browser-side
+  federation click-through is the next-session
+  pickup. The session-of-record also captures
+  the `@ConfigurationProperties` binder trap
+  (fix: `atoll` not `atoll.islands`) and the
+  `/api/atoll/remotes` vs `/api/shell/remotes`
+  URL-choice open-question tracking.
+- [`pacific-atoll-session-C-bff-remote-discovery.md`](pacific-atoll-session-C-bff-remote-discovery.md)
+  — this session (Executed 2026-10-07 22:30):
+  collapses the SPA's federation-chrome remote-
+  discovery onto the BFF manifest. Single loader
+  in [`islands.ts`](../../examples/pacific-atoll/atoll-react-ui/src/shell/islands.ts);
+  the previously-separate dev `remotes.json`
+  source is deleted; the `<RemoteRegistryBoundary>`
+  wraps federation-mount call sites so cold-load
+  `/seashell/*` works without a race. The morning's
+  "Unknown remote `seashellIsland`" bug is fixed
+  (root cause was the empty `remotes.json` drift
+  between the federation chrome's source and the
+  menu's source). This session also closes Q-18
+  (`/api/atoll/*` vs `/api/shell/*`); the BFF
+  runtime uses `/api/atoll/*` operationally and
+  Vite's `/api` proxy makes dev/prod symmetric.
+  `./gradlew :examples:pacific-atoll:atoll-react-ui:assemble`
+  passes. Browser end-to-end verification is the
+  Session 4 acceptance checklist updated to point
+  at this loader (no code change required).
+

@@ -1,0 +1,11 @@
+spring:
+  application:
+    name: pacific-atoll-example
+atoll:
+  islands:
+    - name: seashellIsland
+      scope: seashell
+      url: http://localhost:5173/remoteEntry.js
+      exposedModule: ./HomePage
+      label: Seashell island
+      pathPrefix: /seashell
