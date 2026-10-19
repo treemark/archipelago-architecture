@@ -30,6 +30,29 @@
 // to keep the route table near the top of the file. A
 // future revision may move the imports to the top once
 // more routes are added.
+//
+// `exposedModule` is the host-side module reference
+// (the **bare module name** the host passes to
+// `loadRemote('${scope}/${exposedModule}')`) —
+// e.g. `"HomePage"`, NOT `"./HomePage"`. The MF 2.9.2
+// runtime's `matchRemoteWithNameAndExpose`
+// (`runtime-core/dist/utils/manifest.js:6-23`)
+// unconditionally prepends one `'.'` to the
+// post-`/` segment when computing the container's
+// `get()` lookup key. Passing `"./HomePage"` here
+// yields `'seashell/./HomePage'` → container-key
+// `'././HomePage'`, which the seashell container's
+// exposes map (built from
+// `examples/seashell-island/react-ui/vite.config.ts`'s
+// `exposes: { './HomePage': ... }`) does NOT contain
+// → `"Module ././HomePage does not exist in
+// container."` — the layer-3 RUNTIME-001 surface
+// that sits ABOVE Session E's `type: 'module'` fix
+// once the SyntaxError is gone. The two forms are
+// two layers of the same name (island-side manifest
+// key vs host-side `loadRemote` reference); mixing
+// them is layer-3 RUNTIME-001. (Session F,
+// 2026-10-19.)
 
 import type { RouteEntry } from 'archipelago-architecture-core-react-routing';
 import { Landing } from './Landing';
@@ -48,7 +71,7 @@ export const RouteRegistry: ReadonlyArray<RouteEntry> = [
             <RemoteRegistryBoundary>
                 <RemoteMount
                     remoteName="seashellIsland"
-                    exposedModule="./HomePage"
+                    exposedModule="HomePage"
                 />
             </RemoteRegistryBoundary>
         ),

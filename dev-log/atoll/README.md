@@ -245,4 +245,199 @@ scaffolding phase through samples planning.
   passes. Browser end-to-end verification is the
   Session 4 acceptance checklist updated to point
   at this loader (no code change required).
+- [`pacific-atoll-session-D-federation-runtime-debug.md`](pacific-atoll-session-D-federation-runtime-debug.md)
+  — this session (Executed 2026-10-19 15:00): Q-19's
+  RUNTIME-001 click-through bug is closed. Root cause
+  was a **split MF runtime major version** between
+  the host (`runtime@0.6.16`) and the island
+  (`runtime@2.9.2`, forced by `@module-federation/vite@1.23.2`'s
+  transitive dependencies). The seashell-island's
+  declared but unused `@module-federation/enhanced@^0.6.0`
+  devDep pulled a parallel 0.6.x tree into the pnpm
+  store; Vite's per-side pre-bundle optimizer picked
+  the two different versions and the two sides'
+  `__FEDERATION__` instances never reconciled → host's
+  `remoteHandler.loadRemote(...)` returned an empty
+  exports map → RUNTIME-001. Fix: drop
+  `@module-federation/enhanced@^0.6.0` from
+  seashell-island's `devDependencies` (it's a
+  webpack/rspack driver, no role in a Vite project),
+  bump host's `@module-federation/runtime` from
+  `^0.6.0` to `^2.9.0`, run `pnpmInstall`,
+  restart Vite. Both `_metadata.json`s confirm
+  `runtime@2.9.2` on both sides; `pnpmBuild` tsc + Vite
+  production build green for both atoll-react-ui and
+  seashell-island/react-ui; the
+  `federationSharedForRuntime` shape unchanged (the
+  nested `shareConfig: { singleton, requiredVersion }`
+  form is canonical across both MF 0.6.x and 2.9.x;
+  verified by reading the installed runtime source).
+  Browser click-through is the user-side close-out.
+- [`pacific-atoll-session-E-type-module-mismatch.md`](pacific-atoll-session-E-type-module-mismatch.md)
+  — follow-up (Executed 2026-10-19 17:30): the
+  Session D bgfix surfaced a new symptom on the
+  user-side click-through. Chrome console showed
+  `localhost:5173/remoteEntry.js:10 Uncaught SyntaxError:
+  Cannot use import statement outside a module`
+  followed by the same RUNTIME-001 error — but with
+  the runtime-version split closed by Session D,
+  the bug surface moves up one layer: the host's
+  `init({ remotes: [...] })` did not declare a
+  `type`, so the MF 2.9.2 runtime defaulted to
+  `type: 'global'` (legacy var-style script — see
+  `runtime-core/dist/constant.js`'s
+  `DEFAULT_REMOTE_TYPE = "global"` and
+  `runtime-core/dist/remote/index.js`'s application
+  line `if (!remote.type) remote.type = DEFAULT_REMOTE_TYPE`)
+  and routed the load through `loadEntryScript(...)`,
+  injecting a classic `<script>` and reading
+  `globalThis.seashell` (the legacy webpack-style
+  global — never populated by Vite's ESM emission).
+  Fix: one line in
+  [`RemoteMount.tsx`](../../examples/pacific-atoll/atoll-react-ui/src/shell/RemoteMount.tsx) line 117:
+  add `type: 'module'` to the `remotes[]` element.
+  `pnpmBuild` tsc accepts the literal against
+  `@module-federation/sdk`'s `RemoteEntryType` union
+  (`'var' | 'module' | ... | string`). `assemble`
+  green for both modules. Session D's signature is
+  preserved: the runtime-version split is still right
+  and necessary (without it, the `'module'` literal
+  in the host's `init()` would type-error against
+  0.6.x's narrower `RemoteEntryType`); Session E is
+  the layer above. Q-20 in
+  [`atoll-open-questions.md`](../atoll-open-questions.md)
+  §20 captures this for the open-questions log.
+- [`pacific-atoll-session-F-exposed-module-shape.md`](pacific-atoll-session-F-exposed-module-shape.md)
+  — follow-up (Executed 2026-10-19 18:00): the
+  Session E bgfix surfaced a NEW symptom on the
+  user-side click-through. The SyntaxError and
+  RUNTIME-001 are gone (E's two layers confirmed
+  closed), but the container-side `Module.get()`
+  now throws `[Module Federation] Module
+  ././HomePage does not exist in container` — the
+  **layer-3 RUNTIME-001 surface**. Root cause: the
+  MF 2.9.2 runtime's `matchRemoteWithNameAndExpose`
+  (in
+  [`runtime-core/dist/utils/manifest.js:6-23`](../../examples/seashell-island/react-ui/node_modules/.pnpm/@module-federation+runtime-core@2.9.2/node_modules/@module-federation/runtime-core/dist/utils/manifest.js))
+  unconditionally prepends one `'.'` to the
+  post-`/` segment when computing the container's
+  look-up key. The host was passing
+  `exposedModule="./HomePage"` (the
+  federation-manifest-key form), so the compose
+  site `loadRemote('${scope}/${exposedModule}')`
+  produced `'seashell/./HomePage'`, then the
+  runtime's prepend produced `././HomePage` —
+  absent from the container's exposed-map (which
+  has only `./HomePage`). Fix: drop the leading
+  `./` from the host-side `exposedModule` value at
+  TWO atomic-edit sites —
+  [`RouteRegistry.tsx:51`](../../examples/pacific-atoll/atoll-react-ui/src/shell/RouteRegistry.tsx)
+  (TSX, hot-reloads via Vite HMR) +
+  [`application.yml:9`](../../examples/pacific-atoll/atoll-spring-service/src/main/resources/application.yml)
+  (YAML, requires `bootRun` restart because
+  @ConfigurationProperties is bound at startup) —
+  plus doc/JSDoc side-changes
+  ([`RemoteMountProps`](../../core/react/atoll/src/types.ts) + Java
+  [`IslandDescriptor`](../../core/spring/atoll/src/main/java/com/archipelago/core/atoll/remotes/IslandDescriptor.java)
+  + two README example blocks) so the next author
+  doesn't reintroduce the broken shape. Q-21 in
+  [`atoll-open-questions.md`](../atoll-open-questions.md)
+  §21 captures this for the open-questions log;
+  chain Session C → D → E → F preserved via
+  cross-reference rows in each session's change
+  log.
+- [`pacific-atoll-session-G-mui-data-grid-jsx-runtime.md`](pacific-atoll-session-G-mui-data-grid-jsx-runtime.md)
+  — follow-up (2026-10-19, in progress): the
+  Session F bgfix surfaced a NEW symptom on the
+  user-side click-through. The layer-3 RUNTIME-001
+  is gone (F confirmed closed), but Vite's
+  pre-bundle now holds **stale slot assignments**
+  like `_jsx37` (from a `react_jsx-runtime` import
+  with an out-of-date `?v=<browserHash>` pin in
+  the chunk source — `chunk-B7VAMJ3U.js?v=04b6055f`
+  binding no longer resolves after a
+  `pnpm-lock.yaml` rotation) — the **layer-4
+  RUNTIME-001 surface**, surfaced as
+  `TypeError: _jsx37 is not a function` at the
+  first render through a Module Federation
+  boundary. Step 0 of Session G: the user
+  requested `./gradlew clean` also wipe Vite's
+  pre-bundle cache, so the cold-start refresh is
+  a single command rather than a manual
+  `rm -rf node_modules/.vite/deps`. Fix landed in
+  the build-plugin chain — new
+  `com.archipelago.plugins.react.ReactViteDepsCacheSupport`
+  (static helper mirroring
+  `TypescriptClientSupport.wipeOutputDir(File)`)
+  + `cleanViteDepsCache` task eagerly registered by
+  `archipelago.react-container` and
+  `archipelago.react-lib`. In `afterEvaluate`, both
+  plugins find-or-register `clean` (same two-case
+  logic as `TypescriptClientPlugin`'s `cleanTsClient`).
+  Verified by `./gradlew :examples:seashell-island:react-ui:clean --dry-run`
+  — `clean` depends on BOTH
+  `cleanViteDepsCache` (session G) and
+  `cleanTsClient` (prior session). 18 new tests
+  pin the helper's contract + the plugin's
+  task-registration + wiring (10 support + 4
+  container + 4 lib; the BasePlugin-compatibility
+  test in `TypescriptClientPluginTest` is NOT
+  mirrored because react-container's own
+  `assemble` registration collides with `base`'s).
+  Step 1 — durable `optimizeDeps.exclude` on the
+  host's `vite.config.ts` to close the root cause
+  at the source — is deferred per the user's
+  "return control" instruction. Q-22 in
+  [`atoll-open-questions.md`](../atoll-open-questions.md)
+  §22 captures this for the open-questions log;
+  chain Session C → D → E → F → G preserved via
+  cross-reference rows in each session's change
+  log.
+
+- [`pacific-atoll-session-H-react-dom-client-esm.md`](pacific-atoll-session-H-react-dom-client-esm.md)
+  — follow-up (2026-10-19, in progress): Session G
+  Step 1 (`noDiscovery + include`) closed the
+  layer-4 RUNTIME-001 surface but left a sibling
+  regression at a NEW layer — `noDiscovery`
+  disabled Vite's automatic source-scan, so the
+  host's existing `main.tsx:26` (`import { createRoot }
+  from 'react-dom/client'`) was no longer being
+  added to the optimizeDeps list. Because
+  `react-dom/client` was missing from `include`,
+  Vite served the raw source file `react-dom@18.3.1/client.js`
+  (a CJS file with `exports.createRoot = …` and no
+  ESM `export` statement) under a `?v=<browserHash>`
+  pin, and the browser's strict ESM loader rejected
+  the named binding as `SyntaxError: 'createRoot' is
+  not exported from 'react-dom/client.js'` — the
+  **layer-5 RUNTIME-001 surface**. Fix: add
+  `'react-dom/client'` to `include` (the canonical
+  Vite convention is single-package-include +
+  per-entry CJS include under `noDiscovery`; the
+  companion `'react-dom'` entry remains because
+  `client.js` does `require('react-dom')`). Q-23
+  in [`atoll-open-questions.md`](../atoll-open-questions.md)
+  §23 (TBD on user click-through verification)
+  captures the close-out; chain
+  Session C → D → E → F → G → H preserved via
+  cross-reference rows in each session's change
+  log.
+- [`pacific-atoll-session-I-atoll-iframe-migration.md`](pacific-atoll-session-I-atoll-iframe-migration.md)
+  — follow-up (2026-10-19, in progress): course change
+  on the coupling mechanism (Module Federation → iframe/
+  web-component) and a new framework value "Library
+  version drift over central pinning" added to
+  [`documentation/architecture/fundamentals.md`](../../documentation/architecture/fundamentals.md)
+  §"Framework values" (formalizes the principle that
+  islands own their library pins independently, at both
+  the SPA and BFF tiers). Both-direction: clarifies the
+  why (the optimizer-crawl pattern in Sessions C–H had
+  no natural termination and was actively suppressing the
+  drift property the user wanted), and lists the
+  deletable/retained/new-artifact matrix that the
+  follow-on Session J/K will execute. Q-23 (Session H
+  close-out) and Q-24 (coupling-mechanism migration) are
+  placeholders here; the actual entries in
+  `dev-log/atoll/atoll-open-questions.md` are TBD in a
+  follow-up session per AGENTS.md §5.
 

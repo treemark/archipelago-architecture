@@ -58,7 +58,22 @@
  *                     `RemoteRegistry` (e.g.
  *                     `'seashellIsland'`).
  * - `exposedModule` — the federation scope's exposed-module
- *                     name (e.g. `'./HomePage'`).
+ *                     name **as the host passes it to**
+ *                     `loadRemote('${scope}/${exposedModule}')`
+ *                     (e.g. `'HomePage'`) — the bare module
+ *                     name, **NOT** the federation manifest
+ *                     key (the form the island side declares
+ *                     in `vite.config.ts`'s `exposes:` map —
+ *                     `'./HomePage'`). The MF 2.9.2 runtime's
+ *                     `matchRemoteWithNameAndExpose`
+ *                     (`runtime-core/dist/utils/manifest.js:6-23`)
+ *                     prepends one `'.'` to the post-`/`
+ *                     segment when computing the container's
+ *                     `get()` lookup key; the host MUST pass
+ *                     the bare name so the runtime's
+ *                     prepend produces the actual exposes-key.
+ *                     See `RemoteMount.tsx:140` for the
+ *                     compose site (Session F, 2026-10-19).
  *
  * Used by pacific-atoll's
  * `examples/pacific-atoll/atoll-react-ui/src/shell/RemoteMount.tsx`

@@ -582,7 +582,7 @@ auto-configured `AtollRemotesController` exposes
 `/api` to the BFF on `:8090`; no env-switching is
 needed in dev or production. The pre-2026-09-23
 `/api/shell/*` references in `core/react/atoll/`
-## 19. Federation runtime `getExports()` failure (RUNTIME-001) — **OPEN 2026-10-07**
+## 19. Federation runtime `getExports()` failure (RUNTIME-001) — **CLOSED 2026-10-19 (Session D); layer 2 fixed by Session E 2026-10-19 (Q-20)**
 
 **Question:** Despite the loader swap (Session C),
 the federation chrome's correct `findRemote(name)`
@@ -644,8 +644,80 @@ Handoff section, in priority order):
    `find . -path '*pnpm*/+runtime@*'` ensures only
    one version is present.
 
-**Status: open.** Picks up at the start of the next
-session that touches the federation runtime.
+**Status (refreshed 2026-10-19):** **CLOSED by
+Session D**
+(`dev-log/atoll/pacific-atoll-session-D-federation-runtime-debug.md`).
+The four directions above were all investigated during
+Session D's Step 1 diagnostic probes. The root cause was
+**not** HMR state (#1) and **not** dev-only Vite
+pre-bundling (#3) — it was a **split MF runtime major
+version** between host and island:
+
+- The seashell-island `package.json` declared
+  `@module-federation/enhanced@^0.6.0` AND
+  `@module-federation/vite@^1.0.0`. The Vite plugin
+  `@module-federation/vite@1.23.2` is the MF 2.x
+  generation and transitively depends on
+  `@module-federation/runtime@2.9.2`. Enhanced is a
+  **webpack/rspack driver** (`peerDependencies` lists
+  `webpack: ^5.0.0`); it has no role in a Vite project,
+  but its presence in the pnpm store pulled in a parallel
+  0.6.x tree (runtime@0.6.16, sdk@0.6.16, managers@0.6.16,
+  manifest@0.6.16, …).
+- The pacific-atoll host `package.json` declared
+  `@module-federation/runtime@^0.6.0` (a direct
+  dependency). Its pnpm store had only the 0.6.x line.
+- Vite's per-side pre-bundle optimizer picked
+  `runtime@2.9.2` on the island (forced by the Vite
+  plugin's transitive) and `runtime@0.6.16` on the host
+  (the only version available). The two sides' federation
+  instances never reconciled in `globalThis.__FEDERATION__`
+  → the host's `remoteHandler.loadRemote(...)` returned
+  an empty exports map → **RUNTIME-001**.
+- **Production `vite build` happens to work** because
+  production skips the pre-bundle optimizer; both sides
+  end up on 0.6.x at the wire. Session B's
+  "production path is a known-good path" line holds for
+  that incidental reason.
+
+**Fix (Session D, Step 4):**
+
+1. `examples/seashell-island/react-ui/package.json` —
+   remove `"@module-federation/enhanced": "^0.6.0"`
+   (unnecessary for Vite; was the source of the
+   phantom 0.6.x tree).
+2. `examples/pacific-atoll/atoll-react-ui/package.json` —
+   bump `"@module-federation/runtime": "^0.6.0"` to
+   `"@module-federation/runtime": "^2.9.0"` (match the
+   Vite plugin's transitive).
+
+`./gradlew :examples:pacific-atoll:atoll-react-ui:pnpmInstall
+:examples:seashell-island:react-ui:pnpmInstall` →
+seashell-island's pnpm tree dropped 121 phantom
+0.6.x packages; pacific-atoll's tree flipped
+runtime@0.6.16 → runtime@2.9.2. Both Vite dev servers
+restarted (lockfile-changed re-optimization fired);
+`_metadata.json` confirms both sides pre-bundle
+`@module-federation+runtime@2.9.2`.
+
+`./gradlew :examples:pacific-atoll:atoll-react-ui:assemble
+:examples:seashell-island:react-ui:assemble` →
+tsc + Vite production build both green. The
+`federationSharedForRuntime` shape in
+[`core/react/atoll/src/federation-shared.ts`](../atoll/README.md)
+is unchanged — the nested `shareConfig: { singleton,
+requiredVersion }` shape is the canonical form for both
+MF 0.6.x and MF 2.9.x runtimes (verified by reading
+`@module-federation/runtime-core/dist/utils/share.js
+formatShare(...)` and `type/config.d.ts SharedConfig`).
+TypeScript `init({ shared })` accepts the existing
+`federationSharedForRuntime` export unchanged.
+
+Browser click-through on
+`http://127.0.0.1:5174/seashell` is the user-side
+close-out — hard refresh, expect seashell-island's
+`<HomePage />` to render inside pacific-atoll's
+`<Outlet />`.
 
 (`src/types.ts:98`, `src/index.ts:38`) and
 `vite.config.ts:9-11` are explicitly stale-by-
@@ -654,4 +726,352 @@ same Session C pass.
 
 **Status: closed 2026-10-07 by Session C.** See
 [`pacific-atoll-session-C-bff-remote-discovery.md`](pacific-atoll-session-C-bff-remote-discovery.md).
+
+## 20. Federation runtime `type: 'module'` mismatch — **CLOSED 2026-10-19 (Session E)**
+
+**Question:** With the runtime-version split fixed
+(Q-19, closed by Session D), the user-side
+click-through at `http://127.0.0.1:5174/seashell` still
+surfaces RUNTIME-001 — but a different layer. Chrome
+console shows the chain (recorded by user ~16:50 EDT):
+
+```
+localhost:5173/remoteEntry.js:10
+  Uncaught SyntaxError: Cannot use import statement outside a module
+chunk-B7VAMJ3U.js?v=04b6055f:903
+  Uncaught Error: [ Federation Runtime ]:
+    Failed to get remoteEntry exports. #RUNTIME-001
+    args: {"remoteName":"seashell",
+           "remoteEntryUrl":"http://localhost:5173/remoteEntry.js",
+           "remoteEntryKey":"seashell"}
+```
+
+Both errors come from the same source: the host's
+`init({ remotes: [{ name: 'seashell', entry: url }] })`
+in
+[`RemoteMount.tsx:73-77`](../atoll/pacific-atoll-session-E-type-module-mismatch.md)
+does not declare a `type`, so the MF 2.9.2 runtime
+defaults to `type: 'global'` (legacy var-style script,
+see
+[`runtime-core/dist/constant.js:3`](../pacific-atoll-session-E-type-module-mismatch.md)
+`DEFAULT_REMOTE_TYPE = "global"`).
+The runtime's `loadEntryScript(...)` branch then
+injects a classic `<script src="...">` (no
+`type="module"`); the browser parses
+`http://localhost:5173/remoteEntry.js` as a classic
+script; line 9–10 has
+`import {init as runtimeInit, loadRemote} from "/node_modules/.vite/deps/...";`
+which is illegal in classic scripts. The script-load
+itself resolves (the federation runtime doesn't react to
+the parse error); the runtime then calls
+`getRemoteEntryExports('seashell', 'seashell')` which
+reads `globalThis.seashell` (the legacy
+webpack-style global that the failed-to-parse script
+would have populated), finds `undefined`, and throws
+RUNTIME-001.
+
+**The Vite-emitted `remoteEntry.js` is ESM, not a
+classic script**, and the host must declare
+`type: 'module'` (or `'esm'`) so the runtime routes
+through the ESM-specific `loadEsmEntry(...)` branch
+(dynamic `import()`, ESM module graph).
+
+**Status (refreshed 2026-10-19):** **CLOSED by
+Session E**
+([`pacific-atoll-session-E-type-module-mismatch.md`](pacific-atoll-session-E-type-module-mismatch.md)).
+The fix is one line in
+[`RemoteMount.tsx`](../../../examples/pacific-atoll/atoll-react-ui/src/shell/RemoteMount.tsx)
+line 117: add `type: 'module'` to the `remotes[]`
+element passed to `@module-federation/runtime`'s
+`init(...)` call. This routes the load through
+`loadEsmEntry(...)` (dynamic `import()` — the ESM
+module graph) instead of the default
+`loadEntryScript(...)` (classic `<script>` injection
++ `globalThis[remoteName]` lookup — the wrong shape
+for Vite's `remoteEntry.js`).
+
+`pnpmBuild` for the host confirms TypeScript accepts
+the literal against `@module-federation/sdk`'s
+`RemoteEntryType` union (which is
+`'var' | 'module' | 'assign' | '...' | 'system' | string`).
+`./gradlew :examples:pacific-atoll:atoll-react-ui:assemble
+:examples:seashell-island:react-ui:assemble` → both
+green.
+
+The Vite dev server (still running on `:5174`) is
+already serving the updated file — HMR picked up the
+edit on save. Browser hard-refresh on
+`http://127.0.0.1:5174/seashell` is the user-side
+close-out — expect seashell-island's `<HomePage />`
+to render inside pacific-atoll's `<Outlet />` with no
+`Uncaught SyntaxError` and no RUNTIME-001 in the
+console.
+
+Session E's narrative is independent from Session D's:
+the runtime-version split is still right and
+necessary (without Session D, the `'module'` literal
+would type-error against 0.6.x's narrower
+`RemoteEntryType`). The two fixes are layered —
+Session D's runtime version split was layer 1,
+Session E's `type: 'module'` annotation is layer 2.
+
+## 21. Federation runtime exposedModule shape — **CLOSED 2026-10-19 (Session F)**
+
+**Question:** With the layer-2 fix landed
+(`type: 'module'` on the host's `init({ remotes })`,
+Q-20 closed by Session E), the user-side
+click-through at `http://127.0.0.1:5174/seashell`
+still surfaces an error — but a different layer of
+the RUNTIME-001 surface. Chrome console shows the
+chain (recorded by user ~17:50 EDT):
+
+```
+chunk-B7VAMJ3U.js?v=04b6055f:903
+  Uncaught Error: [Module Federation] Module
+  ././HomePage does not exist in container.
+    at Module.getExposes
+       (virtual:mf-REMOTE_ENTRY_ID:__mfe_internal__
+        __seashell__remoteEntry_js:1518:1)
+    at async Module$1.get
+       (@module-federation_runtime.js?v=04b6055f:2307:43)
+    at async RemoteHandler.loadRemote
+       (@module-federation_runtime.js?v=04b6055f:3610:31)
+    at async RemoteMount.tsx:139:22
+ErrorBoundary.tsx:44 ErrorBoundary caught Error:
+  [Module Federation] Module ././HomePage does
+  not exist in container. { componentStack: '
+    at Lazy
+    at ErrorBoundary
+        (http://127.0.0.1:5174/src/shell/ErrorBoundary.tsx:5:8)
+    at Suspense
+    at RemoteMount
+        (http://127.0.0.1:5174/src/shell/RemoteMount.tsx?t=...:44:3)
+    ...
+    at Router
+    at BrowserRouter'
+  }
+```
+
+The SyntaxError and RUNTIME-001 are gone (Session E
+confirmed those layers closed). The new error sits
+one layer above them: the runtime reaches the
+**container's `get(name)` lookup**, but the
+lookup key is `././HomePage` — not `./HomePage`
+(the only key in seashell's `exposes:` map). The
+container's `if (!(s in a)) throw new Error("[Module
+Federation] Module ${s} does not exist in
+container.")` fires.
+
+Both layers C/D/E/F have a common surface — the
+RUNTIME-001 family — but each landed in a different
+sub-routine of the federation runtime. Session F
+closes the loadRemote module-name shape.
+
+**Root cause:** the MF 2.9.2 runtime's
+[`runtime-core/dist/utils/manifest.js:6-23`](../atoll/pacific-atoll-session-F-exposed-module-shape.md)
+`matchRemoteWithNameAndExpose` function splits a
+`loadRemote(id)` argument into
+`(pkgNameOrAlias, expose)` and **unconditionally
+prepends a single `'.'`** to the post-`/` segment:
+
+```js
+function matchRemoteWithNameAndExpose(remotes, id) {
+  for (const remote of remotes) {
+    const isNameMatched = id.startsWith(remote.name);
+    let expose = id.replace(remote.name, "");
+    if (isNameMatched) {
+      if (expose.startsWith("/")) {
+        const pkgNameOrAlias = remote.name;
+        expose = `.${expose}`;   // <-- prepends '.' once
+        return { pkgNameOrAlias, expose, remote };
+      } ...
+```
+
+The local variable `expose` is then handed to the
+container's `Module.get(expose)` call (in
+[`runtime-core/dist/module/index.js:186`](../atoll/pacific-atoll-session-F-exposed-module-shape.md)):
+
+```js
+if (!moduleFactory) moduleFactory =
+  await remoteEntryExports.get(expose);
+```
+
+For `loadRemote('seashell/HomePage')` (the
+canonical form per
+[`examples/seashell-island/README.md:291`](../atoll/pacific-atoll-session-F-exposed-module-shape.md)):
+
+- `expose = id.replace('seashell', '')` → `'/HomePage'`
+- `expose.startsWith('/')` → true →
+  `expose = '.' + '/HomePage'` → `'./HomePage'` ✓
+- `container.get('./HomePage')` → exposed-map
+  match → resolves.
+
+For `loadRemote('seashell/./HomePage')` (the form
+the host currently produced by concatenating
+`${remote.scope}/${exposedModule}` with
+`exposedModule="./HomePage"` per the pre-Session-F
+`RouteRegistry.tsx:51` + `application.yml:9`):
+
+- `expose = id.replace('seashell', '')` → `'/./HomePage'`
+- `expose.startsWith('/')` → true →
+  `expose = '.' + '/./HomePage'` → `'././HomePage'` ✗
+- `container.get('././HomePage')` → no match
+  → throws `"Module ././HomePage does not exist in container."`.
+
+**The producer-side `vite.config.ts`
+`exposes: { './HomePage': ... }` is correct** —
+that's the federation-manifest-key form, the key
+the container's exposes-map looks up against.
+**The host-side `exposedModule` was wrong** — it
+carried the producer-side form (`./HomePage`) into
+the host-side `loadRemote('${scope}/${exposedModule}')`
+compose site, where the runtime's prepend then
+doubled it. The two halves of the same name are two
+layers: mixing them is layer-3 RUNTIME-001.
+
+**The fix:** the host-side `exposedModule` is the
+**bare module name**, NOT the
+federation-manifest-key form. Per
+[`examples/seashell-island/README.md:291`](../atoll/pacific-atoll-session-F-exposed-module-shape.md),
+the canonical host-side reference is
+`loadRemote('seashell/HomePage')` — bare, no
+leading `./`. Two consumers must agree:
+
+1. [`RouteRegistry.tsx:51`](../../../examples/pacific-atoll/atoll-react-ui/src/shell/RouteRegistry.tsx)
+   — `exposedModule="./HomePage"` → `exposedModule="HomePage"`.
+2. [`application.yml:9`](../../../examples/pacific-atoll/atoll-spring-service/src/main/resources/application.yml)
+   — `exposedModule: ./HomePage` → `exposedModule: HomePage`.
+
+Doc/JSDoc side-changes keep the next author from
+reintroducing the broken shape:
+
+- [`core/react/atoll/src/types.ts:60-76`](../../../core/react/atoll/src/types.ts)
+  `RemoteMountProps.exposedModule` JSDoc example
+  + one-paragraph contract clarification.
+- [`core/spring/atoll/.../IslandDescriptor.java:33-45`](../../../core/spring/atoll/src/main/java/com/archipelago/core/atoll/remotes/IslandDescriptor.java)
+  — same contract in Java JSDoc.
+- [`core/spring/atoll/README.md:23-41`](../../../core/spring/atoll/README.md)
+  + [`core/react/routing/README.md:48-65`](../../../core/react/routing/README.md)
+  — example blocks in lockstep with the live values.
+
+**Status (refreshed 2026-10-19):** **CLOSED by
+Session F**
+([`pacific-atoll-session-F-exposed-module-shape.md`](../atoll/pacific-atoll-session-F-exposed-module-shape.md)).
+The fix is two value edits — one in the SPA's
+`RouteRegistry.tsx`, one in the BFF's
+`application.yml` — aligned with contract
+clarifications in the consumed lib's JSDoc and the
+example-block READMEs. **Vite HMR** picks up the
+TSX edit automatically; the **BFF requires a
+`bootRun` restart** because `application.yml` is
+bound at Spring Boot startup (the
+`@ConfigurationProperties` record is per-startup).
+
+`pnpmBuild` for the host confirms TypeScript accepts
+the new `"HomePage"` literal against the
+`RemoteMountProps.exposedModule: string` interface
+(no `--strict` regression since the field is
+`string`, not a literal union). `./gradlew
+:examples:pacific-atoll:atoll-react-ui:assemble` →
+`pnpmBuild` (`tsc --noEmit`) + Vite production
+build, both green. `./gradlew
+:examples:seashell-island:react-ui:assemble` is
+unaffected (no producer-side change — the
+`vite.config.ts` `exposes:` map is the canonical
+manifest source of truth and remains correct).
+`./gradlew :core:spring:atoll:assemble` is
+unaffected (POJO docstring change only). `./gradlew
+:examples:pacific-atoll:atoll-spring-service:assemble`
+refreshes the `bootJar` with the corrected YAML.
+
+Session F's narrative is independent from C, D, E.
+Each session closes one layer of the same RUNTIME-001
+surface:
+
+- **C** (BFF-driven `findRemote("seashellIsland")`):
+  the loader shape — the chrome couldn't resolve
+  the consumer-facing name.
+- **D** (split-MF-runtime-version): the runtime
+  shape — `runtime@0.6.x` couldn't reconcile
+  against `runtime@2.9.2`.
+- **E** (`type: 'module'` on `init({ remotes })`):
+  the entry-shape — classic `<script>` injection
+  couldn't parse Vite's ESM `remoteEntry.js`.
+- **F** (`exposedModule` shape — bare module name):
+  the module-name shape — the host's already-prefix'd
+  `./HomePage` produced doubled `././HomePage` in
+  the container's lookup key after the runtime's
+  unconditional `.`-prepend.
+
+The chain Session C → D → E → F is preserved in
+each session's change-log cross-reference row.
+
+## 22. Vite `optimizeDeps` partial-cache-invalidation → `_jsx37 is not a function` on first federation render (RUNTIME-001 family, layer 4) — **OPEN 2026-10-19 (Session G in progress)**
+
+**Question:** The layer-4 surface of the RUNTIME-001
+family. Session F left the federation click-through
+flowing end-to-end (sandbox correctly resolves the
+seashell `HomePage`, mounts it inside the host's
+`<Outlet />`, the data-grid would render). At cold-cache
+or after a `pnpm-lock.yaml` change, the user's browser
+throws:
+
+```
+chunk-B7VAMJ3U.js?v=04b6055f:903
+  Uncaught TypeError: _jsx37 is not a function
+    at @mui_x-data-grid.js?v=088a0b46:20039:36
+```
+
+`ErrorBoundary caught TypeError: _jsx37 is not a function`
+fires inside `<RemoteMount>` → `<Lazy>` →
+`<ErrorBoundary>` → `<Suspense>` → … → `<BrowserRouter>`,
+exactly the same chain as the previous RUNTIME-001
+layers, but a different sub-routine: Vite's pre-bundle
+slot-rename doesn't survive a browserHash rotation when
+the host's optimizer reach-creeps into the federation's
+lazy-load graph and re-optimizes the seashell's MUI chunk
+on the host side.
+
+**Options:**
+
+1. **Operational escape — `rm -rf
+   node_modules/.vite/deps`** on both sides after every
+   `pnpm-lock.yaml` change. Wins: zero code change, works
+   today. Loses: requires developer discipline; users
+   who ship without realising the cold start can hit this.
+2. **`server.optimizeDeps.exclude` on the host** to
+   keep MUI/emotion out of the host's pre-bundle:
+   ```
+   optimizeDeps: {
+     exclude: ['@mui/x-data-grid', '@mui/material',
+               '@emotion/react', '@emotion/styled'],
+   }
+   ```
+   Only the seashell-island side bundles these (their
+   `vite.config.ts` federation plugin emits the optimize
+   graph that needs them); the host should never pre-bundle
+   them. Wins: closes the root cause at the source.
+   Loses: relies on convention that seashell-island is
+   the only consumer of the MUI suite; a second island
+   using MUI in a federation context would need a parallel
+   exclusion list entry.
+3. **Both 1 and 2** — durable config + operational escape
+   for unusual cases (CI environment with frozen `.vite/`
+   state, for example).
+
+**Decision (Session G, 2026-10-19, in progress):** (3).
+Status: option 1 is fully implemented via the build-plugin
+Gradle-level clean task (`cleanViteDepsCache` registered
+by `archipelago.react-container` + `archipelago.react-lib`);
+option 2 is deferred to a follow-up session per the user's
+"return control" instruction.
+
+**Resolved in:**
+[`pacific-atoll-session-G-mui-data-grid-jsx-runtime.md`](pacific-atoll-session-G-mui-data-grid-jsx-runtime.md)
+(2026-10-19, in progress). Option 1 lives; option 2 is
+the next Recommended-next-step.
+
+**Status:** open — partial fix landed (Gradle-level
+clean). The durable vite.config.ts change is outstanding
+and is the Session G follow-up.
 

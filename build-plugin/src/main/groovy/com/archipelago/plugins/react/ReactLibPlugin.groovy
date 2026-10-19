@@ -221,5 +221,60 @@ class ReactLibPlugin implements Plugin<Project> {
             description = "Assemble the ${project.name} react library (pnpm build + generated API client)."
             dependsOn 'buildReactLib'
         }
+
+        // `cleanViteDepsCache` + `clean` (Session G, 2026-10-19).
+        //
+        // Identical to ReactContainerPlugin's wiring — see the comment there
+        // for the full rationale. Compact summary: Vite's pre-bundle cache
+        // at <projectDir>/node_modules/.vite/deps/ can hold stale slot
+        // assignments after a lockfile change, surfacing as
+        // `TypeError: _jsx37 is not a function` on the first federation
+        // boundary render; `./gradlew clean` should wipe that directory's
+        // CONTENTS to keep the Federation cold-start path stable. The
+        // find-or-register `clean` logic mirrors archipelago.react-typescript-
+        // client's cleanTsClient/clean pattern (TypescriptClientPlugin.groovy).
+        def cleanViteDepsCacheProvider = project.tasks.register('cleanViteDepsCache') {
+            group = 'build'
+            description =
+                'Deletes the contents of node_modules/.vite/deps/ ' +
+                '(the Vite dev-server pre-bundle cache). The ' +
+                '.vite/deps/ directory itself is preserved so Vite ' +
+                'does not need to re-mkdir on the next dev-server ' +
+                'start. Wired to the standard `clean` task; can also ' +
+                'be invoked directly.'
+        }
+        def existingCleanRL = project.tasks.findByName('clean')
+        def cleanTaskRL = existingCleanRL ?: project.tasks.register('clean') {
+            group = 'build'
+            description =
+                'Deletes the project build directory AND wipes the ' +
+                'Vite dev-server pre-bundle cache ' +
+                '(node_modules/.vite/deps/).'
+        }
+        project.afterEvaluate {
+            // Capture projectDir as a private variable (the
+            // doLast delegate is the Task, which has no
+            // `projectDir` property; without this capture the
+            // closure would throw "Could not get unknown
+            // property 'projectDir' for task" at execution).
+            def capturedProjectDir = project.projectDir
+            cleanViteDepsCacheProvider.configure {
+                doLast {
+                    ReactViteDepsCacheSupport.wipeViteDepsContents(capturedProjectDir)
+                }
+            }
+            if (existingCleanRL == null) {
+                cleanTaskRL.configure {
+                    dependsOn 'cleanViteDepsCache'
+                    doLast {
+                        if (project.buildDir.exists()) {
+                            project.delete(project.buildDir)
+                        }
+                    }
+                }
+            } else {
+                cleanTaskRL.configure { dependsOn 'cleanViteDepsCache' }
+            }
+        }
     }
 }

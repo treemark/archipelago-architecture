@@ -56,7 +56,7 @@ export const RouteRegistry: RouteRegistry = [
     element: () => (
       <RemoteMount
         remoteName="seashellIsland"
-        exposedModule="./HomePage"
+        exposedModule="HomePage"
       />
     ),
     label: 'Seashell island',

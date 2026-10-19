@@ -26,7 +26,16 @@ atoll:
     - name: seashellIsland
       scope: seashell
       url: http://localhost:5173/remoteEntry.js
-      exposed-module: ./HomePage
+      # `exposed-module` is the host-side loadRemote
+      # reference (bare module name, NOT the federation
+      # manifest key). The MF 2.9.2 runtime prepends one
+      # '.' before the container lookup, so passing the
+      # bare name lets the runtime's prepend reproduce the
+      # vessel-side `exposes:` key. Passing "./HomePage"
+      # here would be doubled to "././HomePage" by the
+      # runtime and the container throws "Module does not
+      # exist". See pacific-atoll-session-F (dev-log/atoll/).
+      exposed-module: HomePage
       label: Seashell island
       path-prefix: /seashell
 ```

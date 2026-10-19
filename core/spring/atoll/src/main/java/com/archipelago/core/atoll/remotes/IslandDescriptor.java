@@ -31,7 +31,18 @@ package com.archipelago.core.atoll.remotes;
  *       In dev this is the SPA dev server; in production it's
  *       the island's deployed SPA origin.</li>
  *   <li>{@code exposedModule} — the federation scope's
- *       exposed-module name (e.g. {@code "./HomePage"}).</li>
+ *       exposed-module name as the host passes it to
+ *       {@code loadRemote('${scope}/${exposedModule}')}
+ *       (e.g. {@code "HomePage"}). Bare module name, NOT
+ *       the federation manifest key (the form the island
+ *       side declares in {@code vite.config.ts}'s
+ *       {@code exposes:} map — {@code "./HomePage"}). The
+ *       MF 2.9.2 runtime's {@code matchRemoteWithNameAndExpose}
+ *       prepends one {@code "."} to the post-{@code "/"}
+ *       segment when computing the container's {@code get()}
+ *       lookup key; the host MUST pass the bare name so the
+ *       runtime's prepend produces the actual exposes-key
+ *       (Session F, 2026-10-19).</li>
  *   <li>{@code label} — the human-readable label rendered in
  *       the atoll menu ({@code <NavLink>{label}</NavLink>}).
  *       This is the only field the SPA's chrome UI displays;

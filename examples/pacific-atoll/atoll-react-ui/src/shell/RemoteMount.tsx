@@ -53,6 +53,38 @@
 // is documented in `federation-shared.ts`; both
 // shapes draw from the same canonical singleton
 // declarations.
+//
+// `init({ remotes: [{ name, entry, type: 'module' }] })`
+// is **required for Vite-emitted remoteEntry.js files
+// — Session E, 2026-10-19.** Without `type: 'module'`,
+// the MF 2.9.2 runtime defaults `remote.type` to
+// `"global"` (legacy var-style script — see
+// `@module-federation/runtime-core/dist/constant.js`'s
+// `DEFAULT_REMOTE_TYPE = "global"` and
+// `runtime-core/dist/remote/index.js`
+// `if (!remote.type) remote.type = DEFAULT_REMOTE_TYPE`).
+// The runtime then routes the load through
+// `loadEntryScript(...)`, which injects a classic
+// `<script src="...">` (no `type="module"`). The
+// browser parses the ESM `remoteEntry.js` as a classic
+// script, fails on the first `import { ... } from
+// "/node_modules/.vite/deps/..."` line with a SyntaxError;
+// the runtime reads `globalThis.seashell` (the legacy
+// var-style global the failed-to-parse script would
+// have populated), finds `undefined`, and throws
+// RUNTIME-001 — the symptom the user reported as
+// `localhost:5173/remoteEntry.js:10 Uncaught
+// SyntaxError: Cannot use import statement outside a
+// module`. Passing `type: 'module'` makes the runtime
+// route through `loadEsmEntry(...)` (dynamic `import()`
+// — the ESM module graph). `RemoteEntryType` in
+// `@module-federation/sdk`'s `dist/types/stats.d.ts`
+// accepts the literal `'module'`:
+//   `type RemoteEntryType = 'var' | 'module' | ... | string;`.
+// The producer (Vite plugin side) does not need any
+// matching change — `@module-federation/vite@1.x`
+// emits an ESM entry by default. The asymmetry is
+// exactly the bug surface Session E closes.
 
 import { lazy, Suspense, type ComponentType } from 'react';
 import { init, loadRemote } from '@module-federation/runtime';
@@ -72,7 +104,17 @@ function ensureScopeInitialized(scope: string, url: string): void {
     if (initializedScopes.has(scope)) return;
     init({
         name: 'atoll',
-        remotes: [{ name: scope, entry: url }],
+        // type: 'module' selects the MF 2.9.2 runtime's
+        // ESM load branch (loadEsmEntry → dynamic
+        // import()). Omitting it defaults to
+        // type: 'global' (legacy var-style script),
+        // which classic-script-injects the Vite-emitted
+        // ESM remoteEntry.js and triggers the
+        // `Uncaught SyntaxError: Cannot use import
+        // statement outside a module` error chain
+        // documented in this file's header JSDoc and
+        // session-E's session-of-record.
+        remotes: [{ name: scope, entry: url, type: 'module' }],
         shared: federationSharedForRuntime,
     });
     initializedScopes.add(scope);

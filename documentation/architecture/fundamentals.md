@@ -121,6 +121,69 @@ layout are reviewed and removed at every code review.
 `grep -r 'examples/' core/` returning zero hits is the
 acceptance criterion for the principle.
 
+### Library version drift over central pinning (limits cross-island blast radius)
+
+**Framework opinion.** At both the SPA tier and the BFF
+tier, islands should be free to consume shared horizontal-
+feature libraries at the version each island pins. Centralized
+version-sync mechanisms (Module Federation's `federationShared`
+map, a monorepo whose `package-lock.yaml` pins every workspace's
+React, a single shared-config object) force every consumer into
+one version pair and turn a library update into a multi-island
+coordinated migration. The framework prefers mechanisms that
+let each island pin its own versions and distribute *types*,
+not *runtime resources*.
+
+The motivating principle: a change to a horizontal feature
+(e.g. `core/react/notifications`) should have a blast radius
+roughly equal to the number of islands currently consuming it,
+plus any cross-island contract test — not a globally
+synchronized bump of a shared load-bearing object.
+
+Both tiers apply:
+- **SPA tier.** Each island's `package.json` resolves its
+  own React, MUI, and `core/react/<horizontal>` pins. The
+  atoll host's chrome and the islands consume horizontal
+  libraries as independently-versioned npm packages, not
+  as shared runtime modules.
+- **BFF tier.** Each island's Spring service resolves its
+  own `core/spring/...` Maven coordinates. The atoll BFF
+  and each island BFF consume the artifact as independently-
+  versioned libraries. A change in `core/spring/authentication`
+  does not require a synchronized bump of every consumer's
+  BFF.
+
+- **Drift-tolerant position.** Each consumer's library
+  version is its own concern. Two islands can run on
+  `core/react/notifications@1.x` and `@2.x` simultaneously;
+  the cross-island contract is enforced through distributed
+  *types* (or `GET` payloads with a pinned compatibility
+  shape), not through version pinning.
+- **Central-pin position.** Monorepo tooling, dependency
+  managers, and federation runtimes enforce global version
+  sync. One upgrade touches the whole system coherently and
+  contract variance cannot lurk between versions. The cost:
+  a library change becomes a coordinated multi-island
+  migration, and one slow consumer can block every other.
+
+The framework's anti-distributed-monolith principle
+("Modularity over monolithic" above) names operational
+independence. This value extends the same independence to
+*library* independence: an island owns its deploy *and* its
+library pins. The same logic justifies atoll/island
+separation via iframe- or web-component-mount rather than a
+runtime-federation boundary that would force a shared React
+tree (see "Vertical features and horizontal features" above
+for the related rule on horizontal-feature scope).
+
+**API surfaces this value permits:**
+- A contract-only seam library whose role is to publish
+  type shapes (a `postMessage` envelope, the auth SPI
+  payload shape) without inviting shared-runtime import.
+- A test seam that exercises every island's pinned version
+  of a horizontal library against the same canonical
+  contract.
+
 ### TDD: integration tests within an island over pure unit tests with mocks
 
 **Framework opinion.** Tests inside an island should exercise
