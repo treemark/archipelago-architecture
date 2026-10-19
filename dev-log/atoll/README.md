@@ -559,4 +559,34 @@ scaffolding phase through samples planning.
   in this session — K.1's stagings + Session L's unstaged /
   untracked files remain in the working tree for the user's
   commit-shape decision in a future session.
+- [`atoll-data-driven-shell-extraction-plan.md`](atoll-data-driven-shell-extraction-plan.md)
+  — Plan (2026-10-19, not yet executed): the
+  post-L consolidation. Four locked decisions: **D1**
+  — roll back the atoll-shape types-only deferral;
+  lift `<IslandMount>` / `<ErrorFallback>` /
+  `<IslandRegistryBoundary>` / `useIslands()` into
+  `core/react/atoll/` now. `<RoutingShell />` deferral
+  in `core/react/routing/` is unchanged. **D2** —
+  data-driven island registry, no codegen: delete the
+  hand-coded `/seashell/*` entry from pac-atoll's
+  `RouteRegistry.tsx`; build hosted-island routes from
+  the BFF's `/api/atoll/remotes` manifest at runtime
+  via a new lib-side `<AtollIslandsRouter>`
+  (`AtollShellCodegenTask` is rejected). **D3** —
+  remove all federation block references from code:
+  drop `RemoteEntry` / `RemoteRegistry` /
+  `RemoteMountProps` + `federation-shared.ts` +
+  `ScaffoldIslandPlugin.groovy`'s
+  `@module-federation/vite` block. **D4** — this MD
+  is the plan-of-record. Three act-mode passes (A,
+  B, C) hold D2 + D1 + D3 respectively. Acceptance:
+  builds green + click-through on dev:5174/8090/5173 +
+  greps for federation refs return zero hits.
+  Closes L's deferred tails (the deliberately-
+  retained archival types + the scaffold-plugin
+  retemplating) in one consolidated pass.
+
+- [`atoll-data-driven-shell-extraction-plan.md`](atoll-data-driven-shell-extraction-plan.md) — resolutions (2026-10-19, this session): user deferred all four open questions (version cadence, vitest, `<AtollShell>`, "second atoll" trigger). Plan now locks; execution order set to **B → A → C** because Pass A's `main.tsx` rewrite imports `<IslandRegistryBoundary>` and `<AtollIslandsRouter>` from `core/react/atoll/`, both created or lifted in Pass B.
+
+
 
