@@ -25,6 +25,48 @@ Decision (this session, in plan-mode with the user
   library pins independently — the motivating reason for
   the coupling-mechanism shift.
 
+Second follow-on (2026-10-19, plan-mode → act-mode with
+the user): the user's structural discussion surfaced a
+cross-tier rule — "tier boundaries are language
+boundaries; cross-tier coupling goes through generators"
+— and the explicit "no mixed languages in a module"
+corollary. Codified as a second new framework value in
+[`documentation/architecture/fundamentals.md`](../../../documentation/architecture/fundamentals.md)
+§"Framework values", titled **"Generator-mediated
+cross-tier coupling (single language per tier module)"**,
+inserted between "Library version drift over central
+pinning" and "TDD: integration tests within an island
+over pure unit tests with mocks". The `Framework
+opinion.` paragraph names the authority direction
+explicitly: backend is the source of truth; frontend
+consumes the generated native-language objects.
+
+Effect on the J/K coupling-mechanism scope: the
+recommended-next-steps list above is over-scoped for
+Session J under this rule. Cross-island contracts no
+longer land in a shared polygot module — each contract
+lives in its feature-domain `core/<tier>/<horizontal>/`
+module, and source-of-truth stays on the BFF (the
+typescript-client-plugin generates the matching TS into
+the SPA's own module). Concretely the user rejected the
+cross-tier-direct-import option ("don't mix languages
+within a module") and explicitly deferred scope-creep:
+auth and alerts → future sessions; navigate → future
+session; notification envelopes → scope-creep
+(Option B2 from the discussion) → deferred. MVP for
+the iframe-mount pivot shrinks to:
+
+- `<IslandMount>` props shape (the host's coupling seam).
+- `IframeSandboxSpec` (atoll-chrome sandbox defaults).
+- BFF `GET /api/atoll/remotes` URL-shape change
+  (`{ id, baseUrl }` instead of `{ scope, url: <remoteEntry.js> }`).
+- Deprecation note on `core/react/atoll/src/federation-shared.ts`.
+
+The postMessage envelope union and per-feature
+`core/react/<horizontal>/` modules (authentication,
+notifications, navigation) move out of MVP J and into
+follow-on sessions.
+
 ## Why this session exists
 
 The pressure wasn't a single bug — it was a pattern. Module
@@ -160,4 +202,7 @@ AGENTS.md §5 — this entry only cross-references the topics.)
 | `documentation/architecture/fundamentals.md` | 2026-10-19 21:30 | Edited. New value "Library version drift over central pinning (limits cross-island blast radius)" inserted directly after "Consumer-isolation principle" (line 122 of the previous file) and before "TDD: integration tests…" (line 124 of the previous file). Both-tier claim (SPA + BFF) explicit. Cross-references the existing "Modularity over monolithic" and "Vertical features and horizontal features" values within the same section. |
 | `dev-log/atoll/pacific-atoll-session-I-atoll-iframe-migration.md` | 2026-10-19 21:30 | New. Session-of-record for the atoll/island coupling-mechanism shift from Module Federation to iframe/web-component and the parallel framework-value addition in `fundamentals.md`. Cross-references the Sessions C→D→E→F→G→H chain (the optimizer-crawl pattern that surfaced the architectural pressure). |
 | `dev-log/atoll/README.md` | 2026-10-19 21:30 | Appended a one-line Session-I entry to the chronology linking to this dev-log file. |
+| `documentation/architecture/fundamentals.md` | 2026-10-19 23:00 | Edited (second pass this session, after the 21:30 "Library version drift" addition). New value **"Generator-mediated cross-tier coupling (single language per tier module)"** inserted between "Library version drift over central pinning" and "TDD: integration tests…". The `Framework opinion.` paragraph states the authority direction explicitly ("backend is the source of truth; frontend consumes the generated native-language objects") and the negative-form rule ("A `core/react/` module never `import`s a Java class; a `core/spring/` module never `import`s a TypeScript type."). Cross-references the new "Library version drift" value (immediately above) for the contract-only-seam pattern, plus the existing "Consumer-isolation principle" and "Functional organization over taxonomic organization" values. |
+| `dev-log/atoll/pacific-atoll-session-I-atoll-iframe-migration.md` | 2026-10-19 23:00 | Edited (second pass). Status §"Decision" extended with a "Second follow-on" paragraph narrating the Generator-mediated value addition and its narrowing effect on Session J's scope (postMessage envelopes + auth/notifications/navigate modules all deferred; MVP reduces to <IslandMount> props + IframeSandboxSpec + BFF URL-shape change + federation-shared.ts deprecation note). Change log table appended with the 23:00 rows corresponding to this pass. |
+| `dev-log/atoll/README.md` | 2026-10-19 23:00 | Appended a one-line sub-bullet under the Session I chronology entry, cross-referencing the same dev-log file's "Second follow-on" paragraph and noting the Generator-mediated value addition and the narrowed MVP scope for Session J. |
 

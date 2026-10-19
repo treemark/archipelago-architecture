@@ -184,6 +184,81 @@ for the related rule on horizontal-feature scope).
   of a horizontal library against the same canonical
   contract.
 
+### Generator-mediated cross-tier coupling (single language per tier module)
+
+**Framework opinion.** A `core/<tier>/<horizontal>` module
+contains code in **one language only** — the language its
+tier name implies (TypeScript for `core/react/...`, Java
+for `core/spring/...`). Cross-tier type sharing goes
+through a **generator**. The **backend is the source of
+truth**; the **frontend consumes the generated native-
+language objects**. A `core/react/` module never `import`s
+a Java class; a `core/spring/` module never `import`s a
+TypeScript type.
+
+- **Generator-mediated position.** The BFF defines the
+  wire shape once (a Java POJO, an OpenAPI schema
+  fragment, a `build-plugin` entry) and the
+  typescript-client-plugin produces the matching TS type
+  into a TS-only module under `core/react/`. The TS
+  object is native to its module (its own JSDoc, its own
+  tests, its own review surface), but the shape itself
+  is owned by the backend. A change to the Java shape
+  is one PR; the regenerated TS is a follow-up. The
+  framework's existing
+  [`dev-log/openapi-static-gen/`](../../dev-log/openapi-static-gen/)
+  records the codegen workflow; this value states the
+  workflow as an **architectural rule**, not an
+  implementation choice.
+- **Polygot-module position.** A module that `import`s
+  across tier boundaries — a `core/react/` module that
+  reaches into a Java classpath jar — couples two
+  languages into one module's type-check, build graph,
+  and review surface. Direct cross-tier imports are
+  sometimes the path of least resistance (one statement;
+  no codegen pipeline). The framework's tier-name
+  convention (this file §"Key Technologies" note:
+  "Module and submodule names explicitly reflect the
+  technology they use … technology-specific names prevent
+  naming conflicts and make the tech stack of each
+  module unambiguous") no longer holds for the mixed-
+  language module, which sits awkwardly alongside
+  single-language ones and forces every build-tooling
+  decision to special-case it.
+
+The generator direction is **backend → frontend**. The
+canonical case is the SPA's `/api/atoll/me`-related
+types and any cross-island postMessage envelope whose
+shape originates on the BFF. The reverse direction
+(SPA-defined shape imported by the BFF) does not occur
+in the framework: the BFF is the source of truth for wire
+shapes; the SPA is the consumer.
+
+**API surfaces this rule permits.**
+
+- A TS type in `core/react/<horizontal>/` whose source
+  of truth lives in `core/spring/<horizontal>/` via
+  OpenAPI codegen. Hand-written SPA code imports the TS
+  type as if locally written.
+- A Java POJO annotated for OpenAPI exposure that
+  fronts the wire shape; the matching TS type lands in
+  the SPA's `core/react/<horizontal>/` module.
+- A `build-plugin` task that runs the codegen step
+  inside the consumer's `pnpmBuild` /
+  `./gradlew assemble` so the generated TS is
+  reproducible from source.
+
+**Cross-references.** The new value "Library version
+drift over central pinning" immediately above endorses
+a *contract-only seam library* — the pattern this rule
+describes. The "Consumer-isolation principle" restricts
+what `core/` may import from `examples/`; this rule
+extends the same restrictiveness to cross-tier imports
+within `core/`. The "Functional organization over
+taxonomic organization" value places tier names at high
+levels; this rule states the consequence — the module's
+tier name implies its language.
+
 ### TDD: integration tests within an island over pure unit tests with mocks
 
 **Framework opinion.** Tests inside an island should exercise

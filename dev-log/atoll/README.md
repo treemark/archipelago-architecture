@@ -440,4 +440,47 @@ scaffolding phase through samples planning.
   placeholders here; the actual entries in
   `dev-log/atoll/atoll-open-questions.md` are TBD in a
   follow-up session per AGENTS.md §5.
+  - **Same-file 23:00 follow-on:** second framework
+    value **"Generator-mediated cross-tier coupling
+    (single language per tier module)"** added to
+    `documentation/architecture/fundamentals.md` §"Framework
+    values" (immediately after the 21:30 "Library version
+    drift" value). Codifies the user's rules "tier
+    boundaries are language boundaries; cross-tier
+    coupling goes through generators" and "no mixed
+    languages in a module; backend is the authority;
+    frontend uses code generation for native objects".
+    Effect on MVP Session J scope: cross-island postMessage
+    envelopes and the `core/react/{authentication,
+    notifications, navigation}` libraries move out of MVP
+    and into follow-on sessions. Session J is now a thin
+    design doc covering `<IslandMount>` props,
+    `IframeSandboxSpec`, the BFF URL-shape change, and
+    the `federation-shared.ts` deprecation note. Full
+    "Second follow-on" paragraph in the dev-log file's
+    Status §.
+- [`pacific-atoll-session-J-iframe-mount-mvp.md`](pacific-atoll-session-J-iframe-mount-mvp.md)
+  — follow-up (2026-10-19, drafted): plan-of-record
+  for the iframe-mount MVP scope. Sessions K (act-mode
+  execution) and L (seashell-side audit) implement this
+  plan. Covers `<IslandMount>` props + `IframeSandboxSpec`
+  + BFF `GET /api/atoll/remotes` URL-shape change
+  (`{ id, baseUrl }` instead of `{ scope, url: <remoteEntry.js> }`)
+  + `federation-shared.ts` deprecation note. MVP
+  narrowed per Session I: cross-island postMessage
+  envelopes, the auth/notifications/navigate libraries,
+  and the cookie-domain spec are all future sessions
+  (the *only* cross-tier coupling introduced by MVP J
+  is the BFF URL-shape change, which uses the OpenAPI
+  codegen path required by the Generator-mediated
+  value). Recommends rename (not keep) of `RemoteMount` →
+  `IslandMount` per the Generator-mediated cross-tier
+  coupling value's spirit. Suggests a two-pass Session
+  K.1/K.2 sequencing (K.1 implementation swap; K.2
+  public API rename) to maximize green-browser-
+  verification isolation between the implementation
+  swap and the API rename. Q-23 (Session H click-through)
+  remains independent; Q-24 (coupling-mechanism
+  migration) is partially closed by this plan and fully
+  closes on Session L.
 
