@@ -59,24 +59,21 @@
 //   * A concrete `RouteRegistry`. The host's route
 //     table is a per-atoll concretion; pac-atoll's
 //     populates its `Landing` entry.
-//   * `RemoteEntry` / `RemoteRegistry` /
-//     `RemoteMountProps` / `federationShared` —
-//     **deprecated 2026-10-19 by Session L**;
-//     **slated for removal in Pass C** of the
-//     data-driven shell extraction plan. Retained
-//     here so any future accidental referent surfaces
-//     as a `tsc` no-implementation error, not a
-//     runtime crash.
+//
+// Pass C (2026-10-19) dropped the legacy federation-era
+// re-exports (`RemoteEntry`, `RemoteRegistry`,
+// `RemoteMountProps`) and the
+// `core/react/atoll/src/federation-shared.ts` stub. The
+// atoll/island coupling is now iframe-mount +
+// data-driven BFF-manifest routing; no federation
+// runtime is involved. See Pass C's
+// `dev-log/atoll/pacific-atoll-session-N-federation-cleanup.md`.
 
 export type {
     IslandMountProps,
     AlertsStripProps,
     ProfileBadgeProps,
     TopNavProps,
-    // Deprecated; slated for removal in Pass C.
-    RemoteMountProps,
-    RemoteEntry,
-    RemoteRegistry,
 } from './types';
 
 export { IslandMount } from './IslandMount';

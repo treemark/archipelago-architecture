@@ -2,11 +2,13 @@
 
 ## Status
 
-Plan landed 2026-10-19. Pass B (shell extraction)
-executed 2026-10-19; Pass A (data-driven routing
-in pac-atoll) and Pass C (federation cleanup)
-pending. Pass B's session-of-record:
-[`pacific-atoll-session-M-shell-extraction.md`](pacific-atoll-session-M-shell-extraction.md).
+Plan landed 2026-10-19. **All three passes (A + B + C)
+landed 2026-10-19**. Pass A + Pass B are session-of-record
+[`pacific-atoll-session-M-shell-extraction.md`](pacific-atoll-session-M-shell-extraction.md)
+(the session continues; Pass A + Pass B share a session-
+of-record because both implement the data-driven shell
+extraction lock-in). Pass C's session-of-record:
+[`pacific-atoll-session-N-federation-cleanup.md`](pacific-atoll-session-N-federation-cleanup.md).
 
 ## Why this plan exists
 
@@ -273,7 +275,10 @@ Final order: **B → A → C**.
 | Defer vitest suite | 2026-10-19 | user |
 | Defer `<AtollShell>` stretch | 2026-10-19 | user |
 | Defer "second atoll" trigger | 2026-10-19 | user |
-| Set pass order B → A → C | 2026-10-19 | agent (this session) |
+| Set pass order B → A → C | 2026-10-19 | agent |
+| Pass B executed | 2026-10-19 19:00 | agent — [`pacific-atoll-session-M-shell-extraction.md`](pacific-atoll-session-M-shell-extraction.md) §Step 7 |
+| Pass A executed | 2026-10-19 18:55 | agent — same file §Step 9 |
+| Pass C executed | 2026-10-19 19:30 | agent — [`pacific-atoll-session-N-federation-cleanup.md`](pacific-atoll-session-N-federation-cleanup.md) §Step 9 |
 
 ## Cross-references
 

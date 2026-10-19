@@ -41,10 +41,20 @@ narrowly reversed here. The routing-chrome deferral
 stays a per-consumer concretion.
 
 The previously-exported `federationShared` runtime map
-(per Q15, closed 2026-10-07) is **deprecated 2026-10-19**
-by Session L — the atoll/island coupling now goes
-through `<IslandMount>`'s iframe. See
-[`dev-log/atoll/pacific-atoll-session-L-federation-plugin-removal.md`](../../../../dev-log/atoll/pacific-atoll-session-L-federation-plugin-removal.md).
+(per Q15, closed 2026-10-07) was the federation-era
+singleton-pinning map. After the iframe-mount pivot
+(Sessions I → K.1 → L) the lib no longer participates in
+a runtime-federation boundary — the atoll/island coupling
+is a static `<iframe src={baseUrl}>` with `sandbox`
+tokens (see `IslandMount.tsx` + `IslandMountSandbox.ts`).
+Pass C of the
+[`atoll-data-driven-shell-extraction-plan.md`](../../../../dev-log/atoll/atoll-data-driven-shell-extraction-plan.md)
+dropped the `federationShared` runtime map and the
+`RemoteEntry` / `RemoteRegistry` / `RemoteMountProps`
+type re-exports entirely (the `federation-shared.ts`
+stub file and the `./federation-shared` package
+subpath are removed; cluster references documented in
+[`dev-log/atoll/pacific-atoll-session-N-federation-cleanup.md`](../../../../dev-log/atoll/pacific-atoll-session-N-federation-cleanup.md)).
 
 ## Public surface
 
@@ -146,24 +156,14 @@ the atoll-shape deferral was narrowly rolled back for
 this lib alone. The routing-chrome deferral (in
 `core/react/routing/`) is unchanged.
 
-## Why `federationShared` is a runtime export (not just a type)
-
-> **Deprecated 2026-10-19** by Session L. The
-> federation-shared map is no longer the canonical home
-> for shared-dep coordination; each island owns its own
-> dep pins (the framework value "Library version drift
-> over central pinning"). This section is retained as a
-> historical marker only.
-
-Q15's close-out (see `dev-log/atoll/atoll-open-questions.md`
-§15) used to require the `federationShared` map to live
-in exactly one place. Any island that wanted to add a
-singleton had to add it here, not in its own
-`vite.config.ts`. The cost of duplicating the map was
-silent: each island shipped its own React copy, and the
-host rendered with one island's React while the islands
-rendered with another, and hooks violations happened at
-runtime in production.
+The lib no longer participates in a runtime-federation
+boundary — the atoll/island coupling is a static
+`<iframe>` mount instead. Pass C of the
+[`atoll-data-driven-shell-extraction-plan.md`](../../../../dev-log/atoll/atoll-data-driven-shell-extraction-plan.md)
+deleted the `federationShared` runtime map entirely;
+see
+[`dev-log/atoll/pacific-atoll-session-N-federation-cleanup.md`](../../../../dev-log/atoll/pacific-atoll-session-N-federation-cleanup.md)
+for the cleanup pass.
 
 ## Why no tests yet
 
@@ -179,11 +179,6 @@ follow-up session once the lib surface stabilises**
 plugin's `pnpmTest` task is wired + empty so the
 follow-up drops a suite in without re-architecting
 the Gradle wiring.
-
-The previous Session L deprecation stub
-(`federationShared` → `undefined`) still resolves
-to `undefined` on import; `export {};` is the right
-shape for any future accidental referent.
 
 ## Peer / runtime version policy
 
@@ -219,35 +214,16 @@ The first run provisions Node 22.13.0 + pnpm via the
 ## See also
 
 - [`dev-log/atoll/atoll-data-driven-shell-extraction-plan.md`](../../../../dev-log/atoll/atoll-data-driven-shell-extraction-plan.md) — Pass B (and follow-up Pass A + Pass C) of the shell extraction plan.
-- [`dev-log/atoll/pacific-atoll-session-M-shell-extraction.md`](../../../../dev-log/atoll/pacific-atoll-session-M-shell-extraction.md) — Pass B's session-of-record (what changed in this pass).
+- [`dev-log/atoll/pacific-atoll-session-M-shell-extraction.md`](../../../../dev-log/atoll/pacific-atoll-session-M-shell-extraction.md) — Pass B's session-of-record (what changed in that pass).
+- [`dev-log/atoll/pacific-atoll-session-N-federation-cleanup.md`](../../../../dev-log/atoll/pacific-atoll-session-N-federation-cleanup.md) — Pass C's session-of-record (federation cleanup; closes the data-driven shell extraction plan).
 - [`dev-log/atoll/pacific-atoll-example.md`](../../../../dev-log/atoll/pacific-atoll-example.md) §"Follow-up session 6" — the master plan this lib implements (predecessor of the data-driven shell extraction plan).
-- [`dev-log/atoll/atoll-fundamentals-revisited.md`](../../../../dev-log/atoll/atoll-fundamentals-revisited.md) §"The federation contract" — pre-Session L; historical reference only.
 - [`dev-log/atoll/pacific-atoll-session-J-iframe-mount-mvp.md`](../../../../dev-log/atoll/pacific-atoll-session-J-iframe-mount-mvp.md) — the iframe-mount MVP spec.
 - [`dev-log/atoll/pacific-atoll-session-K1-iframe-mount-swap.md`](../../../../dev-log/atoll/pacific-atoll-session-K1-iframe-mount-swap.md) — the host-side implementation swap.
-- [`dev-log/atoll/pacific-atoll-session-L-federation-plugin-removal.md`](../../../../dev-log/atoll/pacific-atoll-session-L-federation-plugin-removal.md) — the seashell-side plugin removal; the `federation-shared.ts` stub lands here.
-- [`dev-log/atoll/atoll-open-questions.md`](../../../../dev-log/atoll/atoll-open-questions.md) §15 — Q15 (closed 2026-10-07): `federationShared`'s canonical home.
 - [`core/react/routing/README.md`](../routing/README.md) — the sibling library (routing chrome; still types-only).
 - [`core/react/form/README.md`](../form/README.md) — the sibling library (form chrome).
 - [`documentation/architecture/fundamentals.md`](../../../../documentation/architecture/fundamentals.md) §"Glossary" — the horizontal-concern definition.
 
-**Deprecated exports (slated for removal in Pass C):**
-
-- `RemoteEntry` / `RemoteRegistry` / `RemoteMountProps`
-  — the legacy federation-era types; the L-doc line
-  "deliberately retained through K.2" is closed by
-  Pass C (K.2 becomes a no-op for these re-exports).
-- `federationShared` (formerly
-  `core/react/atoll/src/federation-shared.ts`,
-  replaced by the Session J deprecation stub
-  2026-10-19) — no current importer. The file is
-  `export {};`; any future accidental
-  `import { federationShared } from
-  'archipelago-architecture-core-react-atoll/
-  federation-shared'` resolves to `undefined`.
-  Pass C deletes the file + the `./federation-shared`
-  subpath export from `package.json`.
-
-**Public surface (Pass B):**
+**Public surface (Pass B + Pass C):**
 
 | Export | Kind | Notes |
 |--------|------|-------|

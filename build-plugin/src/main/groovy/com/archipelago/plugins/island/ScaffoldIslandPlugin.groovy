@@ -16,8 +16,8 @@ import org.gradle.api.Project
  *   spring-service   → Spring Boot service/BFF submodule (archipelago.spring-lib)
  *   spring-lib       → Shared Java library submodule (archipelago.spring-lib, no web layer)
  *   react-lib        → Shared React library (archipelago.react-lib, pnpm init)
- *   react-ui         → Module Federation remote app: pnpm create vite (react-ts) +
- *                       @module-federation/vite + @archipelago/core-react-lib
+ *   react-ui         → Self-contained React SPA: pnpm create vite (react-ts) +
+ *                       @vitejs/plugin-react + @archipelago/core-react-lib
  *   pulumi           → Infrastructure submodule (archipelago.pulumi)
  *
  * If -PsubModules is omitted, all module types are scaffolded.
@@ -306,13 +306,8 @@ description = '${modName} — shared React library for the ${islandName} island'
         // <island>/<island>-react-ui/
         exec(project, parentDir, pnpmExec, 'create', 'vite', modName, '--template', 'react-ts')
 
-        // ── 2. Add Module Federation and Archipelago dependencies ────────────
-        // @module-federation/vite  — official MF plugin for Vite
+        // ── 2. Add Archipelago dependencies ────────────────────────────────
         // @archipelago/core-react-lib — the shared Radix/token library from core
-        exec(project, modDir, pnpmExec, 'add', '-D',
-            '@module-federation/vite',
-            '@module-federation/enhanced'
-        )
         exec(project, modDir, pnpmExec, 'add',
             '@archipelago/core-react-lib'
         )
@@ -324,46 +319,23 @@ plugins {
     id 'archipelago.react-container'
 }
 
-description = '${modName} — Module Federation remote UI for the ${islandName} island'
+description = '${modName} — Self-contained React SPA for the ${islandName} island (mounted by an atoll host via <IslandMount>)'
 """.stripIndent()
 
         // vite.config.ts  — replaces the one created by create-vite
         new File(modDir, 'vite.config.ts').text = """\
 import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
-import { federation } from '@module-federation/vite';
-import { federationShared } from '../../libs/webpack-shared-config/src/federation-shared';
 
-// https://module-federation.io/guide/framework/vite
 export default defineConfig({
   plugins: [
     react(),
-    federation({
-      name: '${toCamelCase(modName)}',
-      filename: 'remoteEntry.js',
-      exposes: {
-        // './Widget': './src/components/${toPascalCase(islandName)}Widget',
-      },
-      shared: federationShared,
-    }),
   ],
-  build: {
-    // Required for Module Federation's async container initialisation
-    target: 'chrome89',
-    modulePreload: { polyfill: false },
-  },
   server: {
     port: 3000,
     cors: true,
   },
 });
-""".stripIndent()
-
-        // src/module-entry.ts  — Module Federation public surface
-        new File(modDir, 'src/module-entry.ts').text = """\
-// Module Federation entry — export components for the shell to consume.
-// Uncomment and expand as components are built.
-// export { default as ${toPascalCase(islandName)}Widget } from './components/${toPascalCase(islandName)}Widget';
 """.stripIndent()
 
         // src/api/generated placeholder so the directory is tracked by git
@@ -518,25 +490,20 @@ test-island-*/*/target/
     }
 
     private void writeWebpackConfig(File modDir, String islandName, String modName) {
-        def exposedName = toCamelCase(islandName)
+        // Webpack config is intentionally minimal — `scaffoldIsland`
+        // scaffolds a Vite + React SPA by default (Pass C of the
+        // data-driven shell extraction plan dropped the MF
+        // `ModuleFederationPlugin` plumbing). The `plugins: []`
+        // slot stays so future webhook pluggable-extensions (e.g.
+        // a static-analysis plugin or a production build trace)
+        // have an obvious insertion site without re-architecture.
         new File(modDir, 'webpack.config.ts').text = """\
-import { ModuleFederationPlugin } from '@module-federation/enhanced';
-import { federationShared } from '../../libs/webpack-shared-config/src/federation-shared';
-
 export default {
-  entry: './src/module-entry.ts',
+  entry: './src/main.tsx',
   output: {
     publicPath: 'auto',
   },
   plugins: [
-    new ModuleFederationPlugin({
-      name: '${exposedName}',
-      filename: 'remoteEntry.js',
-      exposes: {
-        // './Widget': './src/components/${toPascalCase(islandName)}Widget',
-      },
-      shared: federationShared,
-    }),
   ],
 };
 """.stripIndent()
@@ -665,7 +632,7 @@ export default {
 ║    spring-service   Spring Boot service/BFF (archipelago.spring-lib) ║
 ║    spring-lib       Shared Java library (archipelago.spring-lib)     ║
 ║    react-lib        Shared React library (archipelago.react-lib)     ║
-║    react-ui         MF remote UI (vite + @module-federation/vite)    ║
+║    react-ui         Self-contained SPA (vite + @vitejs/plugin-react) ║
 ║    pulumi           Infrastructure (archipelago.pulumi)              ║
 ║                                                                      ║
 ║  Example (all modules — default when -PsubModules omitted):         ║

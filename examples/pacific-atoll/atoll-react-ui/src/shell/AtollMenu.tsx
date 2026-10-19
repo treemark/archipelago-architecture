@@ -5,11 +5,11 @@
 // nav: the menu walks the BFF's `GET /api/atoll/remotes`
 // manifest and renders one `<NavLink>` per hosted island.
 //
-// Pass B of the data-driven shell extraction plan replaces
-// the local `loadIslands` module-scope cache with the
-// lib's `useIslandsState()` hook. The component still
-// owns the render-time shell of "loading | error | ready";
-// only the loader moved to the lib.
+// Pass B of the data-driven shell extraction plan moves
+// the manifest-cache loader out of the consumer and into
+// the lib (`useIslandsState()` in `core/react/atoll/`). The
+// component still owns the render-time shell of "loading |
+// error | ready"; only the loader moved to the lib.
 //
 // Per the slim-frontend rule (master plan
 // `pacific-atoll-example.md` §"Why pacific-atoll stays

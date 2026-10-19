@@ -62,8 +62,8 @@ immediately.
 Use **stable identifiers** instead:
 
 - **Method names**: `MeController.me()`, `AuthenticationFilter.doFilterInternal(...)`
-- **Class / type names**: `RemoteMountProps`, `RouteRegistry`, `PacificAtollExampleApplication`
-- **File paths**: `core/react/atoll/src/federation-shared.ts`
+- **Class / type names**: `IslandMountProps`, `RouteRegistry`, `PacificAtollExampleApplication`
+- **File paths**: `core/react/atoll/src/AtollIslandsRouter.tsx`
 - **Section headings**: `fundamentals.md §"Functional Organization"`, `atoll-open-questions.md §3 (Nx workspace location)`
 - **Named anchors** where they exist (most Markdown renderers generate them from headings)
 

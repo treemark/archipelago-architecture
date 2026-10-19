@@ -9,7 +9,7 @@ archipelago-architecture/
 ├── core/                        # Foundational library island (no containers)
 │   ├── build.gradle
 │   ├── react/                   # Shared React libraries  (archipelago.react-lib)
-│   │   ├── atoll/               # Atoll-shape federation chrome + slim-frontend prop types
+│   │   ├── atoll/               # Atoll-shape iframe-mount chrome + BFF-manifest-driven registry
 │   │   ├── form/                # Reusable form components
 │   │   ├── pagination/          # Reusable pagination components
 │   │   └── routing/             # Cross-cutting router-integration contracts

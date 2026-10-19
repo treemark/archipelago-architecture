@@ -4,20 +4,16 @@
 // horizontal concern) and provides the atoll-specific
 // routes.
 //
-// Today's table has two entries: the `Landing` component
-// at `/` and the `/seashell/*` iframe mount. Pass B of
-// the data-driven shell extraction plan imports
-// `<IslandMount>` and `<IslandRegistryBoundary>` from
-// `core/react/atoll/` instead of `./`. The hand-coded
-// `/seashell/*` entry remains; Pass A drops it and
-// rewires `main.tsx` to use `<AtollIslandsRouter>` as
-// the layout child-route catch-all.
+// Today's table has one entry: the `Landing` component
+// at `/`. Hosted-island routes are NOT listed here —
+// Pass A of the data-driven shell extraction plan
+// rewires `main.tsx` to render `<AtollIslandsRouter>`
+// inside `<IslandRegistryBoundary>` as an unmatched
+// catch-all child of the layout, fed by the BFF's
+// `/api/atoll/remotes` manifest at runtime. The static
+// table is now the atoll's only per-atoll route.
 
 import type { RouteEntry } from 'archipelago-architecture-core-react-routing';
-import {
-    IslandMount,
-    IslandRegistryBoundary,
-} from 'archipelago-architecture-core-react-atoll';
 import { Landing } from './Landing';
 
 export const RouteRegistry: ReadonlyArray<RouteEntry> = [
@@ -25,17 +21,5 @@ export const RouteRegistry: ReadonlyArray<RouteEntry> = [
         path: '/',
         element: Landing,
         label: 'Home',
-    },
-    {
-        path: '/seashell/*',
-        element: () => (
-            <IslandRegistryBoundary>
-                <IslandMount
-                    id="seashellIsland"
-                    baseUrl="http://localhost:5173/"
-                />
-            </IslandRegistryBoundary>
-        ),
-        label: 'Seashell island',
     },
 ];

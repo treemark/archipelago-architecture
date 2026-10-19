@@ -28,18 +28,15 @@ examples/pacific-atoll/
 │   ├── vite.config.ts
 │   ├── index.html
 │   ├── pnpm-workspace.yaml
-│   ├── remotes.json                 (empty; Session 4 adds seashell-island)
+│   ├── remotes.json                 (empty; Session 4 addendum deferred — chrome routes are now BFF-manifest driven)
 │   └── src/
-│       ├── main.tsx                 (BrowserRouter + Routes + ShellFrame + RouteRegistry)
+│       ├── main.tsx                 (BrowserRouter + Routes + ShellFrame + RouteRegistry + <AtollIslandsRouter> catch-all)
 │       ├── styles.css               (chrome styling)
-│       ├── shell/                   (chrome concretions — Session 3)
+│       ├── shell/                   (chrome concretions — Session 3, refined through Sessions 3+6 → K.1 → L → M → N)
 │       │   ├── ShellFrame.tsx
 │       │   ├── Landing.tsx
 │       │   ├── RouteRegistry.tsx
-│       │   ├── RemoteRegistry.ts
-│       │   ├── RemoteMount.tsx
-│       │   ├── RemoteError.tsx
-│       │   └── ErrorBoundary.tsx
+│       │   └── AtollMenu.tsx
 │       └── api/generated/          (empty — Session 7 wires the spec consumer)
 └── atoll-spring-service/           (atoll BFF — id 'archipelago.spring-service' + 'archipelago.spring-service-openapi')
     ├── README.md
@@ -59,16 +56,19 @@ of
 in place; the SPA's `src/main.tsx` wraps the mount in a
 `BrowserRouter` + `ShellFrame` chrome; the BFF has no
 controllers yet; the framework-level routing chrome is in
-`core/react/routing/`; the atoll-shape federation chrome
-(`RemoteMount`, `RemoteRegistry`, slim-frontend prop types,
-the canonical `federationShared` map) is in
-`core/react/atoll/`. Subsequent sessions layer on the
-real concerns:
+`core/react/routing/`; the atoll-shape iframe-mount + BFF-
+manifest-driven shell extracts are in `core/react/atoll/`
+(`<IslandMount>` + `<IslandRegistryBoundary>` +
+`<AtollIslandsRouter>` + `useIslands()` + slim-frontend
+prop types). Sessions K.1, L, M (Pass A + Pass B) and N
+(Pass C) of the federation-pivot chain landed 2026-10-19.
+
+Subsequent sessions layer on the real concerns:
 
 - ~~Session 2: `core/react/routing/` library~~ (landed)
 - ~~Session 3: SPA wraps the mount in a router outlet (consumes `core/react/routing`)~~ (landed; combined with Session 6)
-- ~~Session 6: `core/react/atoll/` library~~ (landed; combined with Session 3)
-- Session 4: seashell-island mounts as the first hosted remote (gated on Session B of the prior chain)
+- ~~Session 6: `core/react/atoll/` library~~ (landed; combined with Session 3, then refined through Sessions K.1 → L → M → N)
+- ~~Session C of the prior chain: BFF-discovery consolidation~~ (landed Sessions C → M → N)
 - Session 5: `core/spring/atoll/` library
 - Session 7: BFF consumes the BFF libraries
 - Session 8: `core/spring/authentication` exposes `/api/auth/**`

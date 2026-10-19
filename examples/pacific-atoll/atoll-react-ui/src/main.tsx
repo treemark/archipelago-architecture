@@ -7,16 +7,27 @@
 //     `element` is `<ShellFrame />` (the chrome layout).
 //   - iterate the host's `RouteRegistry` for the inner
 //     routes. Today's `RouteRegistry` has one entry
-//     (the `Landing` at `/`); Session 4 adds the
-//     `/seashell/*` federation mount.
+//     (the `Landing` at `/`).
+//
+// Pass A of the data-driven shell extraction plan
+// rewires this file: atoll-host routes are NOT listed
+// in `RouteRegistry` hand-by-hand; instead, an
+// unmatched catch-all child <Route path="/*"> wraps
+// <IslandRegistryBoundary><AtollIslandsRouter /></
+//  IslandRegistryBoundary> as the LAST child of the
+// layout <Route>. The <AtollIslandsRouter> feeds the
+// BFF's /api/atoll/remotes manifest into react-router-
+// dom's useRoutes(...), so adding a new hosted island
+// requires only an artifact rebuild — no SPA-side
+// route-table edit.
 //
 // The `RouteEntry` shape (the per-row contract) is
 // imported from `core/react/routing/` — the framework-
-// level routing chrome. The atoll-shape federation
-// chrome (consumed by `IslandMount.tsx` for the atoll's
-// iframe-mount boundary) is in
-// `core/react/atoll/`. The two libs are siblings; the
-// concrete route table and chrome live here in
+// level routing chrome. The atoll-shape iframe-mount
+// chrome (<IslandMount>, <IslandRegistryBoundary>,
+// <AtollIslandsRouter>) is in `core/react/atoll/`. The
+// two libs are siblings; the concrete route table and
+// the BFF-driven child catch-all live here in
 // pacific-atoll.
 //
 // See `dev-log/atoll/pacific-atoll-example.md` §"What
@@ -25,6 +36,10 @@
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { BrowserRouter, Route, Routes } from 'react-router-dom';
+import {
+    AtollIslandsRouter,
+    IslandRegistryBoundary,
+} from 'archipelago-architecture-core-react-atoll';
 import { ShellFrame } from './shell/ShellFrame';
 import { RouteRegistry } from './shell/RouteRegistry';
 import './styles.css';
@@ -48,6 +63,14 @@ createRoot(mountNode).render(
                             element={<r.element />}
                         />
                     ))}
+                    <Route
+                        path="/*"
+                        element={
+                            <IslandRegistryBoundary>
+                                <AtollIslandsRouter />
+                            </IslandRegistryBoundary>
+                        }
+                    />
                 </Route>
             </Routes>
         </BrowserRouter>

@@ -1,13 +1,14 @@
-# Pacific-atoll Session M — shell extraction to `core/react/atoll/` — Pass B of the data-driven shell extraction plan
+# Pacific-atoll Session M — shell extraction to `core/react/atoll/` — Pass A + Pass B of the data-driven shell extraction plan
 
 ## Status
 
-In progress. Pass B landed per
+Pass A + Pass B landed per
 [`atoll-data-driven-shell-extraction-plan.md`](atoll-data-driven-shell-extraction-plan.md).
-Build green; click-through deferred to Pass A (the
-data-driven router only routes when manifest is
-populated; the static `/seashell/*` entry remains
-for now — Pass A deletes it).
+Build green; browser click-through deferred (the
+data-driven router only routes when the BFF manifest
+is populated; the static `/seashell/*` entry is
+gone — Pass A deletes it. Pass C is the only
+remaining pass).
 
 ## Summary
 
@@ -44,6 +45,43 @@ green because the static `/seashell/*` entry in
 `core/react/atoll/` instead of `./`. Per Pass A's
 plan, that hand-coded entry is removed in the next
 session.
+
+Pass A lands in this same session-of-record. The
+hand-coded `/seashell/*` row in pac-atoll's
+`RouteRegistry` is dropped; per-island routing is
+now 100% BFF-manifest-driven. The SPA's `main.tsx`
+adds an unmatched catch-all child
+`<Route path="/*">` to the layout, wrapping
+`<IslandRegistryBoundary><AtollIslandsRouter /></
+IslandRegistryBoundary>`. The boundary ensures
+the manifest is populated before the iframe mounts;
+on a cold direct nav to `/seashell/...`, the
+`.atoll-remote-skeleton` "Loading islands…" surface
+shows until the cache resolves, then the matching
+manifest row's `<IslandMount id={...} baseUrl={...} />`
+renders inside the chrome. The build is green at
+each layer:
+
+- `:core:react:atoll:buildReactLib` + `:assemble` —
+  BUILD SUCCESSFUL (the lib changes didn't change;
+  Pass B is still the surface contract for Pass A).
+- `:core:react:routing:assemble` — BUILD SUCCESSFUL
+  (the sibling lib the plan does not touch).
+- `:examples:pacific-atoll:atoll-react-ui:pnpmBuild`
+  (`tsc`) + `:buildReact` (Vite production) +
+  `:assemble` — BUILD SUCCESSFUL (Pass A's only
+  consumer-side changes; the catch-all + the
+  RouteRegistry trim type-check + bundle cleanly).
+- `:examples:pacific-atoll:atoll-spring-service:
+  assemble` — BUILD SUCCESSFUL (no BFF changes for
+  Pass A; sanity-rebuilt).
+
+Adding a new hosted island now requires ONLY an
+artifact rebuild — no SPA-side `RouteRegistry.tsx`
+edit, no `main.tsx` edit. The BFF's
+`GET /api/atoll/remotes` is the single source of
+truth for the runtime route table, the menu, and
+the iframe-mount base-URL parameter.
 
 ## Act-mode steps (chronological)
 
@@ -141,7 +179,7 @@ Updated:
   equivalents. The static `'/seashell/*'` entry
   stays for now (Pass A deletes it).
 
-### Step 7 — Verification
+### Step 7 — Verification (Pass B)
 
 - `./gradlew :core:react:atoll:{pnpmInstall,
   buildReactLib, assemble}` — `BUILD SUCCESSFUL`.
@@ -152,17 +190,112 @@ Updated:
   `/seashell/*` entry's lib import is verified by
   the build green).
 
+### Step 8 — Pass A: data-driven routing rewire in pac-atoll
+
+Drop the static `/seashell/*` row from
+`RouteRegistry.tsx`. The pre-Pass-A entry imported
+`<IslandMount>` and `<IslandRegistryBoundary>` from
+the lib (per Pass B); post-Pass-A the file imports
+only `RouteEntry` from the routing lib + `Landing`
+from `./Landing`. The new
+`<IslandRegistryBoundary><AtollIslandsRouter /></
+IslandRegistryBoundary>` lives in `main.tsx` as the
+LAST child of the layout `<Route>`, with `path="/*"`
+so it matches every URL that does NOT match
+`RouteRegistry`'s `Landing`-at-`/` row.
+
+Rewrite `main.tsx`:
+
+- Add imports for `AtollIslandsRouter` +
+  `IslandRegistryBoundary` from
+  `archipelago-architecture-core-react-atoll`.
+- Add a `<Route path="/*" element={...}>` as the
+  LAST child of the layout `<Route>`. The
+  `RouteRegistry.map(...)` loop stays for the
+  static `Landing` entry; the catch-all comes after.
+
+Order matters in react-router-dom v6: a more-specific
+match wins. Landing matches `/` exactly (no `/*`
+suffix); the catch-all matches everything else. The
+two coexist as siblings of the layout.
+
+The atoll-react-ui `README.md` `## Layout` block
+gets a structural rewrite: the seven stale
+federation-era file references (`islands.ts`,
+`RemoteRegistry.ts`, `RemoteRegistryBoundary.tsx`,
+`RemoteMount.tsx`, `RemoteError.tsx`,
+`ErrorBoundary.tsx`, `IslandRegistry.ts` — all
+seven deleted by Pass B) are dropped; only the four
+remaining shell files (`ShellFrame.tsx`,
+`Landing.tsx`, `RouteRegistry.tsx`, `AtollMenu.tsx`)
+are listed. `main.tsx`'s line description gains the
+`<AtollIslandsRouter>` catch-all mention; the
+`package.json` line drops its now-stale
+`@module-federation/runtime` mention; the
+`vite.config.ts` line drops its "canonical
+federationShared is consumed by islands" mention
+(replaced by "iframe-mount chrome is the coupling
+seam"). The "Sessions 1, 2, 3, 4, 6, and C status"
+blurb at the top of the README rewrites the "two
+entries today" sentence to reflect the catch-all
+wiring. Other stale paragraphs (`## Why no
+federation mounts yet`, the "See also" lineage
+references) are left for Pass C / a follow-up doc-
+housekeeping session — out of strict Layout-block
+scope.
+
+### Step 9 — Verification (Pass A)
+
+- `./gradlew :examples:pacific-atoll:atoll-react-ui:
+  {pnpmInstall, pnpmBuild, buildReact, assemble}` —
+  `BUILD SUCCESSFUL`. `pnpmBuild` (= `tsc`)
+  validates the `main.tsx` rewire + the
+  `RouteRegistry.tsx` trim type-check cleanly;
+  `buildReact` (= `vite build`) bundles the
+  catch-all + boundary + router JSX without a
+  missing-export error.
+- `./gradlew :core:react:atoll:{buildReactLib,
+  assemble}` — `BUILD SUCCESSFUL`. The lib's
+  Pass-A-facing exports (`AtollIslandsRouter`,
+  `IslandRegistryBoundary`) are unchanged from
+  Pass B; the consumer now reaches them.
+- `./gradlew :core:react:routing:assemble` —
+  `BUILD SUCCESSFUL` (sibling lib the plan does
+  not touch).
+- `./gradlew :examples:pacific-atoll:atoll-spring-
+  service:assemble` — `BUILD SUCCESSFUL` (no BFF
+  changes for Pass A; sanity-rebuilt).
+- `grep -rn 'loadIslands' core/react/atoll/src/
+  examples/` — zero source-side hits. Three
+  historical-comment mentions remain
+  (`useIslands.ts`'s file header, `IslandRegistry-
+  Boundary.tsx`'s header, `AtollMenu.tsx`'s header)
+  — those describe the rename for future readers,
+  not actual declarations; in-scope to keep.
+  `examples/pacific-atoll/atoll-react-ui/dist/`
+  has stale build artifacts from prior
+  build cycles; they get regenerated on the next
+  build and are not source.
+- `grep -n '/seashell/\*' examples/pacific-atoll/
+  atoll-react-ui/src/shell/RouteRegistry.tsx` —
+  zero hits (Pass A rewires correct).
+- `grep -n 'AtollIslandsRouter\|IslandRegistry-
+  Boundary' examples/pacific-atoll/atoll-react-ui/
+  src/main.tsx` — six hits (line 16–17 in header,
+  27–28 in header, 40–41 import, 69–71 JSX).
+  Confirmed.
+
+Browser click-through (Vite `:5174` + BFF `:8090` +
+seashell-island `:5173`) is **deferred** pending
+user wanting to dev-run three services. The build-
+green + grep checks are the testable surface for
+this act-mode session; the click-through is the
+Session M-style end-of-session smoke test the user
+runs before declaring the lock-in complete.
+
 ## Recommended next steps
 
-1. **Pass A** — drop the hand-coded `/seashell/*`
-   entry from `RouteRegistry.tsx`; rewire
-   `main.tsx` to use
-   `<Route path="/*" element={<IslandRegistryBoundary>
-   <AtollIslandsRouter />
-   </IslandRegistryBoundary>}>` as the layout
-   child-route catch-all. Click-through verifies
-   the data-driven route registration.
-2. **Pass C** — federation cleanup: drop
+1. **Pass C** — federation cleanup: drop
    `RemoteEntry` / `RemoteRegistry` /
    `RemoteMountProps` from `types.ts`; delete
    `federation-shared.ts`; drop the
@@ -170,13 +303,20 @@ Updated:
    drop the `ScaffoldIslandPlugin.groovy`
    `@module-federation/vite` block; clean
    `core/react/atoll/README.md` deprecation-history.
+2. **README sync** — `examples/pacific-atoll/atoll-
+   react-ui/README.md` `## Why no federation mounts
+   yet` section is now stale (Pass A + Pass B did
+   the federation plumbing that section described
+   as "future work"). Pass C's deprecation-history
+   sweep is the natural moment to rewrite it.
 3. **Vitest suite** — deferred per
    `atoll-data-driven-shell-extraction-plan.md`
    §Resolutions. Once the lib surface stabilises
    (after Pass C), add a vitest suite for
    `<IslandMount>`, `<ErrorFallback>` (=
    `<ErrorBoundary>` + `<ErrorSurface>`),
-   `<IslandRegistryBoundary>`, and `useIslands`.
+   `<IslandRegistryBoundary>`, `<AtollIslandsRouter>`,
+   and `useIslands`.
 
 ## Change log
 
@@ -203,3 +343,9 @@ Updated:
 | `examples/pacific-atoll/atoll-react-ui/src/shell/islands.ts` | 2026-10-19 19:00 | Deleted. |
 | `examples/pacific-atoll/atoll-react-ui/src/shell/AtollMenu.tsx` | 2026-10-19 19:00 | Import `useIslandsState` + `IslandDescriptor` from `archipelago-architecture-core-react-atoll`. Switch from `useEffect` + `useState` to `useIslandsState()`. |
 | `examples/pacific-atoll/atoll-react-ui/src/shell/RouteRegistry.tsx` | 2026-10-19 19:00 | Import `IslandMount` + `IslandRegistryBoundary` from `archipelago-architecture-core-react-atoll`. Hand-coded `/seashell/*` entry remains (Pass A deletes). |
+| `dev-log/atoll/pacific-atoll-session-M-shell-extraction.md` | 2026-10-19 18:55 | Pass A landed. Status § flipped from "Pass B landed; Pass A + C pending" to "Pass A + Pass B landed; Pass C pending". Summary appends Pass A narrative (route-table trim + main.tsx catch-all + README Layout block rewrite + build-green verification). Step 8 (Pass A source edits) + Step 9 (Pass A verification) added to "Act-mode steps (chronological)". Recommended next steps flipped: Pass A removed; Pass C becomes #1; README sync (for the now-stale `## Why no federation mounts yet` paragraph) becomes #2; Vitest suite is #3. Change-log gains Pass A rows below. |
+| `dev-log/atoll/atoll-data-driven-shell-extraction-plan.md` | 2026-10-19 18:55 | Status § flipped from "Pass B landed; Pass A + C pending" to "Pass B + Pass A landed; Pass C pending". |
+| `dev-log/atoll/README.md` | 2026-10-19 18:55 | Session M chronology entry extended with the Pass A landing line (Pass A in the same session-of-record; Pass C is the next act-mode pass). |
+| `examples/pacific-atoll/atoll-react-ui/src/shell/RouteRegistry.tsx` | 2026-10-19 18:55 | Pass A: drop `/seashell/*` entry. Drop the `IslandMount` + `IslandRegistryBoundary` lib imports (no longer needed; the boundary + router now live in main.tsx). The file is now 25 lines (was 41 lines); comment-block updated to reflect the new "one entry: Landing at /, hosted islands routed by AtollIslandsRouter in main.tsx" reality. |
+| `examples/pacific-atoll/atoll-react-ui/src/main.tsx` | 2026-10-19 18:55 | Pass A: import `AtollIslandsRouter` + `IslandRegistryBoundary` from `archipelago-architecture-core-react-atoll`. Add a `<Route path="/*" element={<IslandRegistryBoundary><AtollIslandsRouter /></IslandRegistryBoundary>} />` as the LAST child of the layout `<Route>`. Header comment block updated to describe Pass A's role. File is now ~73 lines (was 54). |
+| `examples/pacific-atoll/atoll-react-ui/README.md` | 2026-10-19 18:55 | Pass A: rewrite `## Layout` block to drop the seven stale federation-era file references (`islands.ts`, `RemoteRegistry.ts`, `RemoteRegistryBoundary.tsx`, `RemoteMount.tsx`, `RemoteError.tsx`, `ErrorBoundary.tsx`, `IslandRegistry.ts` — all deleted by Pass B). Only the four surviving shell files (`ShellFrame.tsx`, `Landing.tsx`, `RouteRegistry.tsx`, `AtollMenu.tsx`) are listed. `main.tsx` line description gains the catch-all `<AtollIslandsRouter>` mention. `package.json` line drops `@module-federation/runtime` mention. `vite.config.ts` line drops "canonical federationShared is consumed by islands" (replaced by "iframe-mount chrome is the coupling seam"). "Sessions" status blurb rewrites "two entries today" → "one entry today (Landing at /) … wired through <AtollIslandsRouter>" reflecting the new runtime route-table source. |

@@ -9,10 +9,6 @@
         ".": {
             "types": "./src/index.ts",
             "default": "./src/index.ts"
-        },
-        "./federation-shared": {
-            "types": "./src/federation-shared.ts",
-            "default": "./src/federation-shared.ts"
         }
     },
     "scripts": {

@@ -126,9 +126,10 @@ acceptance criterion for the principle.
 **Framework opinion.** At both the SPA tier and the BFF
 tier, islands should be free to consume shared horizontal-
 feature libraries at the version each island pins. Centralized
-version-sync mechanisms (Module Federation's `federationShared`
-map, a monorepo whose `package-lock.yaml` pins every workspace's
-React, a single shared-config object) force every consumer into
+version-sync mechanisms (a federation runtime's
+shared-singleton map, a monorepo whose `package-lock.yaml`
+pins every workspace's React, a single shared-config object)
+force every consumer into
 one version pair and turn a library update into a multi-island
 coordinated migration. The framework prefers mechanisms that
 let each island pin its own versions and distribute *types*,
