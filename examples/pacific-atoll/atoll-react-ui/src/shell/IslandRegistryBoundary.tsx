@@ -1,9 +1,8 @@
-// RemoteRegistryBoundary.tsx — pacific-atoll's
-// atoll-registry loading boundary. Wraps federation-mount
-// call sites in `RouteRegistry.tsx` so the federation
-// chrome can rely on `findRemote(...)` returning a real
-// entry (the `islands.ts` cache is populated by the
-// time `<RemoteMount>` renders).
+// IslandRegistryBoundary.tsx — pacific-atoll's
+// atoll-registry loading boundary. Wraps iframe-mount
+// call sites in `RouteRegistry.tsx` so the iframe-mount
+// chrome can rely on `islands.ts`'s cache being
+// populated by the time `<IslandMount>` renders.
 //
 // Per the slim-frontend rule (master plan
 // `dev-log/atoll/pacific-atoll-example.md` §"Why
@@ -31,6 +30,11 @@
 // Once the cache is populated, the boundary never
 // re-fetches (the `islands.ts` module-scope cache
 // outlives the boundary across navigations).
+//
+// Session K.1 (2026-10-19) renamed the file and the
+// export from the prior federation-chrome surface to
+// the iframe-mount surface (iframe path rename via
+// `git mv` preserves history).
 
 import { useEffect, useState, type ReactNode } from 'react';
 import { loadIslands } from './islands';
@@ -41,7 +45,7 @@ type LoadState =
     | { kind: 'ready' }
     | { kind: 'error'; message: string };
 
-export function RemoteRegistryBoundary({
+export function IslandRegistryBoundary({
     children,
 }: {
     children: ReactNode;

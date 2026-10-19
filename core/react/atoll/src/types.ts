@@ -6,15 +6,20 @@
 // §"library vs implementation"). The framework's
 // strong-typing + decoupled-code values push the
 // atoll-shape horizontal concerns into a library, while
-// the per-consumer concretions (the concrete
-// `RemoteRegistry`, the `<RemoteMount>` implementation, the
+// the per-consumer concretions (the concrete atoll-shape
+// iframe-mount implementation, the chrome's
 // `<AlertsStrip />` / `<ProfileBadge />` / `<TopNav />`
 // components) stay in the consumer (pacific-atoll today)
 // until a second atoll appears.
+
+import type { ComponentType, ReactElement } from 'react';
 //
 // Exports (the atoll-shape public surface):
 //   * `RemoteMountProps` — the `<RemoteMount>` runtime
 //                          resolver's props shape.
+//   * `IslandMountProps` — the `<IslandMount>` iframe
+//                          mount's props shape (additive
+//                          in K.1 — see Session J lines 38-58).
 //   * `RemoteEntry`      — one row of the host's
 //                          `RemoteRegistry`.
 //   * `RemoteRegistry`   — the host's `RemoteRegistry` type
@@ -83,6 +88,49 @@
 export interface RemoteMountProps {
     remoteName: string;
     exposedModule: string;
+}
+
+/**
+ * The `<IslandMount>` iframe mount's props (additive per
+ * Session K.1; see
+ * `dev-log/atoll/pacific-atoll-session-K1-iframe-mount-swap.md`
+ * Step 3). The full props shape is verbatim from Session J
+ * lines 38-58.
+ *
+ * - `id`        — consumer-facing identifier; matches a row
+ *                 in the host's `RouteRegistry` (e.g.
+ *                 `'seashellIsland'`).
+ * - `baseUrl`   — the island's page URL; `src` of the iframe.
+ * - `sandbox`   — sandbox tokens override; defaults to
+ *                 `['allow-scripts', 'allow-same-origin']`
+ *                 (no top-navigation, no popups). The
+ *                 consumer-side `<IslandMount>` reads these
+ *                 with its own narrower
+ *                 `ReadonlyArray<IframeSandboxToken>` type
+ *                 (K.1 ships the sandbox-token type
+ *                 alongside the consumer-side component;
+ *                 future-session direction is to land it
+ *                 in the lib).
+ * - `loading`   — loading placeholder; defaults to an
+ *                 `atoll-island-skeleton` div with "Loading…".
+ *                 Accepts a component type or a JSX element.
+ * - `fallback`  — error fallback; defaults to `<RemoteError>`
+ *                 with retry. The component takes an `Error`
+ *                 and a `retry` callback.
+ * - `routeKey`  — optional `routeKey` reserved for future
+ *                 cross-island navigate plumbing; undefined
+ *                 today (no postMessage nav in MVP). Reserved
+ *                 on the prop surface so `<RouteRegistry>` can
+ *                 pass one without a follow-on breaking change.
+ *                 Bound to `<iframe key={routeKey ?? id}>`.
+ */
+export interface IslandMountProps {
+    id: string;
+    baseUrl: string;
+    sandbox?: ReadonlyArray<string>;
+    loading?: ComponentType | ReactElement;
+    fallback?: ComponentType<{ error: Error; retry: () => void }>;
+    routeKey?: string;
 }
 
 /**

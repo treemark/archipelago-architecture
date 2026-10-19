@@ -1075,3 +1075,89 @@ the next Recommended-next-step.
 clean). The durable vite.config.ts change is outstanding
 and is the Session G follow-up.
 
+---
+
+## 23. Seashell-island `<iframe>`-mount click-through verification (Session H dependent) — **TBD user click-through**
+
+**Question:** Session H's react-dom/client ESM fix
+landed (Vite pre-bundle now transpiles the named
+`createRoot` import). The user's browser-verification
+step ("hit the URL with the running atoll + BFF") has
+not yet been confirmed.
+
+**Status:** The fix is mechanical (one Vite config
+edit). Click-through verification (browser
+runs successfully, no console errors) is the
+acceptance signal. Independent of the coupling-
+mechanism pivot in Sessions I/J/K.1.
+
+---
+
+## 24. Atoll/island coupling-mechanism migration (Module Federation → iframe/web-component) — **RESOLVED 2026-10-19 by Session L**
+
+**Question:** The MVP coupling-mechanism is now
+iframe-mount (per the framework value "Library version
+drift over central pinning" added to
+[`documentation/architecture/fundamentals.md`](../../documentation/architecture/fundamentals.md) §"Framework values" 2026-10-19). The follow-on
+question was whether the host-side iframe-mount pivot
+(Session K.1) would leave the seashell-island side
+with a federation plugin that became inert at
+runtime.
+
+**Answer:** Yes. After Session K.1, the atoll (5174)
+renders `<iframe src="http://localhost:5173/">`, and
+the seashell's SPA inside that iframe has *no
+federation runtime in scope*. The
+`@module-federation/vite` plugin's source rewrite
+turns `react/jsx-runtime` imports into
+`import 'virtual:mf:…__loadShare__…'`, which esbuild
+preserves verbatim into the seashell's pre-bundle
+chunks. At runtime, with no federation runtime to
+resolve the virtual, `_jsx37` resolves to `undefined`
+and the first MUI render throws
+`TypeError: _jsx37 is not a function` — the exact
+layer-5 RUNTIME-001 surface on the seashell side.
+
+**Audit (in-repo, no external importers):**
+
+- `grep -rn 'remoteEntry.js'` — only JSDoc / doc
+  references and `ScaffoldIslandPlugin.groovy`
+  template strings; the only active code-level
+  importer was seashell's `vite.config.ts`. Now
+  dropped.
+- `grep` for `federationShared` and
+  `@module-federation/*` across
+  `examples/seashell-island/react-ui/src` — zero
+  hits. The seashell-side federation plumbing was
+  purely vite-config-time.
+
+**Resolution:** Session L (2026-10-19) — drop the
+federation plugin from seashell's `vite.config.ts`,
+drop both `@module-federation/*` deps from
+`examples/seashell-island/react-ui/package.json`,
+regenerate the lockfile, replace
+`core/react/atoll/src/federation-shared.ts` body with
+the Session J deprecation stub (`export {};`),
+update `core/react/atoll/README.md` and
+`core/react/atoll/src/index.ts`.
+
+**Why this lands now and not as Session L's
+"planned post-K.2" pass:** Session L was sequenced
+after K.2 in Session J's recommendation, but the
+bug surfaces immediately after K.1's iframe-mount
+pivot. Advancing L ahead of K.2 is safe because K.2
+(public-API rename) does not depend on the
+federation plugin.
+
+**Out of scope for L (deferred):**
+`ScaffoldIslandPlugin.groovy` template strings still
+emit the federation plugin block for new islands;
+retemplating the scaffold to skip the federation
+plugin by default is a follow-up session. New islands
+should still go through iframe-mount when the
+coupling-mechanism decision is "iframe".
+
+**Resolved in:**
+[`pacific-atoll-session-L-federation-plugin-removal.md`](pacific-atoll-session-L-federation-plugin-removal.md)
+(2026-10-19, in progress).
+

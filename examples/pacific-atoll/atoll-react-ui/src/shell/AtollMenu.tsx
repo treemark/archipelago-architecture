@@ -9,14 +9,14 @@
 // `/api/**` to the running BFF (`:8090`), so the fetch
 // is a same-origin call.
 //
-// Session C unifies the menu and the federation chrome
+// Session C unifies the menu and the iframe-mount chrome
 // onto a single BFF loader: the local fetch + module-scope
 // cache + IslandDescriptor interface are dropped in favor
 // of `loadIslands()` from `islands.ts`. Both consumers
 // share one module-scope cache — cold-load / direct-
 // navigation to `/seashell/*` works because
-// `<RemoteRegistryBoundary>` awaits the same cache before
-// rendering `<RemoteMount>`.
+// `<IslandRegistryBoundary>` awaits the same cache before
+// rendering `<IslandMount>`.
 //
 // Per the slim-frontend rule (master plan
 // `pacific-atoll-example.md` §"Why pacific-atoll stays
@@ -84,7 +84,7 @@ export function AtollMenu() {
         <nav className="atoll-menu" aria-label="Atoll menu">
             {islands.map((island) => (
                 <NavLink
-                    key={island.name}
+                    key={island.id}
                     to={island.pathPrefix}
                     className="atoll-menu__link"
                 >

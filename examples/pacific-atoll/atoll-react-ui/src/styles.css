@@ -3,7 +3,7 @@
    in `examples/seashell-island/react-ui/src/styles.css`
    (light theme, system fonts, single-column layout). The
    classes are stable; consumer code (e.g.,
-   `Landing.tsx`, `ShellFrame.tsx`, `RemoteMount.tsx`)
+   `Landing.tsx`, `ShellFrame.tsx`, `IslandMount.tsx`)
    references them by name. */
 
 :root {
@@ -128,6 +128,20 @@ body {
     color: var(--atoll-muted);
     font-style: italic;
     padding: 1rem;
+}
+
+.atoll-island-skeleton {
+    color: var(--atoll-muted);
+    font-style: italic;
+    padding: 1rem;
+}
+
+.atoll-island-frame {
+    display: block;
+    width: 100%;
+    height: calc(100vh - 8rem);
+    border: 0;
+    border-top: 1px solid var(--atoll-border);
 }
 
 .atoll-remote-error {

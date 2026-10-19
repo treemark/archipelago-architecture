@@ -6,28 +6,14 @@
 // federation chrome (consumed from `core/react/atoll/`).
 // The canonical `federationShared` map lives in
 // `core/react/atoll/src/federation-shared.ts` (Q15
-// close-out). The SPA's `RemoteRegistry` populator is
-// the BFF's `GET /api/atoll/remotes` endpoint, fetched
-// at runtime by `src/shell/islands.ts` (Session C,
-// 2026-10-07). The earlier dev `remotes.json` source is
-// removed in the same pass — the Vite `/api` proxy makes
-// a single BFF source serve both dev and production
-// without env-switching. The future production SSM path
-// (still pending) replaces the BFF's YAML binder behind
-// the same URL.
-//
-// The host does NOT use `@module-federation/vite` — only
-// islands use the Vite plugin (it declares the
-// `exposes: { ... }` manifest). The host uses
-// `@module-federation/runtime`'s `init`/`loadRemote` for
-// the runtime resolver (see
-// `src/shell/RemoteMount.tsx`). The host's `vite.config.ts`
-// is intentionally just the React plugin; the federation
-// plumbing is in the `RemoteMount` runtime. The
-// `federationShared` map is consumed by **islands**' Vite-
-// plugin `federation({ shared: federationShared })` calls
-// (Session B for seashell-island, when it lands) — not by
-// the host.
+// close-out). Seashell-island keeps its `vite.config.ts`
+// federation plugin in K.1 (it's an ESM remote producer;
+// the host is an iframe consumer); Session L audits and
+// removes it after grep-verifying zero importers.
+// `federation-shared.ts` is retained in K.1 (still the
+// canonical map for the island side). The
+// `IslandMount.tsx` chrome reads `<iframe
+// src={baseUrl}>` only; no runtime dep on the module-
 //
 //   - server.port: 5174 (one off seashell-island's 5173,
 //     avoids port clash when both are running — seashell-
@@ -48,17 +34,8 @@
 // Session G (2026-10-19, layer-4 RUNTIME-001 surface).
 // The host's pre-bundle is bounded to its first-party
 // deps via `optimizeDeps.noDiscovery: true` and an
-// explicit `include` list (see config body). The
-// federation runtime's dynamic `import(remoteEntry.js)`
-// is cross-origin so it is never crawled by the host's
-// optimizer — no orphan `_jsx37` slot binding on the
-// host's chunk graph (the layer-4 symptom surfaced as
-// `TypeError: _jsx37 is not a function` on first
-// federation render after a pnpm-lock rotation).
-// Island library choices remain opaque to the atoll;
-// new islands with new chunk-reachable libs require
-// no atoll-side change. Cross-ref
-// dev-log/atoll/pacific-atoll-session-G-mui-data-grid-jsx-runtime.md.
+// explicit `include` list (see config body).
+// Cross-ref dev-log/atoll/pacific-atoll-session-G-mui-data-grid-jsx-runtime.md.
 //
 // Session H (2026-10-19, layer-5 RUNTIME-001 surface).
 // Session G's `noDiscovery + include` shape closed
@@ -119,9 +96,10 @@ export default defineConfig({
     // the browser's strict ESM loader rejects it. The
     // companion `'react-dom'` entry remains because
     // `client.js`'s body does `require('react-dom')`.
-    // Federation dynamic imports
-    // (`import('http://localhost:5173/remoteEntry.js')`)
-    // are cross-origin and excluded by construction.
+    // Session K.1 (2026-10-19) drops the prior federation-
+    // runtime entry: no federation-chunk reaches the
+    // host's optimizer path any more. The iframe-mount
+    // chrome is the new coupling seam.
     optimizeDeps: {
         noDiscovery: true,
         include: [
@@ -131,7 +109,6 @@ export default defineConfig({
             'react/jsx-runtime',
             'react/jsx-dev-runtime',
             'react-router-dom',
-            '@module-federation/runtime',
         ],
     },
 });

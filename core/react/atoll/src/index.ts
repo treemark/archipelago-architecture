@@ -11,6 +11,11 @@
 //                          federation host's chrome
 //                          concretion imports this from
 //                          every remote-mount call site.
+//                          (Additive next to `IslandMountProps`;
+//                          K.2 drops it.)
+//   * `IslandMountProps` — the `<IslandMount>` iframe
+//                          mount's props shape (additive
+//                          in K.1 per Session K.1 Step 4).
 //   * `RemoteEntry`      — one row of the host's
 //                          `RemoteRegistry`.
 //   * `RemoteRegistry`   — the host's `RemoteRegistry` type.
@@ -40,15 +45,17 @@
 //     `examples/pacific-atoll/atoll-react-ui/src/shell/islands.ts`.
 //     The pre-Session-C dev/prod split is collapsed; the
 //     previously-separate dev `remotes.json` is removed.
-//   * The `federationShared` runtime object. It is exported
-//     as a named module export from `./federation-shared`,
-//     not re-exported from this index. Pacific-atoll's
-//     `vite.config.ts` imports it directly:
-//     `import { federationShared } from
-//     'archipelago-architecture-core-react-atoll/federation-shared'`.
+//   * The atoll-shape coupling chrome's *concrete*
+//     implementation. Pacific-atoll's `<IslandMount>` lives
+//     at
+//     `examples/pacific-atoll/atoll-react-ui/src/shell/IslandMount.tsx`
+//     (Session K.1). The lib stays types-only and the
+//     consumer ships the implementation; the type contract
+//     (`IslandMountProps`) is shared.
 
 export type {
     RemoteMountProps,
+    IslandMountProps,
     RemoteEntry,
     RemoteRegistry,
     AlertsStripProps,

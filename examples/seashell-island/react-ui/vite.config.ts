@@ -11,15 +11,33 @@
 // at `/`; the federation manifest is now served from the same
 // port at `/remoteEntry.js`.
 //
+// Session L (2026-10-19): federation plumbing removed. The
+// atoll/island coupling mechanism now goes through
+// `<IslandMount>`'s iframe (`pacific-atoll/atoll-react-ui/`
+// `src/shell/IslandMount.tsx`); the seashell is consumed as a
+// top-level SPA at `http://localhost:5173/`. With no
+// federation runtime in the iframe's browser context, the
+// `@module-federation/vite` plugin's source rewrite
+// (`react/jsx-runtime` → `virtual:mf:…__loadShare__…`) was
+// producing a malformed `_jsx37 is not a function` chunk
+// on the seashell's pre-bundle. Dropping the plugin + the
+// `federationShared` import closes the layer-5 RUNTIME-001
+// surface on the seashell side. `core/react/atoll/src/
+// federation-shared.ts` is replaced with the Session J
+// deprecation stub. Cross-ref
+// dev-log/atoll/pacific-atoll-session-L-federation-plugin-removal.md.
+// The `ScaffoldIslandPlugin.groovy` template strings are out
+// of L's scope; new-island scaffolding retemplating is a
+// future session.
+//
 // Modeled on the `ScaffoldIslandPlugin`'s canonical
 // `vite.config.ts` template (see
 // `build-plugin/src/main/groovy/com/archipelago/plugins/island/ScaffoldIslandPlugin.groovy`).
 //
 // Key choices:
 //   - `server.port: 5173` (matches the docs and saves the
-//     developer one mental step; same port serves both the
-//     standalone UI at `/` and the federation manifest at
-//     `/remoteEntry.js`).
+//     developer one mental step; the same port serves the
+//     standalone UI at `/`).
 //   - `server.host: '127.0.0.1'` (binds to localhost only;
 //     no LAN exposure by default).
 //   - `server.cors: true` (the dev server's own CORS for
@@ -37,49 +55,13 @@
 //   - `build.target: 'es2022'` matches the `tsconfig.json`'s
 //     `target: 'ES2022'` so the Vite build doesn't down-level
 //     to ES5.
-//
-// Federation choices (Session B):
-//   - **Provider scope is `seashell`.** The host's
-//     `RemoteRegistry` uses the consumer-facing name
-//     `seashellIsland` and points at this scope via
-//     `loadRemote('seashell/HomePage')`. Provider scope and
-//     consumer name are kept distinct so pacific-atoll can
-//     rename its consumer alias without renaming the
-//     example's federation namespace.
-//   - **`filename: 'remoteEntry.js'`** — the federation
-//     manifest path. The host's `RemoteRegistry` URL field
-//     points at `${origin}/remoteEntry.js`. Pacific-atoll's
-//     dev `remotes.json` will use
-//     `http://localhost:5173/remoteEntry.js`.
-//   - **`exposes: { './HomePage': ... }`** — one exposed
-//     module today. Adding `./PaginationTableDemo` etc. is a
-//     deliberate follow-up (see
-//     `dev-log/atoll/atoll-pagination-federation-plan.md` §
-//     "Planned changes").
-//   - **`shared: federationShared`** — the canonical map
-//     from `core/react/atoll/src/federation-shared.ts`. MUST
-//     match pacific-atoll's host `init({ shared })` exactly.
-//     The lib is imported via the `link:` package alias
-//     declared in this module's `package.json`; the import
-//     resolves at Vite config-evaluation time (Node, not the
-//     browser) to the lib's source directory.
 
 import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
-import { federation } from '@module-federation/vite';
-import { federationShared } from 'archipelago-architecture-core-react-atoll/federation-shared';
 
 export default defineConfig({
     plugins: [
         react(),
-        federation({
-            name: 'seashell',
-            filename: 'remoteEntry.js',
-            exposes: {
-                './HomePage': './src/HomePage.tsx',
-            },
-            shared: federationShared,
-        }),
     ],
     server: {
         port: 5173,

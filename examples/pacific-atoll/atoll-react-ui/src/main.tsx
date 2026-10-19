@@ -13,8 +13,8 @@
 // The `RouteEntry` shape (the per-row contract) is
 // imported from `core/react/routing/` — the framework-
 // level routing chrome. The atoll-shape federation
-// chrome (consumed by `RemoteMount.tsx` when Session 4
-// adds the seashell-island route) is in
+// chrome (consumed by `IslandMount.tsx` for the atoll's
+// iframe-mount boundary) is in
 // `core/react/atoll/`. The two libs are siblings; the
 // concrete route table and chrome live here in
 // pacific-atoll.

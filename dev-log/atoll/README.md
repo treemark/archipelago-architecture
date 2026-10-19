@@ -484,3 +484,79 @@ scaffolding phase through samples planning.
   migration) is partially closed by this plan and fully
   closes on Session L.
 
+- [`pacific-atoll-session-K1-iframe-mount-swap.md`](pacific-atoll-session-K1-iframe-mount-swap.md)
+  — follow-up (2026-10-19, drafted + green-light decisions
+  locked 2026-10-19 23:55): **plan-of-record** for Session K.1
+  (the first of J's two-pass sequencing; one of two passes —
+  K.2 = JS-side lib-export rename + `RouteRegistry.tsx` consolidation,
+  L = seashell-side audit + plugin removal). The plan records
+  the seven user-side decisions (component location =
+  pacific-atoll's shell directory; caller-side lookup;
+  `routeKey` = React-key-only; `baseUrl` hardcoded in K.1 with
+  future BFF-driven consolidation; hand-written TS mirror K.1
+  with future codegen enhancement; minor bump on
+  `core/react/atoll/`, major bump on `core/spring/atoll/`;
+  `RemoteRegistryBoundary.tsx` → `IslandRegistryBoundary.tsx`
+  in K.1). The user's "this repo is the only consumer" comment
+  collapsed the K.1↔K.2 split on the BFF record's MF-shaped
+  fields (`name`, `scope`, `url`, `exposedModule` drop in K.1
+  itself, not K.2). Fourteen steps grouped into a BFF-side pass
+  (record + YAML), a lib-side pass (additive `IslandMountProps`
+  export), a pacific-atoll shell-directory pass (new
+  `IslandMount.tsx` + `IslandMountSandbox.ts`,
+  `RemoteMount.tsx` delete, `RemoteRegistry.ts` →
+  `IslandRegistry.ts`, `RemoteRegistryBoundary.tsx` →
+  `IslandRegistryBoundary.tsx`, `findRemote` removed, `<RouteRegistry>`
+  callsite swap), and a SPA-side deps pass (drop
+  `@module-federation/runtime` + the `optimizeDeps.include`
+  entry; keep `'react-dom/client'`). Verifies via build +
+  pnpmBuild + curl `/api/atoll/remotes` four-key shape + grep
+  on `RemoteMount|RemoteRegistryBoundary|RemoteRegistry|findRemote`
+  returning zero outside excluded paths + browser click-through
+  on dev path (`:5173` seashell-island + `:8090` BFF + `:5174`
+  pacific-atoll SPA).
+
+- [`pacific-atoll-session-L-federation-plugin-removal.md`](pacific-atoll-session-L-federation-plugin-removal.md)
+  — follow-up (2026-10-19, executed): closing pass of the
+  iframe-mount pivot. K.1 left the seashell-island side with
+  `@module-federation/vite` + `federationShared` in place for
+  "any external MF consumer" (Session I). After K.1 the atoll
+  renders `<iframe src="http://localhost:5173/">`, and the
+  seashell SPA inside that iframe has *no federation runtime in
+  scope* — the plugin's source rewrite (`react/jsx-runtime` →
+  `virtual:mf:…__loadShare__…`) leaked into the seashell's
+  Vite pre-bundle chunks as `_jsx37: undefined`, throwing
+  `TypeError: _jsx37 is not a function` on the first MUI render
+  (the layer-5 RUNTIME-001 surface on the seashell side).
+  Session L's fix: drop the federation plugin from
+  `examples/seashell-island/react-ui/vite.config.ts`; drop
+  `"@module-federation/vite"` from `devDependencies`;
+  regenerate the lockfile (`pnpmInstall` cascaded 12 unique
+  packages out — including `@module-federation/runtime`,
+  `@module-federation/sdk`, `@module-federation/runtime-core`,
+  `@module-federation/error-codes`, `@module-federation/webpack-bundler-runtime`,
+  `@module-federation/dts-plugin`); replace the body of
+  `core/react/atoll/src/federation-shared.ts` with the Session J
+  deprecation stub (10 lines ending in `export {};`); update
+  `core/react/atoll/src/index.ts` JSDoc; rewrite
+  `core/react/atoll/README.md` (`federationShared` reference +
+  tables + sections all updated; deprecated exports retained for
+  K.2); append Q-23 / Q-24 to `atoll-open-questions.md` (Q-24
+  closed by L). Verification:
+  `./gradlew :examples:seashell-island:react-ui:{pnpmInstall, cleanViteDepsCache, pnpmBuild, buildReact}`
+  + `./gradlew :examples:pacific-atoll:atoll-react-ui:{pnpmBuild, buildReact}`
+  all `BUILD SUCCESSFUL`. Click-through confirmed by user
+  2026-10-19 ("the example is working, I can see seashell
+  island inside of pacific atoll"). The archival
+  `core/react/atoll/src/types.ts` `RemoteEntry` /
+  `RemoteRegistry` / `RemoteMountProps` exports are
+  **deliberately retained** through K.2 (the rename + MF-shaped
+  field drop is K.2's work in one commit). The
+  `ScaffoldIslandPlugin.groovy` template strings still emit the
+  federation plugin block for new islands (lines 335, 343, 524,
+  534); retemplating the scaffold is a deferred follow-up
+  session. Per AGENTS.md §git, no `git add` / `git commit` ran
+  in this session — K.1's stagings + Session L's unstaged /
+  untracked files remain in the working tree for the user's
+  commit-shape decision in a future session.
+

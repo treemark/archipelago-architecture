@@ -1,7 +1,9 @@
 // islands.ts — pacific-atoll's hosted-islands manifest
 // loader. The single source of truth for the SPA's two
-// manifest consumers (`<AtollMenu />` and the federation
-// chrome's `findRemote(...)`).
+// manifest consumers (`<AtollMenu />` and the iframe-mount
+// chrome's `findIsland(id)` in
+// `pacific-atoll/atoll-react-ui/src/shell/IslandMount.tsx`'s
+// caller-side lookup semantics).
 //
 // Session C unifies what was previously a dev/prod split
 // (per Q2 in `dev-log/atoll/atoll-open-questions.md`
@@ -16,29 +18,32 @@
 //
 // The BFF serves `IslandDescriptor`-shaped rows from
 // `core/spring/atoll/` (Java record carrying
-// `name`, `scope`, `url`, `exposedModule`, `label`,
-// `pathPrefix`). The federation mount
-// (`<RemoteMount>`) reads only the
-// `name`/`scope`/`url` subset — the other fields are
-// the menu's rendering surface (`label`, `pathPrefix`)
-// and the route's exposed-module reference
-// (`exposedModule`, hard-coded in `RouteRegistry.tsx`).
-// The BFF record carries all six fields anyway because
-// the menu is the same row count.
+// `id`, `baseUrl`, `label`, `pathPrefix`; MVP record
+// per Session J lines 132-141 + 145). The iframe-mount
+// chrome (`<IslandMount>`) takes `id` and `baseUrl` as
+// props directly — the resolved URL comes from
+// `<RouteRegistry>`'s caller-side lookup, not from an
+// internal `find*` call inside `<IslandMount>` (Session
+// K.1 Decision 2). The menu uses `id` for the React key
+// and `label` + `pathPrefix` for the menu link. `baseUrl`
+// is consumed by `<RouteRegistry>` when wrapping
+// `<IslandMount>` in the iframe mount entry; encoded
+// there rather than looked up from this cache at the
+// `<RouteRegistry>` callsite because the atoll's
+// lockfile-of-truth is the BFF, and `RouteRegistry.tsx`
+// hardcodes `baseUrl` for K.1 per Locked Decision 4.
 //
 // The fetch is cached in module scope so the menu and
-// the federation chrome share a single round-trip; per-
+// the iframe-mount chrome share a single round-trip; per-
 // call BFF load only happens once per page load. The
 // in-flight promise dedupes parallel cold-loads (e.g.
 // when the menu's `useEffect` and a cold-load
-// `<RemoteRegistryBoundary>`'s `useEffect` race on
+// `<IslandRegistryBoundary>`'s `useEffect` race on
 // a direct navigation to `/seashell/*`).
 
 export interface IslandDescriptor {
-    name: string;
-    scope: string;
-    url: string;
-    exposedModule: string;
+    id: string;
+    baseUrl: string;
     label: string;
     pathPrefix: string;
 }
@@ -56,7 +61,7 @@ let inFlight: Promise<ReadonlyArray<IslandDescriptor>> | null = null;
  *          parallel callers share one network round-trip.
  * @throws  Whatever `fetch` throws (network error,
  *          non-2xx response, JSON parse error). Callers
- *          wrap this in a `<RemoteRegistryBoundary>` so
+ *          wrap this in a `<IslandRegistryBoundary>` so
  *          the user sees a `<RemoteError>` surface on
  *          BFF-down rather than a blank screen.
  */
@@ -85,31 +90,33 @@ export function loadIslands(): Promise<ReadonlyArray<IslandDescriptor>> {
 }
 
 /**
- * Find a single hosted island by its consumer-facing
- * `name`. Used by `<RemoteMount>`'s
- * `findRemote(remoteName)` call.
+ * Find a single hosted island by its `id`. Used by
+ * `<IslandMount>`'s caller-side lookup (the
+ * `<RouteRegistry>` shell wraps the iframe mount in a
+ * `findIsland(id)` check; the component itself does NOT
+ * look islands up internally per Session K.1 Decision 2).
  *
- * Synchronous by contract — `<RemoteMount>` is a
+ * Synchronous by contract — `<RouteRegistry>` is a
  * renderer that cannot `await`. Returns `undefined` if
- * the manifest has not yet loaded; the federation chrome
- * wraps federation-mount call sites in
- * `<RemoteRegistryBoundary>` so this `undefined` case
+ * the manifest has not yet loaded; the atoll's chrome
+ * wraps iframe-mount call sites in
+ * `<IslandRegistryBoundary>` so this `undefined` case
  * never reaches the user (the boundary awaits
- * `loadIslands()` before rendering `<RemoteMount>`).
+ * `loadIslands()` before rendering the wrapped mount).
  *
- * @param name  the consumer-facing name (e.g.
- *              `'seashellIsland'`)
- * @returns     the matching `IslandDescriptor`, or
- *              `undefined` if no entry has that name OR
- *              if the manifest has not yet loaded.
+ * @param id  the consumer-facing identifier (e.g.
+ *            `'seashellIsland'`)
+ * @returns   the matching `IslandDescriptor`, or
+ *            `undefined` if no entry has that id OR if
+ *            the manifest has not yet loaded.
  */
-export function findRemote(
-    name: string
+export function findIsland(
+    id: string
 ): IslandDescriptor | undefined {
     if (cachedIslands === null) {
         return undefined;
     }
-    return cachedIslands.find((i) => i.name === name);
+    return cachedIslands.find((i) => i.id === id);
 }
 
 /**
