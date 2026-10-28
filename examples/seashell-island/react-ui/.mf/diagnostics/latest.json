@@ -1,0 +1,10 @@
+{
+  "latestErrorEvent": {
+    "code": "TYPE-001",
+    "message": "Failed to generate type declaration. Execute the below cmd to reproduce and fix the error. #TYPE-001\nargs: {\"cmd\":\"/opt/homebrew/Cellar/node/25.2.1/bin/node /Users/treemark/Development/git-repos/archipelago-architecture/examples/seashell-island/react-ui/node_modules/.pnpm/typescript@5.9.3/node_modules/typescript/bin/tsc --project /Users/treemark/Development/git-repos/archipelago-architecture/examples/seashell-island/react-ui/node_modules/.federation/tsconfig.a28d8ec40f054552d4f287c2a000beaa.json\"}\nView the docs to see how to solve: https://module-federation.io/guide/troubleshooting/type#type-001",
+    "args": {
+      "cmd": "/opt/homebrew/Cellar/node/25.2.1/bin/node /Users/treemark/Development/git-repos/archipelago-architecture/examples/seashell-island/react-ui/node_modules/.pnpm/typescript@5.9.3/node_modules/typescript/bin/tsc --project /Users/treemark/Development/git-repos/archipelago-architecture/examples/seashell-island/react-ui/node_modules/.federation/tsconfig.a28d8ec40f054552d4f287c2a000beaa.json"
+    },
+    "timestamp": 1792437869981
+  }
+}

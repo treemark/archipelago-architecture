@@ -19,9 +19,20 @@ include("core:spring:mockdata")
 include("core:spring:form")
 include("core:spring:web")
 
-include("core:react")
+// core/spring/atoll — the framework's atoll-shape Spring
+// library. Owns the cross-cutting BFF-side atoll concerns:
+// the hosted-island descriptor (`IslandDescriptor` record),
+// the `AtollRemotesProperties` @ConfigurationProperties binder,
+// and the auto-configured `GET /api/atoll/remotes` endpoint
+// that the SPA's chrome consults to render the atoll menu.
+// Sibling to `core/react/atoll/` (the atoll-shape React
+// concerns). Lands with Session 4 (mount seashell-island).
+include("core:spring:atoll")
+
 include("core:react:form")
 include("core:react:pagination")
+include("core:react:routing")
+include("core:react:atoll")
 
 include("core:pulumi")
 
@@ -37,10 +48,13 @@ include("examples:seashell-island:spring-service")
 include("examples:hello")
 include("examples:hello:spring-service")
 
-//include("atoll")
-//include("atoll:atoll-react-ui")
-//include("atoll:atoll-react-lib")
-//include("atoll:atoll-spring-service")
-//include("atoll:atoll-spring-lib")
-//include("atoll:atoll-pulumi-lib")
-//include("atoll:atoll-pulumi")
+// Concrete atoll — pacific-atoll. The reference atoll that
+// hosts islands (initially: seashell-island). Session 1
+// (skeleton) ships the build wiring + the two empty
+// submodules; Sessions 2-8 wire the libraries, routing,
+// federation, and auth. Module names keep the "atoll-"
+// prefix because pacific-atoll IS the atoll —
+// "pacific-atoll-atoll-react-ui" would be silly.
+include("examples:pacific-atoll")
+include("examples:pacific-atoll:atoll-react-ui")
+include("examples:pacific-atoll:atoll-spring-service")

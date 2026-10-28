@@ -1,9 +1,0 @@
-// NOTE: a dedicated `archipelago.pulumi-lib` plugin does not exist yet — only
-// `archipelago.pulumi`. This submodule reuses that plugin until a lib-specific
-// convention plugin is added (see dev-log/atoll-scaffolding.md "Recommended
-// next steps").
-plugins {
-    id 'archipelago.pulumi'
-}
-
-description = 'atoll-pulumi-lib — shell-only shared Pulumi components'

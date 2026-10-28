@@ -8,22 +8,28 @@ A multi-module Gradle project using Groovy and Spring Boot.
 archipelago-architecture/
 ├── core/                        # Foundational library island (no containers)
 │   ├── build.gradle
-│   ├── spring-lib/              # Shared Spring libraries          (archipelago.spring-lib)
-│   ├── react-lib/               # Shared React libraries           (archipelago.react-lib)
-│   └── pulumi/                  # Shared Pulumi patterns, VPC      (archipelago.pulumi)
-├── atoll/                       # [pending Session 3] Concrete atoll; moves to examples/pacific-atoll/
-│   ├── build.gradle
-│   ├── atoll-react-ui/          # [pending Session 3] Master SPA, Module Federation host → examples/pacific-atoll/atoll-react-ui/
-│   ├── atoll-react-lib/         # [pending Session 3] empty placeholder; deleted in Session 3
-│   ├── atoll-spring-service/    # [pending Session 3] Shell BFF → examples/pacific-atoll/atoll-spring-service/
-│   ├── atoll-spring-lib/        # [pending Session 3] empty placeholder; deleted in Session 3
-│   ├── atoll-pulumi-lib/        # [pending Session 3] → examples/pacific-atoll/atoll-pulumi-lib/
-│   └── atoll-pulumi/            # [pending Session 3] → examples/pacific-atoll/atoll-pulumi/
+│   ├── react/                   # Shared React libraries  (archipelago.react-lib)
+│   │   ├── atoll/               # Atoll-shape iframe-mount chrome + BFF-manifest-driven registry
+│   │   ├── form/                # Reusable form components
+│   │   ├── pagination/          # Reusable pagination components
+│   │   └── routing/             # Cross-cutting router-integration contracts
+│   ├── spring/                  # Shared Spring libraries  (archipelago.spring-lib)
+│   │   ├── authentication/      # Auth SPI + filter + provider composition
+│   │   ├── form/                # Server-side form persistence
+│   │   ├── jpa/                 # JPA + Testcontainers support
+│   │   ├── logger/              # Structured logging conventions
+│   │   ├── mockdata/            # Test data generators
+│   │   ├── monitor/             # Health, metrics, observability
+│   │   ├── pagination/          # Server-side pagination support
+│   │   └── web/                 # Common web layer (filters, exception handlers)
+│   └── pulumi/                  # Shared Pulumi patterns, VPC  (archipelago.pulumi)
 ├── examples/                    # Concrete instantiations of the framework (reference islands)
 │   ├── seashell-island/         # Seashell+beach domain; uses core/spring/{pagination,form} + core/react/{pagination,form} + auth
-│   ├── pacific-atoll/           # [pending Session 3] Concrete atoll hosting seashell-island; today: atoll/ at the repo root
-│   ├── hello/                   # Hello-world reference island (unchanged by the rename)
-│   └── openAPI-service/         # OpenAPI demo island (unchanged by the rename)
+│   ├── pacific-atoll/           # Concrete atoll hosting seashell-island
+│   │   ├── atoll-react-ui/      # Atoll host SPA (iframe-mount chrome + BFF-manifest-driven registry)
+│   │   └── atoll-spring-service/  # Atoll BFF
+│   ├── hello/                   # Hello-world reference island
+│   └── openAPI-service/         # OpenAPI demo island
 ├── build-plugin/                # Gradle plugins governing all islands
 │   ├── build.gradle
 │   └── src/main/groovy/com/archipelago/plugins/

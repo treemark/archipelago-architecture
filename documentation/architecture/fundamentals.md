@@ -121,6 +121,145 @@ layout are reviewed and removed at every code review.
 `grep -r 'examples/' core/` returning zero hits is the
 acceptance criterion for the principle.
 
+### Library version drift over central pinning (limits cross-island blast radius)
+
+**Framework opinion.** At both the SPA tier and the BFF
+tier, islands should be free to consume shared horizontal-
+feature libraries at the version each island pins. Centralized
+version-sync mechanisms (a monorepo whose `package-lock.yaml`
+pins every workspace's React, a shared `singleton: true`
+map in a federation runtime, a single shared-config object
+applied at build time) force every consumer into
+one version pair and turn a library update into a multi-island
+coordinated migration. The framework prefers mechanisms that
+let each island pin its own versions and distribute *types*,
+not *runtime resources*.
+
+The motivating principle: a change to a horizontal feature
+(e.g. `core/react/notifications`) should have a blast radius
+roughly equal to the number of islands currently consuming it,
+plus any cross-island contract test — not a globally
+synchronized bump of a shared load-bearing object.
+
+Both tiers apply:
+- **SPA tier.** Each island's `package.json` resolves its
+  own React, MUI, and `core/react/<horizontal>` pins. The
+  atoll host's chrome and the islands consume horizontal
+  libraries as independently-versioned npm packages, not
+  as shared runtime modules.
+- **BFF tier.** Each island's Spring service resolves its
+  own `core/spring/...` Maven coordinates. The atoll BFF
+  and each island BFF consume the artifact as independently-
+  versioned libraries. A change in `core/spring/authentication`
+  does not require a synchronized bump of every consumer's
+  BFF.
+
+- **Drift-tolerant position.** Each consumer's library
+  version is its own concern. Two islands can run on
+  `core/react/notifications@1.x` and `@2.x` simultaneously;
+  the cross-island contract is enforced through distributed
+  *types* (or `GET` payloads with a pinned compatibility
+  shape), not through version pinning.
+- **Central-pin position.** Monorepo tooling, dependency
+  managers, and federation runtimes enforce global version
+  sync. One upgrade touches the whole system coherently and
+  contract variance cannot lurk between versions. The cost:
+  a library change becomes a coordinated multi-island
+  migration, and one slow consumer can block every other.
+
+The framework's anti-distributed-monolith principle
+("Modularity over monolithic" above) names operational
+independence. This value extends the same independence to
+*library* independence: an island owns its deploy *and* its
+library pins. The same logic justifies atoll/island
+separation via iframe- or web-component-mount rather than a
+runtime-federation boundary that would force a shared React
+tree (see "Vertical features and horizontal features" above
+for the related rule on horizontal-feature scope).
+
+**API surfaces this value permits:**
+- A contract-only seam library whose role is to publish
+  type shapes (a `postMessage` envelope, the auth SPI
+  payload shape) without inviting shared-runtime import.
+- A test seam that exercises every island's pinned version
+  of a horizontal library against the same canonical
+  contract.
+
+### Generator-mediated cross-tier coupling (single language per tier module)
+
+**Framework opinion.** A `core/<tier>/<horizontal>` module
+contains code in **one language only** — the language its
+tier name implies (TypeScript for `core/react/...`, Java
+for `core/spring/...`). Cross-tier type sharing goes
+through a **generator**. The **backend is the source of
+truth**; the **frontend consumes the generated native-
+language objects**. A `core/react/` module never `import`s
+a Java class; a `core/spring/` module never `import`s a
+TypeScript type.
+
+- **Generator-mediated position.** The BFF defines the
+  wire shape once (a Java POJO, an OpenAPI schema
+  fragment, a `build-plugin` entry) and the
+  typescript-client-plugin produces the matching TS type
+  into a TS-only module under `core/react/`. The TS
+  object is native to its module (its own JSDoc, its own
+  tests, its own review surface), but the shape itself
+  is owned by the backend. A change to the Java shape
+  is one PR; the regenerated TS is a follow-up. The
+  framework's existing
+  [`dev-log/openapi-static-gen/`](../../dev-log/openapi-static-gen/)
+  records the codegen workflow; this value states the
+  workflow as an **architectural rule**, not an
+  implementation choice.
+- **Polygot-module position.** A module that `import`s
+  across tier boundaries — a `core/react/` module that
+  reaches into a Java classpath jar — couples two
+  languages into one module's type-check, build graph,
+  and review surface. Direct cross-tier imports are
+  sometimes the path of least resistance (one statement;
+  no codegen pipeline). The framework's tier-name
+  convention (this file §"Key Technologies" note:
+  "Module and submodule names explicitly reflect the
+  technology they use … technology-specific names prevent
+  naming conflicts and make the tech stack of each
+  module unambiguous") no longer holds for the mixed-
+  language module, which sits awkwardly alongside
+  single-language ones and forces every build-tooling
+  decision to special-case it.
+
+The generator direction is **backend → frontend**. The
+canonical case is the SPA's `/api/atoll/me`-related
+types and any cross-island postMessage envelope whose
+shape originates on the BFF. The reverse direction
+(SPA-defined shape imported by the BFF) does not occur
+in the framework: the BFF is the source of truth for wire
+shapes; the SPA is the consumer.
+
+**API surfaces this rule permits.**
+
+- A TS type in `core/react/<horizontal>/` whose source
+  of truth lives in `core/spring/<horizontal>/` via
+  OpenAPI codegen. Hand-written SPA code imports the TS
+  type as if locally written.
+- A Java POJO annotated for OpenAPI exposure that
+  fronts the wire shape; the matching TS type lands in
+  the SPA's `core/react/<horizontal>/` module.
+- A `build-plugin` task that runs the codegen step
+  inside the consumer's `pnpmBuild` /
+  `./gradlew assemble` so the generated TS is
+  reproducible from source.
+
+**Cross-references.** The new value "Library version
+drift over central pinning" immediately above endorses
+a *contract-only seam library* — the pattern this rule
+describes. The "Consumer-isolation principle" restricts
+what `core/` may import from `examples/`; this rule
+extends the same restrictiveness to cross-tier imports
+within `core/`. The "Functional organization over
+taxonomic organization" value places tier names at high
+levels; this rule states the consequence — the module's
+tier name implies its language.
+
 ### TDD: integration tests within an island over pure unit tests with mocks
 
 **Framework opinion.** Tests inside an island should exercise
@@ -628,8 +767,8 @@ documents the terminology shift that landed on 2026-09-23.
 | Term | Definition |
 |------|------------|
 | **Island** | A single domain application: a UI, a BFF, its data, and its IaC. Today's `core/` and `examples/` directories contain islands. The seashell-island is an island. |
-| **Atoll** | A deployment unit that hosts a collection of islands. One atoll = one master SPA (the host) + the islands it federates + the horizontal concerns (auth, routes, chrome) that any deployment with multiple federated islands needs. The metaphor is the literal one — a coral atoll is a ring of islands with shared lagoon. An atoll is not an island. |
-| **Horizontal concern** | A pattern that crosses island boundaries inside one atoll: federation routes, MF host chrome, the `AuthProvider`-wraps-the-federation-boundary contract. Lives under `core/<tier>/<horizontal-name>/`. Generic across all atolls; not atoll-specific in the sense of "only one atoll uses this." |
+| **Atoll** | A deployment unit that hosts a collection of islands. One atoll = one master SPA (the host) + the islands it hosts behind an iframe-mount seam + the horizontal concerns (auth, routes, chrome) that any deployment with multiple hosted islands needs. The metaphor is the literal one — a coral atoll is a ring of islands with shared lagoon. An atoll is not an island. |
+| **Horizontal concern** | A pattern that crosses island boundaries inside one atoll: the iframe-mount coupling chrome in `core/react/atoll/`, the BFF-manifest-driven island registry, the `AuthProvider`-wraps-the-mount-boundary contract. Lives under `core/<tier>/<horizontal-name>/`. Generic across all atolls; not atoll-specific in the sense of "only one atoll uses this." |
 | **Concrete instantiation** | A real, runnable example that exercises the framework's conventions. Lives under `examples/<name>/`. Concrete instantiations are reference implementations, not production targets. |
 | **Seashell-island** | The concrete instantiation at `examples/seashell-island/`. The seashells-and-beaches domain, demonstrating `core/spring/pagination` + `core/spring/form` + `core/react/pagination` + `core/react/form` + the auth lib. |
-| **Pacific-atoll** | The concrete atoll today living at `atoll/` (root). Moved in the Session 3 work tracked by `dev-log/atoll/atoll-pacific-atoll-restructure-plan.md` to `examples/pacific-atoll/`. The reference atoll that demonstrates how an atoll hosts islands (initially: seashell-island). |
+| **Pacific-atoll** | The concrete atoll at `examples/pacific-atoll/`. The reference atoll that demonstrates how an atoll hosts islands (initially: seashell-island). Created in the 2026-10-07 pacific-atoll sessions; see `dev-log/atoll/pacific-atoll-example.md` for the master plan. |

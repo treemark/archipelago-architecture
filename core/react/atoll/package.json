@@ -1,0 +1,32 @@
+{
+    "name": "archipelago-architecture-core-react-atoll",
+    "version": "0.0.1-main-SNAPSHOT",
+    "private": false,
+    "type": "module",
+    "main": "./src/index.ts",
+    "types": "./src/index.ts",
+    "exports": {
+        ".": {
+            "types": "./src/index.ts",
+            "default": "./src/index.ts"
+        }
+    },
+    "scripts": {
+        "build": "tsc --noEmit",
+        "test": "echo 'core/react/atoll: no test suite yet (types-only library); add vitest in a future revision that adds an implementation.'"
+    },
+    "dependencies": {
+        "react": "^18.2.0",
+        "react-dom": "^18.2.0",
+        "react-router-dom": "^6.26.0"
+    },
+    "devDependencies": {
+        "@types/react": "^18.2.0",
+        "@types/react-dom": "^18.2.0",
+        "typescript": "^5.4.0"
+    },
+    "peerDependencies": {
+        "react": "*",
+        "react-dom": "*"
+    }
+}

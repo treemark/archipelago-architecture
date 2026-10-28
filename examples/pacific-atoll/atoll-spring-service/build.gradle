@@ -1,0 +1,62 @@
+plugins {
+    id "archipelago.spring-service"
+    // Opt-in plugin: adds spring-boot-starter-web +
+    // springdoc-openapi-starter-webmvc-ui and registers a
+    // `generateOpenApi` task. Pacific-atoll's SPA consumes
+    // the spec via the react-typescript-client plugin in a
+    // later session. No `@RestController` classes exist yet
+    // (Session 1 = skeleton); the generator produces an
+    // empty `paths` block, which is the documented baseline.
+    // See dev-log/openapi-hello-base-approach.md and
+    // dev-log/openapi-static-gen-session-17-pickup.md.
+    id "archipelago.spring-service-openapi"
+}
+
+// Session 4 (dev-log/atoll/pacific-atoll-session-4-mount-seashell-island.md):
+// the `controllerPackages` list grows to include `com.archipelago.core.atoll.remotes`
+// so the static OpenAPI generator picks up the `AtollRemotesController`
+// that `core/spring/atoll` auto-configures. Without this list, the
+// scan defaults to the consumer's project group (none set) and the
+// spec's `paths` block stays empty even though the endpoint exists
+// at runtime. The lib's controller is a `@RestController`-annotated
+// class shipped from `:core:spring:atoll`; the walker scans the
+// consumer's `sourceSets.main.runtimeClasspath` (which includes the
+// lib's compiled classes via `api project(...)`), filtered by the
+// `controllerPackages` package prefixes.
+staticOpenApi {
+    controllerPackages = ['com.archipelago.pacific.atoll', 'com.archipelago.core.atoll.remotes']
+}
+
+description = 'examples-pacific-atoll-atoll-spring-service — atoll host BFF (shell chrome endpoints)'
+
+dependencies {
+    // Spring Boot web/springdoc are added by
+    // archipelago.spring-service-openapi (above); consumers
+    // do not declare them.
+
+    // Framework's web conventions (CORS helper + openapi
+    // bean-shape holders used by the spec generator).
+    api project(":core:spring:web")
+
+    // Framework's atoll-shape Spring library (Session 4 of
+    // `dev-log/atoll/pacific-atoll-example.md`). Auto-configures
+    // the `GET /api/atoll/remotes` endpoint that the SPA's
+    // chrome fetches to render the atoll menu; binds from
+    // `atoll.islands:` in `application.yml`. `api` scope so the
+    // generated client (which lives in pacific-atoll's own
+    // `src/api/generated/` once regenerated in Session 7) sees
+    // the `IslandDescriptor` shape on the SPA's compile
+    // classpath via the generated TypeScript types. The lib is
+    // the cross-cutting atoll-shape concern; pacific-atoll is
+    // one consumer (mirrors `:core:spring:authentication:google`).
+    api project(":core:spring:atoll")
+
+    // Test runner.
+    def springBootVersion = project.findProperty('spring-boot.version')
+    testImplementation "org.springframework.boot:spring-boot-starter-test:${springBootVersion}"
+}
+
+tasks.named('test') {
+    useJUnitPlatform()
+    include '**/*Test.class', '**/*Tests.class', '**/*IT.class'
+}

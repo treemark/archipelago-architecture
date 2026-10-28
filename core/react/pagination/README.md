@@ -246,8 +246,14 @@ highest available). Subsequent runs are incremental.
 
 - `usePaginatedQuery` hook (Open-question #3 in
   `dev-log/pagination-end-to-end-plan.md`).
-- Federation singleton entry for `@mui/x-data-grid`
-  (deferred-step 7 in `dev-log/pagination-table-skeleton.md`).
+- `@mui/x-data-grid` version coordination across the host
+  + any hosted island (formerly the federation-era
+  `federationShared` singleton-entry deferred step 7 from
+  `dev-log/pagination-table-skeleton.md`; after the
+  iframe-mount pivot in Session I / K.1, `<IslandMount>`
+  isolates each side's bundle — each consumer pins its
+  own `@mui/x-data-grid` version independently and the
+  atoll host never imports the island's grid component).
 - Switching the Session 4 consumer from a hand-rolled
   `useQuery` to the generated `useGetPage` / `getPageOptions`
   / `getPageQueryKey` hooks (deferred until upstream Hey API

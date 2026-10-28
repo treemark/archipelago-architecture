@@ -1,7 +1,0 @@
-// atoll-react-ui — master SPA, Webpack Module Federation host.
-// Built with Vite + @module-federation/vite (Option C, locked 2026-07-27).
-plugins {
-    id 'archipelago.react-container'
-}
-
-description = 'atoll-react-ui — master shell SPA (Module Federation host)'

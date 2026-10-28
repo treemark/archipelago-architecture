@@ -1,0 +1,173 @@
+/* styles.css — pacific-atoll's chrome styling. Mirrors
+   the host-shell MVP's classnames. Mirrors the patterns
+   in `examples/seashell-island/react-ui/src/styles.css`
+   (light theme, system fonts, single-column layout). The
+   classes are stable; consumer code (e.g.,
+   `Landing.tsx`, `ShellFrame.tsx`, `IslandMount.tsx`)
+   references them by name. */
+
+:root {
+    --atoll-bg: #ffffff;
+    --atoll-fg: #1a1a1a;
+    --atoll-muted: #6b6b6b;
+    --atoll-border: #e5e5e5;
+    --atoll-link: #0066cc;
+    --atoll-link-active: #004999;
+    --atoll-error-bg: #fff4f4;
+    --atoll-error-border: #e0a0a0;
+    --atoll-error-fg: #8b1a1a;
+}
+
+* {
+    box-sizing: border-box;
+}
+
+body {
+    margin: 0;
+    font-family:
+        -apple-system,
+        BlinkMacSystemFont,
+        'Segoe UI',
+        Roboto,
+        'Helvetica Neue',
+        Arial,
+        sans-serif;
+    color: var(--atoll-fg);
+    background: var(--atoll-bg);
+}
+
+.atoll-app {
+    display: flex;
+    flex-direction: column;
+    min-height: 100vh;
+}
+
+.atoll-header {
+    display: flex;
+    align-items: center;
+    padding: 0.75rem 1.5rem;
+    border-bottom: 1px solid var(--atoll-border);
+    gap: 1.5rem;
+}
+
+.atoll-brand {
+    font-weight: 600;
+    font-size: 1.1rem;
+    color: var(--atoll-fg);
+}
+
+.atoll-menu {
+    display: flex;
+    gap: 1rem;
+    flex: 1;
+}
+
+.atoll-menu__link {
+    color: var(--atoll-link);
+    text-decoration: none;
+    padding: 0.25rem 0.5rem;
+    border-radius: 4px;
+}
+
+.atoll-menu__link:hover {
+    background: var(--atoll-border);
+}
+
+.atoll-menu__link--active {
+    color: var(--atoll-link-active);
+    font-weight: 600;
+    background: var(--atoll-border);
+}
+
+.atoll-menu--error {
+    color: var(--atoll-error-fg);
+    background: var(--atoll-error-bg);
+    border: 1px solid var(--atoll-error-border);
+    padding: 0.25rem 0.5rem;
+    border-radius: 4px;
+    font-size: 0.95rem;
+}
+
+.atoll-signin-slot {
+    color: var(--atoll-muted);
+    font-size: 0.95rem;
+    cursor: not-allowed;
+}
+
+.atoll-content {
+    flex: 1;
+    padding: 1.5rem;
+    max-width: 960px;
+    width: 100%;
+    margin: 0 auto;
+}
+
+.atoll-landing h1 {
+    margin: 0 0 0.5rem 0;
+}
+
+.atoll-landing p {
+    color: var(--atoll-muted);
+    margin: 0 0 1rem 0;
+}
+
+.atoll-landing ul {
+    list-style: none;
+    padding: 0;
+}
+
+.atoll-landing li {
+    margin: 0.25rem 0;
+}
+
+.atoll-landing a {
+    color: var(--atoll-link);
+}
+
+.atoll-remote-skeleton {
+    color: var(--atoll-muted);
+    font-style: italic;
+    padding: 1rem;
+}
+
+.atoll-island-skeleton {
+    color: var(--atoll-muted);
+    font-style: italic;
+    padding: 1rem;
+}
+
+.atoll-island-frame {
+    display: block;
+    width: 100%;
+    height: calc(100vh - 8rem);
+    border: 0;
+    border-top: 1px solid var(--atoll-border);
+}
+
+.atoll-remote-error {
+    background: var(--atoll-error-bg);
+    border: 1px solid var(--atoll-error-border);
+    color: var(--atoll-error-fg);
+    border-radius: 4px;
+    padding: 1rem;
+    margin: 1rem 0;
+}
+
+.atoll-remote-error h2 {
+    margin: 0 0 0.5rem 0;
+    font-size: 1.1rem;
+}
+
+.atoll-remote-error button {
+    margin-top: 0.5rem;
+    padding: 0.4rem 0.8rem;
+    background: var(--atoll-error-fg);
+    color: white;
+    border: none;
+    border-radius: 4px;
+    cursor: pointer;
+}
+
+.atoll-remote-error button:hover {
+    opacity: 0.9;
+}

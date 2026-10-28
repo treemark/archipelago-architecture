@@ -84,6 +84,21 @@ dual-mode shape):
   omitted (server-assigned). The conflict `<Alert>` is
   suppressed in this mode (no version, no 409 possible).
 
+### Federation remote (Session B)
+
+As of Session B (see
+[`dev-log/atoll/pacific-atoll-session-B-seashell-island-federation.md`](../dev-log/atoll/pacific-atoll-session-B-seashell-island-federation.md)),
+seashell-island is also a **Module Federation remote**. An atoll
+host (e.g. pacific-atoll) can mount seashell-island's
+`<HomePage />` inside its own `<ShellFrame />` chrome at runtime
+via the federation manifest served from
+`http://localhost:5173/remoteEntry.js`. The example's standalone
+dev mode (`pnpm run dev`) continues to work as before. Provider
+scope is `seashell`; the canonical `federationShared` map is
+imported from `core/react/atoll` (Q15 close-out, 2026-10-07).
+See the "Consumed as a federated remote" section below for the
+full description and the run-side-by-side commands.
+
 The dialog parameterises both modes via a `mode: 'edit' |
 'create'` prop and an optional `shellId`; the parent's
 tri-state `dialogState` discriminated union drives both.
@@ -254,3 +269,58 @@ The compose defaults (`postgres` / `postgres` /
 `bootRun` connects with no `POSTGRES_*` env-var overrides. The
 integration tests above still use Testcontainers and do not touch
 this compose service.
+
+## Hosted by pacific-atoll
+
+As of Sessions I → K.1 → L (2026-10-19;
+see [`dev-log/atoll/atoll-data-driven-shell-extraction-plan.md`](../dev-log/atoll/atoll-data-driven-shell-extraction-plan.md)),
+seashell-island is hosted by pacific-atoll via the
+**iframe-mount seam**. Pacific-atoll's atoll BFF serves
+`GET /api/atoll/remotes` listing the islands it hosts;
+pacific-atoll's `<AtollIslandsRouter>` reads the manifest
+and renders seashell-island inside a
+[`<IslandMount>`](../core/react/atoll/src/IslandMount.tsx)
+with `baseUrl` pointing at this island's SPA (`http://localhost:5173/`
+in dev). Seashell-island runs its own hash router
+(`useHashRoute`) inside the iframe; the iframe `sandbox`
+tokens (`['allow-scripts', 'allow-same-origin']`) isolate
+the iframe-document from pacific-atoll's pathname space.
+
+- **Standalone dev mode still works** — `pnpm run dev` from
+  this directory serves the example's UI at
+  `http://localhost:5173/` exactly as before.
+- **Pacific-atoll's manifest entry** — pacific-atoll's
+  BFF `application.yml` declares the island with
+  `id: seashellIsland`, `baseUrl: http://localhost:5173/`,
+  `path-prefix: /seashell/<...>`. See
+  [`examples/pacific-atoll/atoll-spring-service/src/main/resources/application.yml`](../pacific-atoll/atoll-spring-service/src/main/resources/application.yml).
+- **Iframe sandbox is the security boundary**, not a
+  `federationShared` singleton map. Each side pins
+  its own React / MUI versions independently; the
+  iframe isolates the two React copies. (Pre-pivot, the
+  Module Federation runtime pinned one React version via
+  `federationShared`; after Session L removed the
+  MF scaffold from `ScaffoldIslandPlugin`, that
+  coordination cost is gone.)
+- **Hash router stays scoped inside the iframe.**
+  Seashell-island's hand-rolled `useHashRoute` keeps
+  managing `window.location.hash`; pacific-atoll's
+  `<BrowserRouter>` owns its URL pathname inside the
+  atoll. The two routers manage disjoint URL spaces,
+  so they coexist without conflict.
+
+To run side-by-side with pacific-atoll:
+
+```bash
+# Terminal 1
+./gradlew :examples:seashell-island:react-ui:pnpmDev
+#   → http://localhost:5173/             (seashell-island standalone)
+
+# Terminal 2
+./gradlew :examples:pacific-atoll:atoll-spring-service:bootRun --args='--server.port=8090'
+./gradlew :examples:pacific-atoll:atoll-react-ui:pnpmDev
+#   → http://localhost:5174/   (pacific-atoll host)
+#   → http://localhost:8090/api/atoll/remotes
+#           returns [{id: 'seashellIsland', baseUrl: 'http://localhost:5173/', label: 'Seashell island', pathPrefix: '/seashell'}]
+#   → http://localhost:5174/seashell/* mounts seashell-island in an <iframe src="http://localhost:5173/">
+```

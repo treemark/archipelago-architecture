@@ -73,10 +73,24 @@ Names are derived from the Gradle project hierarchy:
 | `core/spring-lib` | `archipelago-architecture-core-spring-lib` | `com.archipelago:archipelago-architecture-core-spring-lib` |
 | `core/react-lib` | `archipelago-architecture-core-react-lib` | `com.archipelago:archipelago-architecture-core-react-lib` |
 | `core/pulumi` | `archipelago-architecture-core-pulumi` | `com.archipelago:archipelago-architecture-core-pulumi` |
-| `atoll/atoll-spring-lib` | `archipelago-architecture-atoll-atoll-spring-lib` | `com.archipelago:archipelago-architecture-atoll-atoll-spring-lib` |
-| `atoll/atoll-react-lib` | `archipelago-architecture-atoll-atoll-react-lib` (npm: `@archipelago/archipelago-architecture-atoll-atoll-react-lib`) | (same) |
 
-The Maven `groupId` is `com.archipelago` (set in the root `gradle.properties` via `project.group`). The `artifactId` is the full hierarchy name produced by `PublishUtils.determineArtifactName`, which walks the parent chain and joins names with `-` (e.g. `archipelago-architecture` + `atoll` + `atoll-spring-lib`). For npm-registry publishes, the same artifact name is used as the package-name suffix after the scope (`archipelago.publish.github-packages.npm.scope`, e.g. `@archipelago/...`).
+**Atoll horizontal concerns.** The framework's atoll-vs-island
+distinction (see `fundamentals.md` §"Glossary") means atoll-shape
+horizontal concerns do not live under a per-atoll `*-lib/` placeholder.
+`atoll/atoll-spring-lib` and `atoll/atoll-react-lib` were the
+pre-terminology-shift (pre-2026-09-23) placeholders; the
+2026-10-07 pacific-atoll sessions confirmed that atoll horizontal
+concerns live under `core/<tier>/<horizontal-name>/` —
+specifically `core/spring/atoll/` (non-auth BFF cross-cutting
+concerns) and `core/react/atoll/` (atoll-shape iframe-mount +
+data-driven BFF-manifest registry + slim-frontend prop types).
+The pacific-atoll concrete atoll itself
+is a consumer at `examples/pacific-atoll/` and provides
+**concretions** (the concrete route table, the BFF manifest
+relay, the `application.yml`, the atoll-specific `MeController`);
+it does not redefine cross-cutting types.
+
+The Maven `groupId` is `com.archipelago` (set in the root `gradle.properties` via `project.group`). The `artifactId` is the full hierarchy name produced by `PublishUtils.determineArtifactName`, which walks the parent chain and joins names with `-` (e.g. `archipelago-architecture` + `core` + `spring` + `atoll`, producing `archipelago-architecture-core-spring-atoll`). For npm-registry publishes, the same artifact name is used as the package-name suffix after the scope (`archipelago.publish.github-packages.npm.scope`, e.g. `@archipelago/...`).
 
 The full hierarchy-name convention is what makes the framework "framework, not an application" — a downstream consumer can apply the `archipelago.spring-lib` plugin to a module called `inventory-spring-lib` and the published Maven coordinates become `com.archipelago:archipelago-architecture-inventory-spring-lib` with zero framework code change. **The framework never hardcodes any consumer-specific value; every name comes from the Gradle project hierarchy.**
 

@@ -1,6 +1,0 @@
-// Atoll island aggregator. See atoll/README.md for the module map.
-plugins {
-    id 'archipelago.island'
-}
-
-description = 'atoll — master shell SPA and its supporting tier submodules'

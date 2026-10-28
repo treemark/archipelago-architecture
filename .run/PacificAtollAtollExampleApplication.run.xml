@@ -1,0 +1,10 @@
+<component name="ProjectRunConfigurationManager">
+  <configuration default="false" name="PacificAtollExampleApplication" type="SpringBootApplicationConfigurationType" factoryName="Spring Boot" nameIsGenerated="true">
+    <module name="archipelago-architecture.examples.pacific-atoll.atoll-spring-service.main" />
+    <option name="SPRING_BOOT_MAIN_CLASS" value="com.archipelago.pacific.atoll.example.PacificAtollExampleApplication" />
+    <option name="PROGRAM_PARAMETERS" value="--server.port=8090" />
+    <method v="2">
+      <option name="Make" enabled="true" />
+    </method>
+  </configuration>
+</component>

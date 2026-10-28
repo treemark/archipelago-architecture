@@ -1,0 +1,9 @@
+spring:
+  application:
+    name: pacific-atoll-example
+atoll:
+  islands:
+    - id: seashellIsland
+      baseUrl: http://localhost:5173/
+      label: Seashell island
+      pathPrefix: /seashell

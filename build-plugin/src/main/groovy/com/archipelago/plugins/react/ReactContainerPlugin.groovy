@@ -174,5 +174,86 @@ class ReactContainerPlugin implements Plugin<Project> {
             description = "Assemble the ${project.name} react container (pnpm build + generated API client)."
             dependsOn 'buildReact'
         }
+
+        // `cleanViteDepsCache` + `clean` (Session G, 2026-10-19).
+        //
+        // The consumer's Vite dev-server pre-bundle lives in
+        // <projectDir>/node_modules/.vite/deps/. The chunk URLs served
+        // to the browser carry a `?v=<browserHash>` pin that comes from
+        // Vite's `_metadata.json`; if the consumer's lockfile changes
+        // between dev-server restarts, an in-flight chunk can hold a
+        // stale slot assignment (e.g. `_jsx37`) that no longer resolves
+        // to anything in the new metadata — surfacing as
+        // `TypeError: _jsx37 is not a function` on the first render
+        // through a Module Federation boundary. Wiping the contents of
+        // .vite/deps/ forces Vite to rebuild the pre-bundle graph on
+        // the next dev-server start. Mirrors the precedent set by
+        // archipelago.react-typescript-client's cleanTsClient +
+        // `clean.dependsOn 'cleanTsClient'` wiring (see
+        // TypescriptClientPlugin.groovy lines 131-242 and
+        // TypescriptClientSupportTest.groovy).
+        //
+        // The `clean` task finding-vs-registering follows the same
+        // two-case logic as TypescriptClientPlugin: if BasePlugin is
+        // already on the project (rare for the typical
+        // react-container consumer), the existing `clean` is reused and
+        // we just add the dependency; if `clean` does NOT exist (the
+        // typical case — react-container registers its own `assemble`
+        // and does NOT transitively apply `base`), we register our own
+        // `clean` task that mirrors BasePlugin.clean's
+        // `doLast { project.delete(project.buildDir) }` behaviour so
+        // `./gradlew clean` from the root cleans both the build output
+        // AND the Vite cache in one pass.
+        //
+        // We cannot apply `base` ourselves because the `assemble` task
+        // it registers would collide with react-container's
+        // pre-existing `assemble` registration (verified empirically;
+        // LifecycleBasePlugin throws "Cannot add task 'assemble' as a
+        // task with that name already exists.").
+        def cleanViteDepsCacheProvider = project.tasks.register('cleanViteDepsCache') {
+            group = 'build'
+            description =
+                'Deletes the contents of node_modules/.vite/deps/ ' +
+                '(the Vite dev-server pre-bundle cache). The ' +
+                '.vite/deps/ directory itself is preserved so Vite ' +
+                'does not need to re-mkdir on the next dev-server ' +
+                'start. Wired to the standard `clean` task; can also ' +
+                'be invoked directly.'
+        }
+        def existingCleanRC = project.tasks.findByName('clean')
+        def cleanTaskRC = existingCleanRC ?: project.tasks.register('clean') {
+            group = 'build'
+            description =
+                'Deletes the project build directory AND wipes the ' +
+                'Vite dev-server pre-bundle cache ' +
+                '(node_modules/.vite/deps/).'
+        }
+        project.afterEvaluate {
+            // Capture projectDir as a private variable so the
+            // doLast closure below can resolve it via Groovy's
+            // enclosing-variable scoping (`project.projectDir`
+            // inside doLast resolves to `this.projectDir` on
+            // the Task delegate, which doesn't exist → that
+            // would throw "Could not get unknown property
+            // 'projectDir' for task" at execution time).
+            def capturedProjectDir = project.projectDir
+            cleanViteDepsCacheProvider.configure {
+                doLast {
+                    ReactViteDepsCacheSupport.wipeViteDepsContents(capturedProjectDir)
+                }
+            }
+            if (existingCleanRC == null) {
+                cleanTaskRC.configure {
+                    dependsOn 'cleanViteDepsCache'
+                    doLast {
+                        if (project.buildDir.exists()) {
+                            project.delete(project.buildDir)
+                        }
+                    }
+                }
+            } else {
+                cleanTaskRC.configure { dependsOn 'cleanViteDepsCache' }
+            }
+        }
     }
 }

@@ -12,7 +12,7 @@ This directory contains documentation for the project's modules.
 |-----------|-------------|
 | [core/](core/) | Core application module |
 | [build-plugin/](build-plugin/) | Build plugin module |
-| [atoll/](../../atoll/) | Concrete atoll (master SPA + BFF + IaC). **Pending Session 3** — moves to `examples/pacific-atoll/`. |
+| [examples/pacific-atoll/](../../examples/pacific-atoll/) | Concrete atoll (master SPA + BFF). Hosts seashell-island via the iframe-mount seam against the BFF's `GET /api/atoll/remotes` manifest (see [`dev-log/atoll/atoll-data-driven-shell-extraction-plan.md`](../../dev-log/atoll/atoll-data-driven-shell-extraction-plan.md) for the historical move from the `atoll/` root). |
 
 ## Module Overview
 
@@ -21,8 +21,8 @@ The project is organized as a multi-module Gradle project:
 | Module | Type | Purpose |
 |--------|------|---------|
 | `core/` | Island | Foundational island - shared infrastructure |
-| `atoll/` | Concrete atoll | The reference atoll. **Pending Session 3** — moves to `examples/pacific-atoll/` (see [`dev-log/atoll/atoll-terminology-and-restructure-plan.md`](../../dev-log/atoll/atoll-terminology-and-restructure-plan.md)). |
-| `examples/` | Concrete instantiations | Reference islands. Today: `pagination/` (becomes `seashell-island/` in Session 2), `hello/`, `openAPI-service/`. |
+| `examples/pacific-atoll/` | Concrete atoll | The reference atoll. Hosts seashell-island via the iframe-mount seam against the BFF's `/api/atoll/remotes` manifest; the master SPA lives at `examples/pacific-atoll/atoll-react-ui/` and the BFF at `examples/pacific-atoll/atoll-spring-service/`. See [`dev-log/atoll/atoll-data-driven-shell-extraction-plan.md`](../../dev-log/atoll/atoll-data-driven-shell-extraction-plan.md) for the pivot history (the atoll previously lived at the repo root, then moved to `examples/pacific-atoll/` in the 2026-10-07 pacific-atoll sessions). |
+| `examples/` | Concrete instantiations | Reference islands. Today: `seashell-island/`, `pacific-atoll/`, `hello/`, `openAPI-service/`. |
 | `build-plugin/` | Library | Build and deployment plugin system |
 
 ## Island Structure Pattern
