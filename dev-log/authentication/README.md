@@ -36,3 +36,5 @@ future module (likely `:core:spring:authentication:rbac`).
   imported directly — a future `:microsoft` / `:auth0`
   sibling replaces `:google` in `build.gradle` + `package.json`
   with no consumer-code change.
+- `authentication-atoll-integration-plan.md` — session 3 (plan). Re-scopes integration under the post-atoll/complete state. Lifts `:core:react:authentication[+:google]` and `MeController` (`GET /api/auth/me`) into `core/` per §"Glossary" "Horizontal concern" + §"Consumer-isolation principle"; pacific-atoll first (atoll-shape mount-boundary auth is the natural first wiring per the Glossary); seashell near-clone second. Bearer-across-iframe via `window.postMessage` with origin allow-listing. Acts A–H.
+
