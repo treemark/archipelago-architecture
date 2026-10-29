@@ -495,3 +495,32 @@ superseded by this Session-3 A–H plan (Sessions 1 and
 | `src/AuthContext.ts` (in `core/react/authentication/`) | 2026-10-29 14:35 | Tightened: `subscribeBearer(cb)` does NOT fire immediately with the current value (was: a UX-crutched "fire on subscribe" that contradicted most tests). The contract now matches React's `useSyncExternalStore` split: `getBearer()` for the initial snapshot plus `subscribeBearer(cb)` for changes. `useBearerToken` already followed the correct pattern. |
 | `README.md` (in `core/react/authentication/`) | 2026-10-29 14:30 | New. Documents the contract, two-context pattern, subscribe semantics, dependency rules, public surface, build/test commands, and see-also. |
 | `settings.gradle` | 2026-10-29 14:30 | Appended: `include 'core:react:authentication'` after `:atoll`. |
+| `core/react/authentication/google/.gitignore` | 2026-10-29 15:00 | New (Session B). |
+| `core/react/authentication/google/.pnpmrc` | 2026-10-29 15:00 | New (Session B). |
+| `core/react/authentication/google/pnpm-workspace.yaml` | 2026-10-29 15:00 | New (Session B). |
+| `core/react/authentication/google/tsconfig.json` | 2026-10-29 15:00 | New (Session B). |
+| `core/react/authentication/google/tsconfig.build.json` | 2026-10-29 15:00 | New (Session B). |
+| `core/react/authentication/google/vitest.config.ts` | 2026-10-29 15:00 | New (Session B). |
+| `core/react/authentication/google/package.json` | 2026-10-29 15:00 | New (Session B). Pins `@react-oauth/google@^0.12.0` (single chokepoint) + `link:` to parent. |
+| `core/react/authentication/google/build.gradle` | 2026-10-29 15:00 | New (Session B). |
+| `core/react/authentication/google/src/google-jwt.ts` | 2026-10-29 15:00 | New (Session B). |
+| `core/react/authentication/google/src/GoogleAuthTokenProvider.tsx` | 2026-10-29 15:00 | New (Session B). Hook + `<GoogleAuthProvider>` component. |
+| `core/react/authentication/google/src/GoogleSignInButton.tsx` | 2026-10-29 15:00 | New (Session B). |
+| `core/react/authentication/google/src/index.ts` | 2026-10-29 15:00 | New (Session B). |
+| `core/react/authentication/google/src/test/setup.ts` | 2026-10-29 15:00 | New (Session B). |
+| `core/react/authentication/google/src/test/google-jwt.test.ts` | 2026-10-29 15:00 | New (Session B). 8 cases. |
+| `core/react/authentication/google/src/test/GoogleAuthTokenProvider.test.tsx` | 2026-10-29 15:00 | New (Session B). 9 cases. |
+| `core/react/authentication/google/README.md` | 2026-10-29 15:00 | New (Session B). Documents strict-SPI strategy, `flow: 'implicit'` choice, version-pin policy, public surface. |
+| `core/react/authentication/src/AuthProvider.tsx` | 2026-10-29 15:00 | **Session-A ripple:** added 4-line `useEffect(() => setUser(initialUser), [initialUser])` so `<GoogleAuthProvider>` can forward the post-sign-in user into `<AuthProvider initialUser>`. SPI unchanged. |
+| `settings.gradle` | 2026-10-29 15:00 | Appended: `include 'core:react:authentication:google'` after `:authentication`. |
+| `dev-log/authentication/atoll-integration-session-b-react-authentication-google.md` | 2026-10-29 15:00 | New (Session B): this lib's dev-log entry. |
+| `core/spring/authentication/build.gradle` | 2026-10-29 13:00 | New (Session C): `api project(":core:spring:web")` brings `spring-boot-starter-web` + springdoc transitively (MeController + RFC #4 static OpenAPI emission). Added `testImplementation` for spring-boot-test / spring-test / servlet-api. |
+| `core/spring/authentication/src/main/java/com/archipelago/core/authentication/security/MeResponse.java` | 2026-10-29 13:00 | New (Session C): record DTO. `@JsonInclude(NON_NULL)`, static `from(AuthenticatedUser)` factory. JSON shape mirrors the React `AuthenticatedUser` interface verbatim (cross-tier JSON contract). |
+| `core/spring/authentication/src/main/java/com/archipelago/core/authentication/security/MeController.java` | 2026-10-29 13:00 | New (Session C): `@RestController` at `@RequestMapping("/api/auth")` + `@GetMapping("/me")`. Reads `SecurityContextHolder` populated by `AuthenticationFilter`. Springdoc `@Tag("auth")` for RFC #4 grouping. Defensive 401 branch. |
+| `core/spring/authentication/src/main/java/com/archipelago/core/authentication/security/MeAutoConfiguration.java` | 2026-10-29 13:00 | New (Session C): `@AutoConfiguration` registering `@Bean @ConditionalOnMissingBean MeController`. |
+| `core/spring/authentication/src/main/resources/META-INF/spring/org.springframework.boot.autoconfigure.AutoConfiguration.imports` | 2026-10-29 13:00 | Appended (Session C): `com.archipelago.core.authentication.security.MeAutoConfiguration` line. |
+| `core/spring/authentication/src/test/java/com/archipelago/core/authentication/security/MeResponseTest.java` | 2026-10-29 13:00 | New (Session C): 5 cases (minimal JSON, full fields, empty-attrs coercion, emailVerified tri-state, cross-tier field-name contract). Final test pass: 9 (5 MeResponseTest + 4 MeControllerTest). |
+| `core/spring/authentication/src/test/java/com/archipelago/core/authentication/security/MeControllerTest.java` | 2026-10-29 13:00 | New (Session C): 4 cases (populated context → 200 + JSON round-trip; empty / anonymous / non-`AuthenticatedUser` principals → 401). |
+| `core/spring/authentication/README.md` | 2026-10-29 13:00 | Updated (Session C): 3 new rows in "What this module owns" (MeResponse / MeController / MeAutoConfiguration); new "HTTP surface" section documenting `/api/auth/me` JSON shape, consumer-side `controllerPackages` DSL for RFC #4 (pac-atoll snippet included), override points. |
+| `core/spring/README.md` | 2026-10-29 13:00 | Updated (Session C): intro names `core:spring:authentication` + `:google` alongside jpa/form/web; new See-also entry — closes Risk #6. |
+| `dev-log/authentication/atoll-integration-session-c-spring-authentication-me-controller.md` | 2026-10-29 13:00 | New (Session C): this session's dev-log entry. |

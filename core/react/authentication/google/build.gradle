@@ -1,0 +1,113 @@
+// core/react/authentication/google — Google Identity
+// Services implementation of the `:core:react:authentication`
+// `AuthTokenProvider` SPI. Single chokepoint for the
+// `@react-oauth/google` SDK version pin (mirrors the
+// pagination lib's version-pin policy precedent at
+// `core/react/pagination/README.md` "Peer / runtime
+// version policy").
+//
+// This lib is **provider-specific**. The parent
+// `:core:react:authentication` is provider-agnostic; this
+// sibling adds the Google-specific bits only. A future
+// `:core:react:authentication:microsoft` (or `:auth0` /
+// `:cognito`) would mirror this module's shape.
+//
+// Gradle wiring mirrors `core/react/authentication/build.gradle`:
+// same `archipelago.react-lib` plugin, same
+// `pnpmInstall { ignoreExitValue = true }` workaround, same
+// `pnpmExecProvider` helper, same `pnpmTest` + `test` alias
+// tasks. The lib adds the `@react-oauth/google` SDK via
+// package.json (pnpm path) and depends on the framework's
+// auth aggregator via the `link:` dep in package.json
+// (mirroring `examples/seashell-island/react-ui/package.json`'s
+// `link:` pattern).
+
+plugins {
+    id 'archipelago.react-lib'
+}
+
+dependencies {
+    // Runtime: react, react-dom, @react-oauth/google, and
+    // the parent `archipelago-architecture-core-react-authentication`
+    // are declared in package.json. The plugin's pnpm path resolves
+    // the link: dep directly to the sibling's source tree, so the
+    // JIT-compiled provider imports always see the latest
+    // aggregator code (no version divergence between the two
+    // inside the same Gradle build).
+}
+
+// Treat the benign `[ERR_PNPM_IGNORED_BUILDS]` warning from
+// pnpm 9.5 as exit-0. See
+// `core/react/authentication/build.gradle` file-level comment
+// for the rationale.
+pnpmInstall {
+    ignoreExitValue = true
+}
+
+// Resolves the pnpm exec path the same way the parent lib's
+// `pnpmExecProvider` does (Gradle's `com.github.gradle.node`
+// extension). Falls back to bare `pnpm` if the extension is
+// unavailable (defensive; `archipelago.react-lib` always
+// applies the node plugin).
+def pnpmExecProvider = { ->
+    try {
+        def nodeExt = com.github.gradle.node.NodeExtension.get(project)
+        def vc = new com.github.gradle.node.variant.VariantComputer()
+        def pnpmDirProvider = vc.computePnpmDir(nodeExt)
+        def pnpmBinDirProvider = vc.computePnpmBinDir(pnpmDirProvider)
+        def pnpmBinDir = pnpmBinDirProvider.get().asFile
+        def pnpmExecProvider = vc.computePnpmExec(nodeExt, pnpmDirProvider)
+        def pnpmExec = pnpmExecProvider.get()
+        def execFile = new File(pnpmExec)
+        if (execFile.isAbsolute()) {
+            if (!execFile.absolutePath.contains('/bin/')) {
+                execFile = new File(pnpmBinDir, 'pnpm')
+            }
+        } else {
+            execFile = new File(pnpmBinDir, 'pnpm')
+        }
+        return execFile.absolutePath
+    } catch (Exception ignored) {
+        return 'pnpm'
+    }
+}
+
+def pnpmTest = tasks.register('pnpmTest') {
+    group = 'verification'
+    description = "Run 'pnpm run test' for ${project.name} (the Vitest suite)."
+    dependsOn 'pnpmInstall'
+
+    inputs.file('package.json')
+    def tsconfig = file('tsconfig.json')
+    if (tsconfig.exists()) {
+        inputs.file(tsconfig)
+    }
+    def vitestConfig = file('vitest.config.ts')
+    if (vitestConfig.exists()) {
+        inputs.file(vitestConfig)
+    }
+    inputs.dir('src')
+
+    doLast {
+        def pnpmExecPath = pnpmExecProvider()
+        def pnpmBinDir = new File(pnpmExecPath).parent
+        def buildToken = project.findProperty('github_token')?.toString()
+            ?: System.getenv('GITHUB_TOKEN')
+        def env = buildToken ? ['GITHUB_TOKEN': buildToken] : [:]
+        env['PATH'] = "${pnpmBinDir}:${System.getenv('PATH') ?: ''}"
+        project.exec {
+            commandLine pnpmExecPath, 'run', 'test'
+            workingDir = project.projectDir
+            environment env
+        }
+    }
+}
+
+// `archipelago.react-lib` does not apply the `java` plugin.
+// Register a `test` alias so
+// `./gradlew :core:react:authentication:google:test` works.
+tasks.register('test').configure {
+    dependsOn pnpmTest
+    group = 'verification'
+    description = "Alias of pnpmTest. Runs the Vitest suite."
+}

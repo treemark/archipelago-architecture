@@ -44,6 +44,9 @@ SPA ──► BFF (this lib)
 | `exception.InvalidTokenException` | Signature / format / audience failure. |
 | `exception.TokenExpiredException` | Clock-skew or genuine expiry. |
 | `exception.ConfigurationException` | Missing or invalid auth config at startup. |
+| `security.MeResponse` | DTO returned by `GET /api/auth/me`. Record with `id`, `provider`, optional `email`, `emailVerified`, `displayName`, `pictureUrl`, `attributes`. `@JsonInclude(NON_NULL)` — null fields are JSON-omitted. The shape is the cross-tier JSON contract with the React `AuthenticatedUser` interface in `core/react/authentication/src/types.ts`. |
+| `security.MeController` | `@RestController` exposing `GET /api/auth/me`. Reads `SecurityContextHolder` populated by the framework's `AuthenticationFilter`. 401 when anonymous. Springdoc `@Tag("auth")` groups the path in the consumer-generated OpenAPI spec (RFC #4 in `dev-log/authentication/authentication-atoll-integration-plan.md` §"Risks"). |
+| `security.MeAutoConfiguration` | `@AutoConfiguration` wiring `MeController` under `@ConditionalOnMissingBean` so a consumer can override the URL surface (e.g. prefix-mounted at `/shell/me`). |
 
 ## What this module is NOT
 
@@ -131,6 +134,119 @@ On verification failure:
  AuthenticationEntryPoint.commence → 401 + uniform envelope
 ```
 
+## HTTP surface
+
+The framework's auto-configured identity endpoint:
+
+| Method | Path | Auth | Returns |
+|--------|------|------|---------|
+| `GET` | `/api/auth/me` | `Authorization: Bearer <jwt>` required (the framework's `AuthenticationFilter` runs first; anonymous requests get `401` before the controller runs). | `200` + `MeResponse` JSON; `401` + the framework's uniform `{error, message, reason, timestamp}` envelope on missing/invalid Bearer. |
+
+### Why the auth filter protects `/api/auth/me`
+
+The framework's `AuthenticationFilter` runs on every request,
+including this one. When a request hits `/api/auth/me` without a
+Bearer, the filter leaves `SecurityContextHolder` empty and Spring
+Security's `ExceptionTranslationFilter` routes the unauthenticated
+request through the framework's `AuthenticationEntryPoint` for a
+uniform `401` envelope before `MeController` runs. With a valid
+Bearer, the filter populates `SecurityContextHolder` with an
+`AuthPrincipalAuthentication`; `MeController.me()` reads the
+principal via `SecurityContextHolder.getContext().getAuthentication()`
+and returns `MeResponse.from(user)`.
+
+A consumer's `SecurityFilterChain` config typically whitelists
+`/api/auth/**` only when the framework's filter is wired correctly
+(see Session D — `examples/pacific-atoll/atoll-spring-service`'s
+`PacificAtollSecurityConfig`). The endpoint should NOT be reachable
+without authentication; an "anonymous `/api/auth/me`" service
+would leak "127 anonymous users are currently connected" style
+metadata that an authenticated caller can read about itself but
+not about others.
+
+### JSON shape (cross-tier contract)
+
+The Jackson-serialized `MeResponse` payload is **field-for-field
+identical** to the React-typed `AuthenticatedUser` interface in
+`core/react/authentication/src/types.ts`. A SPA that reads
+`GET /api/auth/me` sees the same keyed object it would read if it
+derived an `AuthenticatedUser` client-side from a decoded JWT —
+no field renaming, no claim re-mapping, no camelCase conversion.
+
+Minimum viable payload (token issued only `sub`, no claims):
+
+```json
+{"id":"1234567890","provider":"google"}
+```
+
+Full payload (every claim surfaced):
+
+```json
+{
+  "id":"1234567890",
+  "provider":"google",
+  "email":"alice@example.com",
+  "emailVerified":true,
+  "displayName":"Alice Example",
+  "pictureUrl":"https://example.com/avatar.png",
+  "attributes":{"locale":"en-US","hd":"example.com"}
+}
+```
+
+**Tri-state `emailVerified`.** The field is `Boolean` (boxed) to
+preserve the IdP's "did not assert" semantic. `null` over the wire
+means "IdP did not assert the email"; never serialized as
+`"emailVerified":false`. SPA-side: `if ("emailVerified" in user &&
+user.emailVerified === true)` for strict-verified-only flows.
+
+**`@JsonInclude(NON_NULL)`.** All optional fields are omitted from
+JSON when null. Empty `attributes` map → field absent. SPA-side:
+rely on the `"email" in user` idiom instead of
+`user.email != null`.
+
+### Static OpenAPI registration (consumer-side)
+
+The framework's `:core:spring:authentication` library does NOT
+apply the `archipelago.spring-service-openapi` plugin itself —
+it's a library, not a service. To include `/api/auth/me` in the
+static OpenAPI emission (`build/openapi/openapi.json` on the
+`auth` tag), a consumer that depends on
+`:core:spring:authentication:google` (or the aggregator directly)
+must add the controller's package to the consumer's
+`controllerPackages` list. Example for pac-atoll:
+
+```groovy
+// examples/pacific-atoll/atoll-spring-service/build.gradle
+staticOpenApi {
+    controllerPackages = [
+        'com.archipelago.pacific.atoll',
+        'com.archipelago.core.atoll.remotes',
+        'com.archipelago.core.authentication.security'  // Session C
+    ]
+}
+```
+
+A second consumption point: a future `core:spring/web`'s standard
+controller-package list (deferred to Session H) could lift the
+registration into a default include — but until then every
+consumer must add the package explicitly. The
+`@Tag("auth")` annotation on `MeController` ensures springdoc
+groups the path under the `auth` tag in the emitted spec.
+
+### Override points
+
+Both `MeController` and `AuthenticationAutoConfiguration` register
+their beans under `@ConditionalOnMissingBean`, so a consumer can
+override:
+
+- **URL surface** — register a subclass of `MeController` with a
+  different `@RequestMapping` (e.g. `/shell/auth` instead of
+  `/api/auth`).
+- **Response shape** — register a `@Bean MeResponse` factory
+  (currently a static method on the DTO; a consumer wanting typed
+  extension fields would contribute a Jackson `@JsonTypeInfo`
+  polymorphism or a different DTO entirely).
+
 ## Usage
 
 A consumer adds the provider sibling they want:
@@ -206,6 +322,13 @@ authorization:
   `AuthenticationEntryPoint`, and `AuthPrincipalAuthentication`
   types on its compile classpath. Same argument `core/spring/form`
   uses for `spring-boot-starter-web`.
+- **HTTP-endpoint-aware.** Declares `api project(":core:spring:web")`
+  to bring `spring-boot-starter-web` + springdoc (Session C).
+  `GET /api/auth/me` is part of the framework's
+  provider-agnostic identity HTTP surface — every consumer gets
+  it via auto-configuration. Mirrors the `:core:spring:atoll`
+  precedent, which also pulls `:core:spring:web` at `api` for
+  its `GET /api/atoll/remotes` endpoint.
 - **Lombok available.** Wired by `archipelago.spring-lib` via the
   parent `core/spring/build.gradle` aggregator. Do NOT re-declare
   Lombok.

@@ -78,6 +78,18 @@ export function AuthProvider({
         // changes) would re-subscribe.
     }, [provider]);
 
+    // Re-sync `user` state when the optional `initialUser`
+    // prop changes. Session A's draft captured `initialUser`
+    // only at mount; Session B's `<GoogleAuthProvider>`
+    // forwards its hook's reactive `user` here so sign-in
+    // / sign-out prop changes propagate without forcing a
+    // provider re-mount. The provider-side Bearer / user
+    // signal is the canonical source of truth; this is a
+    // re-pass through the same React state.
+    React.useEffect(() => {
+        setUser(initialUser);
+    }, [initialUser]);
+
     // Memoize the `AuthState` value so consumers using
     // `useAuth()` and depending on action identity don't
     // trigger spurious re-renders.

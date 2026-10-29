@@ -137,6 +137,11 @@ export type { AuthenticatedUser, AuthTokenProvider,
               AuthState, SignedInState };
 // Module-level Bearer cache
 export { getBearer, setBearer, subscribeBearer };
+// Test-only cache reset (the `__` prefix signals test
+// use; downstream consumers like
+// :core:react:authentication:google's SPI tests need it
+// to clear the module-level state between cases)
+export { __resetBearerCacheForTests };
 // React-side
 export { AuthProvider };
 export { useAuth };

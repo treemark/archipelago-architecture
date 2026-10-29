@@ -86,6 +86,28 @@ tightened to the React-idiomatic split before commit.
 `useBearerToken` already followed the correct pattern, so
 no hook-layer API change was needed.
 
+### Session-B ripple (2026-10-29 15:00)
+
+Session B's `<GoogleAuthProvider>` needed a way to
+forward the post-sign-in user identity into the
+parent's `<AuthProvider initialUser={...}>`. Session-A's
+draft captured `initialUser` only at mount; two changes:
+
+1. `<AuthProvider>` now re-syncs `user` state when the
+   `initialUser` prop changes (4-line
+   `useEffect(() => setUser(initialUser), [initialUser])`
+   addition). Session A's tests still pass.
+2. `__resetBearerCacheForTests` is now exported from
+   `index.ts` with a `__`-prefixed naming convention
+   signaling test-only use. Required by
+   `:core:react:authentication:google`'s SPI-tests to
+   reset the module-level cache between cases.
+
+Together these changes let `<GoogleAuthProvider>` mount
+without losing its identity, sign the user in/out
+reactively, and isolate test state across cases. The
+SPI itself is unchanged.
+
 ## Recommended next steps
 
 - **Session B** — `:core:react:authentication:google`

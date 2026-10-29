@@ -1,1 +1,2 @@
 com.archipelago.core.authentication.security.AuthenticationAutoConfiguration
+com.archipelago.core.authentication.security.MeAutoConfiguration

@@ -16,6 +16,13 @@ export type {
 // Module-level Bearer cache (SDK-agnostic, non-React usable).
 export { getBearer, setBearer, subscribeBearer } from './AuthContext';
 
+// Public-but-test-only cache reset. The `__` prefix signals
+// "only test code should call this"; downstream consumers
+// (e.g. :core:react:authentication:google's SPI tests) need
+// to reset the module-level cache between cases. Marked as
+// test-only in the README's "Public surface" section.
+export { __resetBearerCacheForTests } from './AuthContext';
+
 // React-side
 export { AuthProvider } from './AuthProvider';
 export type { AuthProviderProps } from './AuthProvider';

@@ -3,11 +3,15 @@
 The shared Spring island aggregator. Owns the JPA-agnostic
 base classes and contracts that every spring subproject
 (`core:spring:jpa`, `core:spring:form`, `core:spring:web`,
-...) depends on. The module is a leaf in the dependency
-graph — it has no JPA, no Web, no form-specific concerns.
-Anything JPA-aware lives in `core:spring:jpa`; anything
+`core:spring:authentication`, `core:spring:authentication:google`,
+`core:spring:atoll`, ...) depends on. The module is a leaf in
+the dependency graph — it has no JPA, no Web, no form-specific
+concerns. Anything JPA-aware lives in `core:spring:jpa`; anything
 Web/HTTP-aware lives in `core:spring:web`; anything
-form-aware lives in `core:spring:form`.
+form-aware lives in `core:spring:form`; anything
+auth-identity-aware lives in `core:spring:authentication` (with
+the `:google` sibling providing IdP-specific verification); anything
+atoll-shape BFF plumbing lives in `core:spring:atoll`.
 
 ## What this module owns
 
@@ -88,6 +92,19 @@ useful to more than one spring subproject belong here.
   `ObjectOptimisticLockingFailureException` on
   mismatch. See the form README's "Optimistic
   locking" section for the full mechanism.
+- `core:spring:authentication/README.md` — the
+  provider-agnostic authentication aggregator (SPI +
+  filter + entry point + typed exceptions + auto-configured
+  `GET /api/auth/me`). Sibling
+  `core:spring:authentication:google/README.md` is the
+  first provider impl (Google ID-token verification).
+  Both were lifted into `core/` per the Session-3 plan's
+  horizontal-vs-vertical rule (see
+  `dev-log/authentication/authentication-atoll-integration-plan.md`).
+- `core:spring:atoll/README.md` — the atoll-shape BFF
+  library (`IslandDescriptor` + `GET /api/atoll/remotes`
+  auto-config). Sibling to the React-side
+  `core:react:atoll`.
 - `dev-log/forms-end-to-end-plan.md` "Framework
   follow-up: `Versioned` extracted to `core:spring`" —
   the rationale for the move.

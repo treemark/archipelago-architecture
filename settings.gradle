@@ -40,6 +40,12 @@ include("core:react:atoll")
 // consumer-facing surface. Sibling to
 // `:core:react:authentication:google` (Session B).
 include("core:react:authentication")
+// core:react:authentication:google — provider-specific
+// Google Identity Services implementation of the parent's
+// `AuthTokenProvider` SPI. Single chokepoint for the
+// `@react-oauth/google` SDK version pin. Mirrors the
+// JVM-side `:core:spring:authentication:google`.
+include("core:react:authentication:google")
 
 include("core:pulumi")
 
