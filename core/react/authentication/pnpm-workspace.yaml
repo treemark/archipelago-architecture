@@ -1,0 +1,7 @@
+# pnpm-workspace.yaml — pnpm 11+ configuration for this
+# non-workspace project.
+# See `core/react/routing/pnpm-workspace.yaml` for the
+# rationale (esbuild allowlist for the
+# `[ERR_PNPM_IGNORED_BUILDS]` workaround).
+onlyBuiltDependencies:
+  - esbuild

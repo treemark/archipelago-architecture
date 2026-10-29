@@ -296,6 +296,56 @@ Scope: `examples/seashell-island/spring-service/` +
   passively consumes the Bearer via the documented 
   protocol.
 
+#### Standalone fallback (when not iframe-mounted in pac-atoll)
+
+The Session G "direct Google OAuth flow" item is
+intentionally vague as written. The design is **(b2)** —
+keep seashell's hand-rolled `useHashRoute`-driven
+`<HomePage>` concretion and add a single per-consumer
+`<SignInShell>` chrome component, instead of adopting
+`:core:react:routing` or rewriting the routing strategy:
+
+- Add `examples/seashell-island/react-ui/src/auth/SignInShell.tsx`
+  — a per-consumer chrome component (~30 lines) wrapping the
+  `<GoogleSignInButton>` from
+  `:core:react:authentication:google`. Per-consumer chrome
+  is the framework's "library + concretion" pattern (per
+  `dev-log/atoll/pacific-atoll-example.md`).
+- Extend `HomePage.tsx`'s `useHashRoute` segment list with a
+  `'signin'` value (`HomePage.tsx:96`). When the
+  `AuthProvider`'s read of `AuthContext.getBearer()` returns
+  `null` AND no `window.postMessage` Bearer is present (the
+  standalone-mode detector in
+  `examples/seashell-island/react-ui/src/main.tsx`), the
+  `<HomePage>` route handler renders `<SignInShell>` instead
+  of the panels.
+- Successful sign-in clears the hash back to `''` (landing).
+  Failed sign-in stays on `'signin'` with the error visible
+  in `<SignInShell>`.
+- No `:core:react:routing` import in seashell. No
+  `react-router-dom` swap. No rewrite of the hash-routing
+  concretion. Framework's types-only stance on routing (per
+  `core/react/routing/README.md` line 5–9) means the hash
+  hook is a valid per-consumer concretion; the
+  consumer-isolation principle does not require replacing it.
+
+Why not **(b1)** drop standalone: `examples/seashell-island/README.md`
+line 314–316 documents the standalone dev-loop workflow
+(`./gradlew :examples:seashell-island:react-ui:pnpmDev` →
+`:5173`). Removing it would break an existing documented
+top-of-README workflow.
+
+Why not **(b3)** adopt `:core:react:routing`: routing is
+per-consumer concretion; the framework does not require a
+specific router engine choice. Adopting
+`:core:react:routing` would be a routing-engine swap, not
+horizontal-concern work, and is out of scope for the auth
+session.
+7. **Standalone-seashell `<SignInShell>` flows through the existing `useHashRoute`'s segment list, not a new routing lib.** Session G's (b2) design adds `'signin'` to the hash router's known-values list (`examples/seashell-island/react-ui/src/HomePage.tsx:96`). A future consumer-facing change that wants redirect-to-login on a non-`'signin'` segment (i.e. deep-link protection) would require `useHashRoute` to know about return-to URLs — that's a small change to the hook's contract, not a router-engine migration. Flagged for Session H's docs.
+
+
+
+
 ### H — Dev-experience docs + JWKS hardening
 
 Scope: both examples' READMEs + a doc on prerequisites + 
@@ -440,3 +490,8 @@ superseded by this Session-3 A–H plan (Sessions 1 and
 | `dev-log/authentication/authentication-atoll-integration-plan.md` | 2026-10-29 13:30 | New: Session 3 plan. Lifts `:core:react:authentication[+:google]` + `MeController` (`GET /api/auth/me`) into `core/` under the horizontal-vs-vertical rule; pacific-atoll first (atoll-shape mount-boundary per Glossary); seashell near-clone second. Bearer-across-iframe via `window.postMessage` with origin allow-listing. Eight act-mode sub-sessions (A–H) carry the plan out. |
 | `dev-log/authentication/README.md` | 2026-10-29 13:30 | Appended: chronology entry for this session. |
 | `dev-log/README.md` | 2026-10-29 13:30 | Appended: `authentication/` to the subfolder list (pre-existing inconsistency caught up). |
+| `dev-log/authentication/authentication-atoll-integration-plan.md` | 2026-10-29 13:50 | Amended: Session G standalone fallback pinned to (b2) — extends seashell's existing `useHashRoute` with a `'signin'` segment + a per-consumer `<SignInShell>`. New risk #7 added (redirect-to-login for non-`'signin'` segments is a small `useHashRoute` contract change, not a router-engine migration). No new routing lib; seashell's hash-routing concretion untouched. |
+| `dev-log/authentication/atoll-integration-session-a-react-authentication-scaffold.md` | 2026-10-29 14:30 | New: Session A scaffold. `:core:react:authentication` (provider-agnostic SPA auth lib) landed under `core/` per the horizontal-vs-vertical rule. Files: `src/{types,AuthContext,AuthProvider,useAuth,useBearerToken,Slot,MePanel,index}.ts(x)`, `src/test/{setup,AuthContext.test,Slot.test}.ts(x)`, `build.gradle`, `package.json`, `tsconfig{,build}.json`, `vitest.config.ts`, `pnpm-workspace.yaml`, `.pnpmrc`, `.gitignore`, `README.md`. `settings.gradle` includes the lib. **Final test count: 10 cases (7 cache + 3 Slot); BUILD SUCCESSFUL.** Consumer-isolation verified: `grep -r 'examples/' core/react/authentication/` returns zero. |
+| `src/AuthContext.ts` (in `core/react/authentication/`) | 2026-10-29 14:35 | Tightened: `subscribeBearer(cb)` does NOT fire immediately with the current value (was: a UX-crutched "fire on subscribe" that contradicted most tests). The contract now matches React's `useSyncExternalStore` split: `getBearer()` for the initial snapshot plus `subscribeBearer(cb)` for changes. `useBearerToken` already followed the correct pattern. |
+| `README.md` (in `core/react/authentication/`) | 2026-10-29 14:30 | New. Documents the contract, two-context pattern, subscribe semantics, dependency rules, public surface, build/test commands, and see-also. |
+| `settings.gradle` | 2026-10-29 14:30 | Appended: `include 'core:react:authentication'` after `:atoll`. |

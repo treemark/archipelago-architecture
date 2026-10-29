@@ -33,6 +33,13 @@ include("core:react:form")
 include("core:react:pagination")
 include("core:react:routing")
 include("core:react:atoll")
+// core:react:authentication — framework-tier SPA auth lib.
+// Provider-agnostic: owns the `AuthTokenProvider` SPI,
+// the module-level Bearer cache, the React-side
+// `<AuthProvider>` mount, and the `<Slot>` / `<MePanel>`
+// consumer-facing surface. Sibling to
+// `:core:react:authentication:google` (Session B).
+include("core:react:authentication")
 
 include("core:pulumi")
 
