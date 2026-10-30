@@ -8,3 +8,10 @@ build/
 
 # OS
 .DS_Store
+
+# Secrets
+# OAuth credential JSONs downloaded from Google Cloud Console
+# (the file contains both client_id — public — and client_secret —
+# must NEVER be committed; the file should live outside the source
+# tree entirely). The pattern matches Google's exact naming.
+client_secret_*.json

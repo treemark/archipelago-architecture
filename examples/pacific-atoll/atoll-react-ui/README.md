@@ -36,6 +36,72 @@ rebuild — no SPA-side route-table edit.
   exit-0; pnpm 9.5 still exits 1 even when the list is
   present. Same rationale as seashell-island.
 
+## Auth wiring (Session E)
+
+- **`package.json`** — adds `link:` deps on
+  `archipelago-architecture-core-react-authentication`
+  (provider-agnostic framework aggregator: `<AuthProvider>`,
+  `<Slot>`, `<MePanel>`, `useAuth`, `useBearerToken`) and
+  `archipelago-architecture-core-react-authentication-google`
+  (Google Identity Services provider sibling). The
+  `:google` link transitively pulls the parent. No direct
+  `@react-oauth/google` import — single chokepoint preserved.
+- **`src/main.tsx`** — boot sequence: resolves the atoll's
+  chrome config from the BFF (`GET /api/atoll/config`,
+  reads `archipelago.security.google.client-id` from the
+  consumer's `application.yml`) before mounting the SPA
+  under `<GoogleAuthProvider clientId={resolved}>`. The BFF
+  is the single source of truth for auth config; nothing
+  string-typed reaches `application.yml` then to TypeScript
+  per the user-stated preference.
+- **`src/shell/ShellFrame.tsx`** — replaced the placeholder
+  `<span className="atoll-signin-slot">Sign in</span>`
+  with a real `<Slot authenticated={…} unauthenticated={…}>`
+  driving `<GoogleSignInButton>` (signed-out branch) +
+  `<MePanel>` (signed-in branch).
+- **`src/shell/usePostMessageSender.tsx`** — atoll-side
+  half of the Bearer-across-iframe protocol. Subscribes to
+  Bearer changes via `useBearerToken()` and `postMessage`s
+  the latest value (with `issuedAt`) to every hosted
+  `<iframe>` whose origin is in the explicit allow-list.
+  Default `allowedOrigins = []` is a safe no-op until
+  Session F wires the BFF-driven config source.
+  Companion `<BearerForwarder>` render-noop component
+  lets `main.tsx` declare the hook at mount time.
+- **`src/shell/getAtollConfig.ts`** — async fetcher for
+  `GET /api/atoll/config` with injectable `fetchFn` (for
+  tests) + path (default is the canonical
+  `/api/atoll/config`).
+- **`src/styles.css`** — `.atoll-me-panel` block (header
+  chrome positioning); `.atoll-signin-slot` re-enabled
+  pointer-cursor (the placeholder carried `cursor: not-
+  allowed`).
+- **`vitest.config.ts`** — `resolve.dedupe: ['react',
+  'react-dom']` is required because the linked framework
+  libs each carry their own pinned `react` / `react-dom`
+  in their `node_modules` trees; without dedupe,
+  Vite/Vitest resolves React to two different copies and
+  the framework auth hooks fail with "Cannot read
+  properties of null (reading 'useState')". `build.gradle`
+  registers `pnpmTest` + `test` alias tasks so
+  `./gradlew …:atoll-react-ui:test` matches the auth libs'
+  canonical recipe.
+
+`./gradlew :examples:pacific-atoll:atoll-react-ui:assemble`
+passes (tsc + Vite build clean). `./gradlew …:test` runs
+14 Vitest cases (8 `getAtollConfig` + 6
+`usePostMessageSender`). The BFF's
+`PacificAtollSecurityIT` continues to pass (the new
+`/api/atoll/config` allow-list entry appears in the same
+permitAll matcher list as the springdoc routes).
+
+Cross-tier JSON contract: the BFF's
+`AtollConfigResponse.googleClientId` is camelCase; the SPA
+type `AtollConfig.googleClientId` is also camelCase and
+matches verbatim. Both layers normalise empty → null so a
+missing property yields the same shape on both sides.
+
+
 ## Layout
 
 ```

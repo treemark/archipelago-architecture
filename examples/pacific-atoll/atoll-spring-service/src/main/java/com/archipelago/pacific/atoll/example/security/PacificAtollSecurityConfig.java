@@ -1,0 +1,133 @@
+package com.archipelago.pacific.atoll.example.security;
+
+import com.archipelago.core.authentication.security.AuthenticationEntryPoint;
+import com.archipelago.core.authentication.security.AuthenticationFilter;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Configuration;
+import org.springframework.security.config.annotation.web.builders.HttpSecurity;
+import org.springframework.security.config.annotation.web.configurers.AbstractHttpConfigurer;
+import org.springframework.security.config.http.SessionCreationPolicy;
+import org.springframework.security.web.SecurityFilterChain;
+import org.springframework.security.web.authentication.UsernamePasswordAuthenticationFilter;
+
+/**
+ * Pacific-atoll BFF's {@code SecurityFilterChain}. Wires the
+ * framework's {@link AuthenticationFilter} ahead of Spring
+ * Security's default {@link UsernamePasswordAuthenticationFilter}
+ * so Bearer validation runs before the basic-auth chain.
+ *
+ * <h2>Stateless</h2>
+ * {@code csrf().disable()} + {@code sessionManagement(STATELESS)}.
+ * The framework's stance on "JWT forwarded by the shell" (see
+ * {@code dev-log/atoll/atoll-open-questions.md} §4) requires
+ * stateless BFFs; the framework's filter already does not maintain
+ * a session (it clears the
+ * {@link org.springframework.security.core.context.SecurityContextHolder}
+ * on its way out per the filter's documented contract), but we
+ * remove the session surface at the Spring Security chain layer
+ * too so a future operator can rely on the absence of a session
+ * store rather than the absence of session-cookie reads here.
+ *
+ * <h2>Route shape (atoll-specific)</h2>
+ * Differs from seashell-island's narrower allowlist: pac-atoll
+ * already has live endpoints (Session 4's
+ * {@code /api/atoll/remotes} from {@code :core:spring:atoll}; the
+ * framework's {@code /api/auth/me} from {@code :core:spring:authentication}).
+ * <ul>
+ *   <li>{@code /actuator/health}, {@code /v3/api-docs/**},
+ *       {@code /swagger-ui/**}, {@code /swagger-ui.html} —
+ *       {@code permitAll()} (load balancer probes + developer-
+ *       facing spec page).</li>
+ *   <li>{@code /api/atoll/config} — {@code permitAll()}. The
+ *       SPA reads this BEFORE any auth state exists so its
+ *       {@code <GoogleAuthProvider>} entry point can mount
+ *       with the {@code clientId} the BFF has bound from
+ *       {@code archipelago.security.google.client-id}. The
+ *       client id is public-by-design on OAuth client ids
+ *       for the {@code flow: 'implicit'} SPA path; secrets
+ *       are never bound to this endpoint. Session E of
+ *       {@code dev-log/authentication/authentication-atoll-integration-plan.md}.</li>
+ *   <li>{@code /api/atoll/remotes} — {@code authenticated()}.
+ *       The SPA's chrome fetches this; the
+ *       {@code :core:spring:atoll} controller returns the
+ *       atoll's per-island manifest gated by the principal.</li>
+ *   <li>{@code /api/auth/**} — {@code authenticated()}. The
+ *       framework's {@code MeController} runs here; without
+ *       authentication enabled, the
+ *       {@link AuthenticationEntryPoint}'s 401 envelope would
+ *       be routed to itself.</li>
+ *   <li>{@code anyRequest()} — {@code authenticated()}. The
+ *       framework's "decoupled code over coupled code" value
+ *       names the security boundary an opt-in concern; this is
+ *       the atoll's expression of that opt-in. **Deliberately
+ *       NOT {@code denyAll()}** — pac-atoll has live endpoints
+ *       and the Session-4 contract for {@code /api/atoll/remotes}
+ *       depends on the deny-by-default / permit-by-explicit-rule
+ *       shape being a default-deny not a default-allow.</li>
+ * </ul>
+ *
+ * <h2>Override points (consumer extension)</h2>
+ * <ul>
+ *   <li>{@code AuthenticationFilter} / {@code AuthenticationEntryPoint}
+ *       can be replaced: declare your own
+ *       {@code @Bean(@ConditionalOnMissingBean(...))} for either
+ *       type; the framework's auto-configured beans (§"ConditionalOnMissingBean
+ *       guard" in
+ *       {@code core/spring/authentication/.../AuthenticationAutoConfiguration.java})
+ *       yield to the consumer.</li>
+ *   <li>{@code AuthenticationProvider} can be replaced: declare
+ *       a {@code @Bean(@ConditionalOnMissingBean(AuthenticationProvider.class))}
+ *       of your own; the {@code :google} provider's auto-configured
+ *       bean yields. The IT
+ *       {@code PacificAtollSecurityIT.MockAuthorizationServerConfig}
+ *       uses this seam to inject a test provider with the
+ *       {@code com.google.auth.oauth2.TokenVerifier.Builder#setPublicKey(PublicKey)}
+ *       (1.39.0) verification seam pointed at a test RSA keypair.</li>
+ *   <li>The whole chain can be replaced with another
+ *       {@code @Bean SecurityFilterChain} — Spring Security
+ *       supports multiple chains with different matchers, but
+ *       pac-atoll declares a single canonical chain.</li>
+ * </ul>
+ *
+ * <p>Session D of
+ * {@code dev-log/authentication/authentication-atoll-integration-plan.md}.
+ */
+@Configuration
+public class PacificAtollSecurityConfig {
+
+    @Bean
+    public SecurityFilterChain pacificAtollSecurityFilterChain(
+            HttpSecurity http,
+            AuthenticationFilter authenticationFilter,
+            AuthenticationEntryPoint authenticationEntryPoint
+    ) throws Exception {
+        http
+            .csrf(AbstractHttpConfigurer::disable)
+            .sessionManagement(session -> session
+                .sessionCreationPolicy(SessionCreationPolicy.STATELESS))
+            .addFilterBefore(
+                authenticationFilter,
+                UsernamePasswordAuthenticationFilter.class)
+            .exceptionHandling(ex -> ex
+                .authenticationEntryPoint(authenticationEntryPoint))
+            .authorizeHttpRequests(auth -> auth
+                .requestMatchers(
+                    "/actuator/health",
+                    "/v3/api-docs/**",
+                    "/swagger-ui/**",
+                    "/swagger-ui.html",
+                    // Session E: pac-atoll SPA reads
+                    // /api/atoll/config on boot to resolve the
+                    // googleClientId before the <GoogleAuthProvider>
+                    // mounts. Public-by-design (OAuth client ids
+                    // are routinely shipped to the browser; only
+                    // client secrets are sensitive). The BFF never
+                    // binds google_client_secret to this path.
+                    "/api/atoll/config"
+                ).permitAll()
+                .requestMatchers("/api/atoll/remotes").authenticated()
+                .requestMatchers("/api/auth/**").authenticated()
+                .anyRequest().authenticated());
+        return http.build();
+    }
+}

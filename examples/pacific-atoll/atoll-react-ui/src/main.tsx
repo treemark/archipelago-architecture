@@ -31,7 +31,10 @@
 // pacific-atoll.
 //
 // See `dev-log/atoll/pacific-atoll-example.md` §"What
-// the act-mode work looks like".
+// the act-mode work looks like" + `dev-log/authentication
+// /authentication-atoll-integration-plan.md` §"E"
+// (Session E, 2026-10-29: see
+// `dev-log/authentication/atoll-integration-session-e-pacific-atoll-spa-authentication-wiring.md`).
 
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
@@ -40,8 +43,11 @@ import {
     AtollIslandsRouter,
     IslandRegistryBoundary,
 } from 'archipelago-architecture-core-react-atoll';
+import { GoogleAuthProvider } from 'archipelago-architecture-core-react-authentication-google';
 import { ShellFrame } from './shell/ShellFrame';
 import { RouteRegistry } from './shell/RouteRegistry';
+import { BearerForwarder } from './shell/usePostMessageSender';
+import { getAtollConfig } from './shell/getAtollConfig';
 import './styles.css';
 
 const mountNode = document.getElementById('root');
@@ -51,28 +57,63 @@ if (!mountNode) {
     );
 }
 
-createRoot(mountNode).render(
-    <StrictMode>
-        <BrowserRouter>
-            <Routes>
-                <Route element={<ShellFrame />}>
-                    {RouteRegistry.map((r) => (
-                        <Route
-                            key={r.path}
-                            path={r.path}
-                            element={<r.element />}
-                        />
-                    ))}
-                    <Route
-                        path="/*"
-                        element={
-                            <IslandRegistryBoundary>
-                                <AtollIslandsRouter />
-                            </IslandRegistryBoundary>
-                        }
-                    />
-                </Route>
-            </Routes>
-        </BrowserRouter>
-    </StrictMode>
-);
+/**
+ * Boot sequence (Session E):
+ *   1. Resolve the atoll's chrome config from the BFF
+ *      (one round-trip to `GET /api/atoll/config`).
+ *   2. Mount the SPA under `<GoogleAuthProvider>`. The
+ *      `clientId` prop is the resolved value (null when
+ *      application.yml has not wired it; the chrome still
+ *      renders — `<GoogleSignInButton>` clicks just won't
+ *      reach a real ID-token round-trip).
+ *   3. The `<BearerForwarder>` and `<BrowserRouter>` are
+ *      children of the provider so they live inside the
+ *      `AuthStateContext` and can call `useBearerToken` /
+ *      `useAuth` respectively.
+ *
+ * Failure path: if `getAtollConfig` rejects, we render a
+ * static error message into `#root` rather than mounting
+ * a half-broken SPA. The error surfaces the network or
+ * HTTP-status failure verbatim — debugging this requires
+ * the exact `GET /api/atoll/config` response from the BFF.
+ */
+void getAtollConfig().then((config) => {
+    if (!mountNode) {
+        return;
+    }
+    createRoot(mountNode).render(
+        <StrictMode>
+            <GoogleAuthProvider clientId={config.googleClientId ?? ''}>
+                <BearerForwarder allowedOrigins={[]} />
+                <BrowserRouter>
+                    <Routes>
+                        <Route element={<ShellFrame />}>
+                            {RouteRegistry.map((r) => (
+                                <Route
+                                    key={r.path}
+                                    path={r.path}
+                                    element={<r.element />}
+                                />
+                            ))}
+                            <Route
+                                path="/*"
+                                element={
+                                    <IslandRegistryBoundary>
+                                        <AtollIslandsRouter />
+                                    </IslandRegistryBoundary>
+                                }
+                            />
+                        </Route>
+                    </Routes>
+                </BrowserRouter>
+            </GoogleAuthProvider>
+        </StrictMode>,
+    );
+}).catch((err: unknown) => {
+    const message = err instanceof Error ? err.message : String(err);
+    if (mountNode) {
+        mountNode.innerHTML =
+            `<pre class="atoll-boot-error">Failed to load ` +
+            `atoll chrome configuration: ${message}</pre>`;
+    }
+});

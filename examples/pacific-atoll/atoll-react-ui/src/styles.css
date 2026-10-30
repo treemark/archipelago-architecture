@@ -94,6 +94,44 @@ body {
     cursor: not-allowed;
 }
 
+/*
+ * Session E: `.atoll-signin-slot` is now a real `<button>`
+ * from `<GoogleSignInButton>`. Re-enable pointer-cursor +
+ * clear the "not-allowed" affordance the placeholder carried.
+ */
+.atoll-signin-slot {
+    cursor: pointer;
+}
+
+.atoll-me-panel {
+    /* Horizontal chrome — sits in the header row beside the
+       brand + AtollMenu. The framework's <MePanel> renders
+       "Signed in as <email> — sign out"; the className
+       exposes the value as a positioning hook so the
+       consumer can theme/right-align similarly to
+       .atoll-signin-slot. */
+    color: var(--atoll-fg);
+    font-size: 0.95rem;
+    display: flex;
+    gap: 0.5rem;
+    align-items: center;
+    margin-left: auto;
+}
+
+.atoll-me-panel button {
+    background: transparent;
+    border: 1px solid var(--atoll-border);
+    color: var(--atoll-link);
+    padding: 0.25rem 0.5rem;
+    border-radius: 4px;
+    cursor: pointer;
+    font-size: 0.95rem;
+}
+
+.atoll-me-panel button:hover {
+    background: var(--atoll-border);
+}
+
 .atoll-content {
     flex: 1;
     padding: 1.5rem;

@@ -1,3 +1,5 @@
+allowBuilds:
+  esbuild: set this to true or false
 # pnpm-workspace.yaml — pnpm 11+ configuration for pacific-atoll's
 # SPA. Mirrors examples/seashell-island/react-ui/pnpm-workspace.yaml.
 #

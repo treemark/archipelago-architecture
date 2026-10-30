@@ -65,6 +65,38 @@ and N (Pass C) of the data-driven shell extraction plan
 landed 2026-10-19; the iframe-mount + BFF-manifest
 coupling is the result.
 
+**Session D of
+[`dev-log/authentication/authentication-atoll-integration-plan.md`](../../dev-log/authentication/authentication-atoll-integration-plan.md)
+landed 2026-10-29:** the atoll BFF pulls in
+`:core:spring:authentication` + `:core:spring:authentication:google`,
+auto-wires the framework's `AuthenticationFilter` ahead of
+Spring Security's default chain, exposes
+`GET /api/auth/me`, and gates every `/api/**` route on
+`authenticated()`. New dev-log entry:
+[`atoll-integration-session-d-pacific-atoll-bff-authentication-wiring.md`](../../dev-log/authentication/atoll-integration-session-d-pacific-atoll-bff-authentication-wiring.md).
+IT `PacificAtollSecurityIT` passes 6 cases against the
+production cryptographic path (test RSA keypair + pinned
+public key via `com.google.auth.oauth2.TokenVerifier.Builder#setPublicKey`).
+
+**Session E of the same atoll-integration plan landed
+2026-10-29:** the SPA mounts `<GoogleAuthProvider>` under a
+boot-time `GET /api/atoll/config` resolution of the BFF's
+`googleClientId`, replaces the `<span className="atoll-signin-slot">`
+placeholder with a real `<Slot>` driving `<GoogleSignInButton>`
++ `<MePanel>`, and runs the atoll-side half of the
+Bearer-across-iframe protocol via a new
+`shell/usePostMessageSender.tsx` hook (whose
+`<BearerForwarder>` keeps `main.tsx` minimal). The BFF
+gained `GET /api/atoll/config` from
+`:core:spring:atoll` (3-line `config` package addition +
+allow-list entry in `PacificAtollSecurityConfig`). New
+dev-log entry:
+[`atoll-integration-session-e-pacific-atoll-spa-authentication-wiring.md`](../../dev-log/authentication/atoll-integration-session-e-pacific-atoll-spa-authentication-wiring.md).
+SPA Vitest suite (14 cases: 8 `getAtollConfig` + 6
+`usePostMessageSender`) passes via
+`./gradlew :examples:pacific-atoll:atoll-react-ui:test`.
+`assemble` (tsc + Vite build) passes.
+
 Subsequent sessions layer on the real concerns:
 
 - ~~Session 2: `core/react/routing/` library~~ (landed)
@@ -73,7 +105,8 @@ Subsequent sessions layer on the real concerns:
 - ~~Session C of the prior chain: BFF-discovery consolidation~~ (landed Sessions C → M → N)
 - Session 5: `core/spring/atoll/` library
 - Session 7: BFF consumes the BFF libraries
-- Session 8: `core/spring/authentication` exposes `/api/auth/**`
+- ~~Session D (auth-on-the-shell): `:core:spring:authentication` exposes `/api/auth/**` (this session; lands the SecurityFilterChain + IT)~~
+- ~~Session E: `core:react:authentication:google` integration — the SPA-side wrapper (this session; lands `<GoogleAuthProvider>` + `<Slot>` + `<MePanel>` + `usePostMessageSender` + the BFF's `GET /api/atoll/config`)~~
 
 ## Running locally
 

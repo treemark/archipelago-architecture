@@ -1,1 +1,2 @@
 com.archipelago.core.atoll.remotes.AtollRemotesAutoConfiguration
+com.archipelago.core.atoll.config.AtollConfigAutoConfiguration
