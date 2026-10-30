@@ -1,14 +1,24 @@
+// `useIslands` (from `:core:react:atoll`) is hoisted-mocked
+// so each test can choose the manifest content. Hoisting
+// is required because `vi.mock` factories run before
+// imports; declaring `useIslandsMock` via `vi.hoisted`
+// gives the factory closure access to it.
+const { useIslandsMock } = vi.hoisted(() => ({
+    useIslandsMock: vi.fn(),
+}));
+vi.mock('archipelago-architecture-core-react-atoll', () => ({
+    useIslands: useIslandsMock,
+}));
+
 import { describe, expect, test, vi, beforeEach, afterEach } from 'vitest';
 import * as React from 'react';
 import { render, act, waitFor } from '@testing-library/react';
 import {
     __resetBearerCacheForTests,
     setBearer as setModuleBearer,
-} from 'archipelago-architecture-core-react-authentication';
-import {
-    BearerForwarder,
     BEARER_MESSAGE_TYPE,
-} from './usePostMessageSender';
+} from 'archipelago-architecture-core-react-authentication';
+import { BearerForwarder } from './usePostMessageSender';
 
 /**
  * Vitest suite for `usePostMessageSender` / `<BearerForwarder>`.
@@ -165,10 +175,119 @@ describe('usePostMessageSender', () => {
         expect(postMessageMock).not.toHaveBeenCalled();
     });
 
-    test('exposes the message type tag as a stable export (Session F protocol)', () => {
-        // Ensures the wire-format tag is exported as a constant — Session F's
-        // receiver stub imports this exact value. If we inadvertently rename
-        // it later, this test fires before the receiver breaks.
-        expect(BEARER_MESSAGE_TYPE).toBe('archipelago:auth:bearer');
+    /**
+     * Builds a fake `IslandDescriptor` row. The hook only
+     * reads `baseUrl`, so the other fields are stubs.
+     */
+    function buildIsland(baseUrl: string) {
+        return {
+            id: 'fake',
+            baseUrl,
+            label: 'fake',
+            pathPrefix: '/fake',
+        };
+    }
+
+    test('emits Bearer to iframe whose origin matches useIslands() manifest', async () => {
+        useIslandsMock.mockReturnValue([
+            buildIsland('http://localhost:5173/'),
+        ]);
+        querySelectorSpy.mockReturnValue([
+            buildIframe('http://localhost:5173/'),
+        ] as unknown as NodeListOf<HTMLIFrameElement>);
+
+        act(() => {
+            setModuleBearer('test-token');
+        });
+
+        // No explicit `allowedOrigins` — the hook must
+        // derive from the manifest.
+        render(<BearerForwarder />);
+
+        await waitFor(() => {
+            expect(postMessageMock).toHaveBeenCalledTimes(1);
+        });
+        const [message, targetOrigin] = postMessageMock.mock.calls[0];
+        expect(message).toMatchObject({
+            type: BEARER_MESSAGE_TYPE,
+            token: 'test-token',
+        });
+        expect(targetOrigin).toBe('http://localhost:5173');
+    });
+
+    test('explicit allowedOrigins prop overrides useIslands() manifest', async () => {
+        useIslandsMock.mockReturnValue([
+            buildIsland('http://localhost:5173/'),
+        ]);
+        querySelectorSpy.mockReturnValue([
+            buildIframe('http://localhost:5173/'),
+        ] as unknown as NodeListOf<HTMLIFrameElement>);
+
+        act(() => {
+            setModuleBearer('test-token');
+        });
+
+        // Override excludes the iframe origin even though
+        // the manifest would have included it.
+        render(
+            <BearerForwarder
+                allowedOrigins={['http://other.example.com']}
+            />,
+        );
+
+        await new Promise((r) => setTimeout(r, 0));
+
+        expect(postMessageMock).not.toHaveBeenCalled();
+    });
+
+    test('is a no-op when manifest has not loaded (useIslands() returns null)', async () => {
+        useIslandsMock.mockReturnValue(null);
+        querySelectorSpy.mockReturnValue([
+            buildIframe('http://localhost:5173/'),
+        ] as unknown as NodeListOf<HTMLIFrameElement>);
+
+        act(() => {
+            setModuleBearer('test-token');
+        });
+
+        render(<BearerForwarder />);
+
+        await new Promise((r) => setTimeout(r, 0));
+
+        // Empty derived allow-list short-circuits before
+        // the iframe scan.
+        expect(querySelectorSpy).not.toHaveBeenCalled();
+        expect(postMessageMock).not.toHaveBeenCalled();
+    });
+
+    test('re-emits when manifest resolves mid-flight', async () => {
+        // First paint: manifest not loaded.
+        useIslandsMock.mockReturnValue(null);
+        querySelectorSpy.mockReturnValue([
+            buildIframe('http://localhost:5173/'),
+        ] as unknown as NodeListOf<HTMLIFrameElement>);
+
+        act(() => {
+            setModuleBearer('test-token');
+        });
+
+        const { rerender } = render(<BearerForwarder />);
+
+        await new Promise((r) => setTimeout(r, 0));
+        expect(postMessageMock).not.toHaveBeenCalled();
+
+        // Manifest resolves after the initial mount.
+        act(() => {
+            useIslandsMock.mockReturnValue([
+                buildIsland('http://localhost:5173/'),
+            ]);
+        });
+        rerender(<BearerForwarder />);
+
+        await waitFor(() => {
+            expect(postMessageMock).toHaveBeenCalledTimes(1);
+        });
+        const [, targetOrigin] = postMessageMock.mock.calls[0];
+        expect(targetOrigin).toBe('http://localhost:5173');
     });
 });

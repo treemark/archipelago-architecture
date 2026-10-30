@@ -47,8 +47,9 @@ SPA mount tree
 | `src/useBearerToken.ts` | `useBearerToken()` hook — low-cost Bearer subscription for raw-token reads. |
 | `src/Slot.tsx` | Children-prop authenticated / unauthenticated switch. |
 | `src/MePanel.tsx` | Horizontal chrome — "Signed in as `<email>` — sign out". `null` when signed out. |
+| `src/usePostMessageReceiver.tsx` | Island-side half of the Bearer-across-iframe protocol. Listener over `window.message`, validates `event.source === window.parent` + origin allow-list + `type` discriminator, calls `setBearer`. Also exports the wire-format pin (`BEARER_MESSAGE_TYPE` + `AuthBearerMessage`). |
 | `src/index.ts` | Public surface re-exports. |
-| `src/test/` | Vitest suite: 7 cache cases + 3 `<Slot>` cases. |
+| `src/test/` | Vitest suite: 7 cache cases + 3 `<Slot>` cases + 12 receiver cases. |
 
 ## What this module is NOT
 
@@ -148,7 +149,51 @@ export { useAuth };
 export { useBearerToken };
 export { Slot };
 export { MePanel };
+// Bearer-across-iframe protocol (Session F).
+export { BEARER_MESSAGE_TYPE };
+export type { AuthBearerMessage, BearerReceiverProps };
+export { usePostMessageReceiver, BearerMessageReceiver };
 ```
+
+## Bearer-across-iframe protocol (Session F)
+
+When an atoll SPA hosts an island SPA inside an
+`<iframe src={baseUrl}>`, the iframe is a cross-origin
+document and cannot share cookies / localStorage with
+the parent. The atoll owns the Google sign-in flow and
+posts the resulting ID-token Bearer to each trusted
+iframe via `window.postMessage`. This lib owns the
+protocol's receiver half + the wire-format pin so both
+sides of the protocol reference a single canonical
+home:
+
+- **`BEARER_MESSAGE_TYPE: 'archipelago:auth:bearer'`** —
+  the discriminator tag the atoll SPA writes and the
+  island SPA reads. Exported as a `const` (not a
+  string literal at the call site) so a rename fires
+  both ends at compile time.
+- **`AuthBearerMessage`** — the wire-format shape
+  (`{ type, token, issuedAt }`). Strictly typed; the
+  receiver rejects payloads whose `type` does not
+  match.
+- **`usePostMessageReceiver({ allowedOrigins })`** —
+  the island-side receiver hook. Registers a
+  `window.message` listener; drops messages whose
+  `event.source` is not `window.parent`, whose
+  `event.origin` is not in the allow-list, or whose
+  `data` shape is malformed; routes the parsed token
+  through `setBearer` so `<AuthProvider>` /
+  `useBearerToken()` see it.
+- **`<BearerMessageReceiver>`** — the render-noop
+  component wrapping the hook for one-line `main.tsx`
+  mount points.
+
+The matching atoll-side sender today inlines a copy of
+the wire-format shapes; Session F's Phase 2 replaces
+that copy with imports from this lib. Full protocol
+spec (allow-list rationale, sender algorithm, threat
+model) lives at
+[`documentation/architecture/auth-bearer-across-iframe.md`](../../../../documentation/architecture/auth-bearer-across-iframe.md).
 
 ## Dependency rules
 

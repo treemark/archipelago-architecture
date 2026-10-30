@@ -58,7 +58,7 @@ if (!mountNode) {
 }
 
 /**
- * Boot sequence (Session E):
+ * Boot sequence (Session E + Session F Phase 2):
  *   1. Resolve the atoll's chrome config from the BFF
  *      (one round-trip to `GET /api/atoll/config`).
  *   2. Mount the SPA under `<GoogleAuthProvider>`. The
@@ -66,10 +66,13 @@ if (!mountNode) {
  *      application.yml has not wired it; the chrome still
  *      renders — `<GoogleSignInButton>` clicks just won't
  *      reach a real ID-token round-trip).
- *   3. The `<BearerForwarder>` and `<BrowserRouter>` are
+ *   3. The `<BearerForwarder>` (Phase 2: no
+ *      `allowedOrigins` prop) and `<BrowserRouter>` are
  *      children of the provider so they live inside the
  *      `AuthStateContext` and can call `useBearerToken` /
- *      `useAuth` respectively.
+ *      `useAuth` respectively. The `<BearerForwarder>`
+ *      auto-derives its allow-list from the BFF's
+ *      `/api/atoll/remotes` manifest via `useIslands()`.
  *
  * Failure path: if `getAtollConfig` rejects, we render a
  * static error message into `#root` rather than mounting
@@ -84,7 +87,7 @@ void getAtollConfig().then((config) => {
     createRoot(mountNode).render(
         <StrictMode>
             <GoogleAuthProvider clientId={config.googleClientId ?? ''}>
-                <BearerForwarder allowedOrigins={[]} />
+                <BearerForwarder />
                 <BrowserRouter>
                     <Routes>
                         <Route element={<ShellFrame />}>

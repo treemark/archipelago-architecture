@@ -35,3 +35,18 @@ export type { SlotProps } from './Slot';
 
 export { MePanel } from './MePanel';
 export type { MePanelProps } from './MePanel';
+
+// Bearer-across-iframe protocol (Session F). The receiver
+// lives here (rather than in the atoll SPA) so the
+// `BEARER_MESSAGE_TYPE` + `AuthBearerMessage` wire-format
+// symbols have a single home that both the atoll-side
+// sender (Phase 2 imports) and the island-side receiver
+// (this lib) reference. See
+// `documentation/architecture/auth-bearer-across-iframe.md`.
+export {
+    BEARER_MESSAGE_TYPE,
+    type AuthBearerMessage,
+    type BearerReceiverProps,
+    usePostMessageReceiver,
+    BearerMessageReceiver,
+} from './usePostMessageReceiver';

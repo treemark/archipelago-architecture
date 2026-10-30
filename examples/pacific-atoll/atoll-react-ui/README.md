@@ -63,11 +63,18 @@ rebuild — no SPA-side route-table edit.
   half of the Bearer-across-iframe protocol. Subscribes to
   Bearer changes via `useBearerToken()` and `postMessage`s
   the latest value (with `issuedAt`) to every hosted
-  `<iframe>` whose origin is in the explicit allow-list.
-  Default `allowedOrigins = []` is a safe no-op until
-  Session F wires the BFF-driven config source.
-  Companion `<BearerForwarder>` render-noop component
-  lets `main.tsx` declare the hook at mount time.
+  `<iframe>` whose origin is in the effective allow-list.
+  The `BEARER_MESSAGE_TYPE` constant + `AuthBearerMessage`
+  shape are imported from
+  `archipelago-architecture-core-react-authentication`
+  (single source of truth across both ends of the
+  protocol; landed in Session F Phase 2).
+  Default `allowedOrigins` is auto-derived from the BFF's
+  `/api/atoll/remotes` manifest via `useIslands()` — no
+  prop-drilling from `main.tsx`. An explicit `allowedOrigins`
+  prop overrides the manifest. Companion `<BearerForwarder>`
+  render-noop component lets `main.tsx` declare the hook at
+  mount time with no props in normal use.
 - **`src/shell/getAtollConfig.ts`** — async fetcher for
   `GET /api/atoll/config` with injectable `fetchFn` (for
   tests) + path (default is the canonical
@@ -89,8 +96,9 @@ rebuild — no SPA-side route-table edit.
 
 `./gradlew :examples:pacific-atoll:atoll-react-ui:assemble`
 passes (tsc + Vite build clean). `./gradlew …:test` runs
-14 Vitest cases (8 `getAtollConfig` + 6
-`usePostMessageSender`). The BFF's
+17 Vitest cases (8 `getAtollConfig` + 9
+`usePostMessageSender`, the latter expanded in Session F
+Phase 2 to cover manifest-driven derivation). The BFF's
 `PacificAtollSecurityIT` continues to pass (the new
 `/api/atoll/config` allow-list entry appears in the same
 permitAll matcher list as the springdoc routes).

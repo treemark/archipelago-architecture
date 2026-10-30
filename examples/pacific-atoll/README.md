@@ -92,10 +92,28 @@ gained `GET /api/atoll/config` from
 allow-list entry in `PacificAtollSecurityConfig`). New
 dev-log entry:
 [`atoll-integration-session-e-pacific-atoll-spa-authentication-wiring.md`](../../dev-log/authentication/atoll-integration-session-e-pacific-atoll-spa-authentication-wiring.md).
-SPA Vitest suite (14 cases: 8 `getAtollConfig` + 6
+
+**Session F of
+[`dev-log/authentication/authentication-atoll-integration-plan.md`](../../dev-log/authentication/authentication-atoll-integration-plan.md)
+landed 2026-10-30:** the Bearer-across-iframe protocol is
+formalised. `<BearerForwarder>` (the atoll-side sender)
+auto-derives its origin allow-list from the BFF's
+`/api/atoll/remotes` manifest via `useIslands()` (no more
+`allowedOrigins={[]}` no-op in `main.tsx`), the wire-format
+types `BEARER_MESSAGE_TYPE` + `AuthBearerMessage` are
+single-source import from
+`archipelago-architecture-core-react-authentication`, and
+the island-side receiver (`<BearerMessageReceiver>` +
+`usePostMessageReceiver`) lands in the same lib with
+11 Vitest cases. New dev-log entry:
+[`atoll-integration-session-f-bearer-across-iframe-protocol.md`](../../dev-log/authentication/atoll-integration-session-f-bearer-across-iframe-protocol.md).
+SPA Vitest suite (17 cases: 8 `getAtollConfig` + 9
 `usePostMessageSender`) passes via
 `./gradlew :examples:pacific-atoll:atoll-react-ui:test`.
-`assemble` (tsc + Vite build) passes.
+Auth-lib suite (38 cases total: 7 AuthContext + 3 Slot +
+8 google-jwt + 9 google provider + 11 receiver) passes
+via `./gradlew :core:react:authentication:pnpmTest`.
+`assemble` (tsc + Vite build) passes for both.
 
 Subsequent sessions layer on the real concerns:
 
@@ -105,8 +123,9 @@ Subsequent sessions layer on the real concerns:
 - ~~Session C of the prior chain: BFF-discovery consolidation~~ (landed Sessions C → M → N)
 - Session 5: `core/spring/atoll/` library
 - Session 7: BFF consumes the BFF libraries
-- ~~Session D (auth-on-the-shell): `:core:spring:authentication` exposes `/api/auth/**` (this session; lands the SecurityFilterChain + IT)~~
-- ~~Session E: `core:react:authentication:google` integration — the SPA-side wrapper (this session; lands `<GoogleAuthProvider>` + `<Slot>` + `<MePanel>` + `usePostMessageSender` + the BFF's `GET /api/atoll/config`)~~
+- ~~Session D (auth-on-the-shell): `:core:spring:authentication` exposes `/api/auth/**` (this session; lands the SecurityFilterChain + IT)~~ (landed)
+- ~~Session E: `core:react:authentication:google` integration — the SPA-side wrapper (this session; lands `<GoogleAuthProvider>` + `<Slot>` + `<MePanel>` + `usePostMessageSender` + the BFF's `GET /api/atoll/config`)~~ (landed)
+- ~~Session F: Bearer-across-iframe protocol — receiver stub in `:core:react:authentication` + sender provenance from `/api/atoll/remotes` manifest + protocol doc~~ (landed)
 
 ## Running locally
 
