@@ -230,12 +230,46 @@ const handleSuccess = React.useCallback(
 }
 
 /**
- * The canonical consumer entry point. Wraps:
- *   1. `<GoogleOAuthProvider clientId>` — `useGoogleLogin`'s
- *      required parent context from `@react-oauth/google`.
- *   2. `<AuthProvider provider initialUser={user}>` —
- *      framework-tier aggregator; exposes `useAuth`,
- *      `<Slot>`, `<MePanel>` to the consumer tree.
+ * The canonical consumer entry point.
+ *
+ * <h2>Outer / inner split</h2>
+ * React evaluates a component's hooks <em>before</em>
+ * rendering its JSX. {@link GoogleOAuthProvider} is the
+ * required context parent for {@link useGoogleLogin}; if
+ * the hook call sits in a sibling or takes place before
+ * the provider's JSX is mounted, `useGoogleLogin` throws
+ * on first render. {@link GoogleOAuthProvider} therefore
+ * <strong>must</strong> be an ancestor of any component
+ * that calls {@link useGoogleLogin}.
+ *
+ * <p>Layout — outer renders {@link GoogleOAuthProvider};
+ * inner runs the {@link useGoogleAuthTokenProvider} hook:
+ * <pre>
+ * &lt;GoogleAuthProvider&gt;
+ *   &lt;GoogleOAuthProvider&gt;          &lt;-- ancestor of the inner
+ *     &lt;GoogleAuthProviderInner&gt;
+ *       // useGoogleAuthTokenProvider → useGoogleLogin
+ *       // sees a GoogleOAuthProvider ancestor now
+ *       &lt;AuthProvider&gt;{children}&lt;/AuthProvider&gt;
+ *     &lt;/GoogleAuthProviderInner&gt;
+ *   &lt;/GoogleOAuthProvider&gt;
+ * &lt;/GoogleAuthProvider&gt;
+ * </pre>
+ *
+ * <p>Pre-fix (commit history before
+ * {@code dev-log/authentication/atoll-integration-step3-googleoauth-context-order-fix.md}),
+ * {@link useGoogleAuthTokenProvider} ran inside this
+ * component (i.e. outside the {@link GoogleOAuthProvider}
+ * subtree) and `useGoogleLogin` threw at mount; splitting
+ * into outer/inner is the structural fix.
+ *
+ * <ul>
+ *   <li>{@link GoogleOAuthProvider} — `useGoogleLogin`'s
+ *       required parent context from `@react-oauth/google`.</li>
+ *   <li>{@link AuthProvider provider initialUser={user}} —
+ *       framework-tier aggregator; exposes `useAuth`,
+ *       `<Slot>`, `<MePanel>` to the consumer tree.</li>
+ * </ul>
  */
 export interface GoogleAuthProviderProps {
     /** OAuth 2.0 client id. Required. */
@@ -245,7 +279,35 @@ export interface GoogleAuthProviderProps {
     children: React.ReactNode;
 }
 
+/**
+ * Outer wrapper. Renders {@link GoogleOAuthProvider} so it
+ * is a true ancestor of the inner component's hook call
+ * (see the split rationale above).
+ */
 export function GoogleAuthProvider({
+    clientId,
+    hostedDomain,
+    children,
+}: GoogleAuthProviderProps): React.ReactElement {
+    return (
+        <GoogleOAuthProvider clientId={clientId}>
+            <GoogleAuthProviderInner
+                clientId={clientId}
+                hostedDomain={hostedDomain}
+            >
+                {children}
+            </GoogleAuthProviderInner>
+        </GoogleOAuthProvider>
+    );
+}
+
+/**
+ * Inner component — runs <em>inside</em>
+ * {@link GoogleOAuthProvider}, so {@link useGoogleLogin}
+ * sees a valid context. Private (not exported); consumers
+ * keep using {@link GoogleAuthProvider}.
+ */
+function GoogleAuthProviderInner({
     clientId,
     hostedDomain,
     children,
@@ -255,11 +317,9 @@ export function GoogleAuthProvider({
         hostedDomain,
     });
     return (
-        <GoogleOAuthProvider clientId={clientId}>
-            <AuthProvider provider={provider} initialUser={user}>
-                {children}
-            </AuthProvider>
-        </GoogleOAuthProvider>
+        <AuthProvider provider={provider} initialUser={user}>
+            {children}
+        </AuthProvider>
     );
 }
 

@@ -46,10 +46,10 @@ SPA mount tree
 | File | Role |
 |------|------|
 | `src/google-jwt.ts` | `decodeGoogleIdToken(jwt)` (pure base64url → JSON); `toAuthenticatedUser(claims, providerId?)` mapping (mirrors the JVM). |
-| `src/GoogleAuthTokenProvider.tsx` | `useGoogleAuthTokenProvider` hook (implements the SPI) + `<GoogleAuthProvider>` component. |
+| `src/GoogleAuthTokenProvider.tsx` | `useGoogleAuthTokenProvider` hook (implements the SPI) + `GoogleAuthProvider` outer component + private `GoogleAuthProviderInner` (runs inside `<GoogleOAuthProvider>` so `useGoogleLogin` sees a real context; structural-ordering fix per `atoll-integration-step3-googleoauth-context-order-fix.md`). |
 | `src/GoogleSignInButton.tsx` | Standard GIS-styled button. Reads `useAuth().signIn()`. |
 | `src/index.ts` | Public surface re-exports. |
-| `src/test/` | Vitest suite (8 pure-decoder cases + 9 SPI-compliance cases). |
+| `src/test/` | Vitest suite (8 pure-decoder cases + 9 SPI-compliance cases + 2 structural-mount cases on `<GoogleAuthProvider>`). |
 
 ## Two design decisions specific to this sibling
 

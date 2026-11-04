@@ -47,10 +47,24 @@ import org.springframework.security.web.authentication.UsernamePasswordAuthentic
  *       for the {@code flow: 'implicit'} SPA path; secrets
  *       are never bound to this endpoint. Session E of
  *       {@code dev-log/authentication/authentication-atoll-integration-plan.md}.</li>
- *   <li>{@code /api/atoll/remotes} — {@code authenticated()}.
- *       The SPA's chrome fetches this; the
- *       {@code :core:spring:atoll} controller returns the
- *       atoll's per-island manifest gated by the principal.</li>
+ *   <li>{@code /api/atoll/remotes} — {@code permitAll()}.
+ *       The SPA's chrome (the framework's {@code <AtollMenu>} +
+ *       {@code <AtollIslandsRouter>} + the atoll's own
+ *       {@code <BearerForwarder>}) consumes the manifest via
+ *       {@code useIslands()} BEFORE any auth state exists; if
+ *       this route were auth-gated the SPA could not paint the
+ *       menu, build the route table, or auto-derive the
+ *       Bearer-forwarder allow-list. The manifest payload
+ *       (id / baseUrl / label / pathPrefix) carries no
+ *       caller-scoped data, so making it publicly readable has
+ *       no privacy cost. The bearer filter still runs ahead of
+ *       authorization (see {@link AuthenticationFilter} +
+ *       {@code AuthenticationEntryPoint}); a malformed or
+ *       non-trusted Bearer is rejected with a 401 envelope
+ *       regardless of the route's {@code permitAll()}
+ *       status — the {@code permitAll()} posture covers only
+ *       "no token presented". See Session F Phase 2
+ *       dev-log/authentication/atoll-integration-step2-401-fix.md.</li>
  *   <li>{@code /api/auth/**} — {@code authenticated()}. The
  *       framework's {@code MeController} runs here; without
  *       authentication enabled, the
@@ -123,9 +137,15 @@ public class PacificAtollSecurityConfig {
                     // are routinely shipped to the browser; only
                     // client secrets are sensitive). The BFF never
                     // binds google_client_secret to this path.
-                    "/api/atoll/config"
+                    "/api/atoll/config",
+                    // By the same logic the SPA's chrome (AtollMenu +
+                    // AtollIslandsRouter + BearerForwarder) reads
+                    // /api/atoll/remotes BEFORE any auth state
+                    // exists; the manifest payload carries no
+                    // caller data, so permitAll is the correct
+                    // posture. See the matching <li> bullet above.
+                    "/api/atoll/remotes"
                 ).permitAll()
-                .requestMatchers("/api/atoll/remotes").authenticated()
                 .requestMatchers("/api/auth/**").authenticated()
                 .anyRequest().authenticated());
         return http.build();

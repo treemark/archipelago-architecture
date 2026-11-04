@@ -185,6 +185,20 @@ Open DevTools → Console. Most common first-load errors:
 2. **`Cannot read properties of undefined (reading 'useState')`** — `link:`-isolation dual-React-copy. `vite.config.ts:105-112` lists `react`, `react-dom`, `react-dom/client`; if the `optimizeDeps.include` list was changed and any of those is missing, this fires.
 3. **`Vite-overlay "Failed to fetch dynamically imported module"`** — HMR cache rot. `rm -rf node_modules/.vite`, restart.
 4. **`throw` from `getElementById('root') ?? throw`** — `index.html` is missing `<div id="root">`. Inspect `examples/pacific-atoll/atoll-react-ui/index.html`.
+5. **`Uncaught Error: Google OAuth components must be used within GoogleOAuthProvider`** — structural-ordering bug in
+   [`core/react/authentication/google/src/GoogleAuthTokenProvider.tsx`](../../core/react/authentication/google/src/GoogleAuthTokenProvider.tsx).
+   The framework's `<GoogleAuthProvider>` ran the
+   `useGoogleLogin()` call (from `@react-oauth/google`) at
+   its outer scope, while `<GoogleOAuthProvider>` only
+   rendered later in the same component's JSX. React
+   evaluates a component's hooks before the JSX it returns,
+   so the SDK's context-ancestor check failed and threw.
+   Fixed by splitting `<GoogleAuthProvider>` into an outer
+   `<GoogleOAuthProvider>` wrapper + a private inner
+   component that runs the hook. See
+   [`atoll-integration-step3-googleoauth-context-order-fix.md`](atoll-integration-step3-googleoauth-context-order-fix.md).
+   Lock-in: 2 new structural-mount Vitest cases in
+   `core/react/authentication/google/src/test/GoogleAuthProvider.test.tsx`.
 
 ### B4. DevTools Network tab — does `/api/atoll/config` complete?
 

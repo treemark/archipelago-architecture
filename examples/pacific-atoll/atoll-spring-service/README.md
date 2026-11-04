@@ -5,17 +5,22 @@ endpoints (current user via `GET /api/auth/me`, shell
 alerts, the cross-island remote-discovery endpoint
 `GET /api/atoll/remotes`) and proxies per-island APIs.
 
-**Sessions 1, 2, 3, 6, D, and E status:** the BFF builds,
-packages, and `bootRun` starts the embedded Tomcat on
-**:8090** (one off seashell-island's 8080, so the two
-can run side-by-side). Session 4 wired `GET /api/atoll/remotes`
-from `:core:spring:atoll`. **Session D** (see
+**Sessions 1, 2, 3, 6, D, E, and the step2-401 rebalance
+status:** the BFF builds, packages, and `bootRun` starts the
+embedded Tomcat on **:8090** (one off seashell-island's
+8080, so the two can run side-by-side). Session 4 wired
+`GET /api/atoll/remotes` from `:core:spring:atoll`. **Session D**
+(see
 [`dev-log/authentication/atoll-integration-session-d-pacific-atoll-bff-authentication-wiring.md`](../../../../dev-log/authentication/atoll-integration-session-d-pacific-atoll-bff-authentication-wiring.md))
 wires the framework's `AuthenticationFilter` ahead of
 Spring Security's default chain and exposes
-`GET /api/auth/me` from `:core:spring:authentication`.
-Every `/api/**` route is gated by `authenticated()` per
-the atoll's `SecurityFilterChain`. **Session E** (see
+`GET /api/auth/me` from `:core:spring:authentication`. Both
+`/api/atoll/config` (Session E) and `/api/atoll/remotes`
+(step2-401 rebalance; see
+[`dev-log/authentication/atoll-integration-step2-401-fix.md`](../../../../dev-log/authentication/atoll-integration-step2-401-fix.md))
+are `permitAll()` for the SPA's pre-auth cold-load;
+everything else under `/api/**` is `authenticated()`. **Session
+E** (see
 [`dev-log/authentication/atoll-integration-session-e-pacific-atoll-spa-authentication-wiring.md`](../../../../dev-log/authentication/atoll-integration-session-e-pacific-atoll-spa-authentication-wiring.md))
 adds `GET /api/atoll/config` from `:core:spring:atoll`'s
 new `config` package so the SPA can resolve
@@ -54,10 +59,14 @@ island BFFs at `com.archipelago.<island>.example.*` (e.g.
   `UsernamePasswordAuthenticationFilter` so Bearer
   validation runs before any basic-auth fallback; routes
   the entry point. Allowlist: `/actuator/health`, springdoc
-  specs / swagger; everything else (including
-  `/api/atoll/remotes` + `/api/auth/**`) is `authenticated()`,
-  with `anyRequest().authenticated()` as the default (NOT
-  `denyAll()` — pac-atoll has live endpoints).
+  specs / swagger, `/api/atoll/config`, and
+  `/api/atoll/remotes` (the SPA cold-load manifest — see
+  `authentication-atoll-integration-step2-401-fix.md` for
+  why this is `permitAll()` rather than `authenticated()`);
+  everything else (`/api/auth/**` + per-island proxies) is
+  `authenticated()`, with `anyRequest().authenticated()` as
+  the default (NOT `denyAll()` — pac-atoll has live
+  endpoints).
 
 - **`src/main/resources/application.yml`** — adds the
   optional `archipelago.security.google.client-id` /

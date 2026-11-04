@@ -40,12 +40,18 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 /**
  * Session D IT — wires the full pac-atoll BFF behind the
  * framework's auth chain. Catalogue (per
- * {@code auth-atoll-integration-plan.md} §"D"):
- * (1) missing Authorization → 401 envelope; (2) malformed
- * bearer → token_invalid; (3) expired JWT → token_expired; (4)
- * wrong-key signature → token_invalid; (5) valid JWT on
- * {@code /api/auth/me} → 200 + cross-tier JSON contract fields;
- * (6) valid JWT on {@code /api/atoll/remotes} → 200.
+ * {@code auth-atoll-integration-plan.md} §"D", rebalanced
+ * after the step2-401 fix — see
+ * {@code authentication-atoll-integration-step2-401-fix.md}):
+ * (1) missing Authorization → 401 envelope (on
+ * {@code /api/auth/me}, the still-default-deny protected
+ * route); (2) malformed bearer → token_invalid; (3) expired
+ * JWT → token_expired; (4) wrong-key signature →
+ * token_invalid; (5) valid JWT on {@code /api/auth/me} →
+ * 200 + cross-tier JSON contract fields; (6) valid JWT on
+ * {@code /api/atoll/remotes} → 200; (7) anonymous
+ * {@code GET /api/atoll/remotes} → 200 + single-row manifest
+ * (the SPA cold-load contract that motivates this IT).
  *
  * <p>Real-JWKS seam: the test {@link AuthenticationProvider}
  * pins a test RSA public key via
@@ -85,7 +91,11 @@ class PacificAtollSecurityIT {
 
     @Test
     void missingAuthorizationHeaderOnProtectedRouteReturns401() throws Exception {
-        mockMvc.perform(get("/api/atoll/remotes"))
+        // Repointed at /api/auth/me after /api/atoll/remotes moved
+        // to permitAll() (see authentication-atoll-integration-step2-401-fix.md).
+        // /api/auth/me remains default-deny protected — that is
+        // the invariant this method covers.
+        mockMvc.perform(get("/api/auth/me"))
             .andExpect(status().isUnauthorized())
             .andExpect(content().contentTypeCompatibleWith("application/json"));
     }
@@ -164,6 +174,29 @@ class PacificAtollSecurityIT {
                 .header("Authorization", "Bearer " + jwt))
             .andExpect(status().isOk());
     }
+
+@Test
+    void anonymousAtollRemotesReturnsManifest() throws Exception {
+        // Locks the SPA cold-load contract that motivates the
+        // /api/atoll/remotes → permitAll() rebalance (see
+        // authentication-atoll-integration-step2-401-fix.md).
+        // Without this, <AtollMenu> / <AtollIslandsRouter> /
+        // <BearerForwarder>'s useIslands() call would 401
+        // pre-sign-in and the chrome could not paint.
+        MvcResult result = mockMvc.perform(get("/api/atoll/remotes"))
+            .andExpect(status().isOk())
+            .andExpect(content().contentTypeCompatibleWith("application/json"))
+            .andReturn();
+        var body = objectMapper.readTree(result.getResponse().getContentAsString());
+        assertTrue(body.isArray(), "manifest must be a JSON array");
+        assertEquals(1, body.size(), "Expected exactly one island in the test manifest");
+        var island = body.get(0);
+        assertEquals("seashellIsland", island.get("id").asText());
+        assertEquals("http://localhost:5173/", island.get("baseUrl").asText());
+        assertEquals("Seashell island", island.get("label").asText());
+        assertEquals("/seashell", island.get("pathPrefix").asText());
+    }
+
 
 // --- sign + claim helpers --------------------------------------------
 

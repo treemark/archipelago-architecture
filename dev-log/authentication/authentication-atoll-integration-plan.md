@@ -579,3 +579,58 @@ superseded by this Session-3 A–H plan (Sessions 1 and
 | `dev-log/authentication/atoll-integration-session-f-bearer-across-iframe-protocol.md` | 2026-10-30 14:30 | New (Session F): this session's dev-log entry. Documents Phase 1 (receiver stub in `:core:react:authentication`), Phase 2 (sender imports + manifest-driven derivation), Phase 3 (this protocol doc + master-plan + subfolder README updates). |
 | `dev-log/authentication/authentication-atoll-integration-plan.md` | 2026-10-30 14:30 | Appended (this session): these 13 Session-F Change-log rows (5 Phase 1 + 5 Phase 2 + 3 Phase 3). |
 
+## Step2-401 rebalance Change log (2026-10-30, post-Session-F unplanned correction)
+
+Triggered by walking the test plan
+[`dev-log/authentication/google-oauth-test-plan.md`](google-oauth-test-plan.md)
+§Step 2 — `curl http://localhost:8090/api/atoll/remotes`
+returned `401 unauthenticated` against an endpoint the
+test plan expects to return `200` + the manifest
+anonymously. Root cause: Session D's
+`PacificAtollSecurityConfig.java` listed
+`/api/atoll/remotes` under `.authenticated()`, which
+contradicts the cold-load invariant that Session F Phase
+2 introduced when `<BearerForwarder>` started deriving
+`allowedOrigins` from the same manifest. The fix moves
+the route to `permitAll()` (alongside `/api/atoll/config`,
+whose posture in Session E was the precedent). Full
+narrative in
+[`dev-log/authentication/atoll-integration-step2-401-fix.md`](atoll-integration-step2-401-fix.md).
+
+| File | Date/Time (EDT) | Description |
+|------|-----------------|-------------|
+| `examples/pacific-atoll/atoll-spring-service/src/main/java/com/archipelago/pacific/atoll/example/security/PacificAtollSecurityConfig.java` | 2026-10-30 18:50 | Moved `/api/atoll/remotes` from the `.authenticated()` block to the `permitAll()` matcher list. Javadoc `<li>` rewritten + matching inline comment added to the chain config so the two stay aligned. |
+| `examples/pacific-atoll/atoll-spring-service/src/test/java/com/archipelago/pacific/atoll/example/security/PacificAtollSecurityIT.java` | 2026-10-30 18:50 | (a) Repointed `missingAuthorizationHeaderOnProtectedRouteReturns401` at `/api/auth/me` (still default-deny). (b) Added `anonymousAtollRemotesReturnsManifest` (anonymous → 200 + single-row manifest, every field asserted) to lock the SPA cold-load contract. (c) Class-Javadoc catalog now lists 7 cases. |
+| `examples/pacific-atoll/atoll-spring-service/README.md` | 2026-10-30 18:50 | Top-of-file status block + §Auth wiring bullet updated. Stale "Every `/api/**` route is gated by `authenticated()`" sentence replaced with the precise split. |
+| `dev-log/authentication/atoll-integration-step2-401-fix.md` | 2026-10-30 18:51 | New: unplanned corrective dev-log entry. |
+| `dev-log/authentication/authentication-atoll-integration-plan.md` | 2026-10-30 18:51 | Appended: this section + 4 rows (this file). |
+
+## Step3-context-order rebalance Change log (2026-10-30, post-Session-F unplanned correction)
+
+Triggered by walking the test plan
+[`dev-log/authentication/google-oauth-test-plan.md`](google-oauth-test-plan.md)
+§Step 3 — the atoll SPA at `http://127.0.0.1:5174/` rendered
+blank with a console exception
+`Google OAuth components must be used within
+GoogleOAuthProvider`. Root cause: in
+[`core/react/authentication/google/src/GoogleAuthTokenProvider.tsx`](../../core/react/authentication/google/src/GoogleAuthTokenProvider.tsx)
+the framework's `<GoogleAuthProvider>` ran
+`useGoogleLogin()` at the outer scope while rendering
+`<GoogleOAuthProvider>` only inside its JSX return —
+React evaluates hooks before the JSX, so the SDK's
+context-ancestor check failed. Fix: split
+`<GoogleAuthProvider>` into outer (`<GoogleOAuthProvider>`)
++ private inner (`GoogleAuthProviderInner`, runs the
+hook). Full narrative in
+[`dev-log/authentication/atoll-integration-step3-googleoauth-context-order-fix.md`](atoll-integration-step3-googleoauth-context-order-fix.md).
+
+| File | Date/Time (EDT) | Description |
+|------|-----------------|-------------|
+| `core/react/authentication/google/src/GoogleAuthTokenProvider.tsx` | 2026-10-30 18:55 | `<GoogleAuthProvider>` outer/inner split (see above). Hook call-site moves inside the `<GoogleOAuthProvider>` subtree. Public API unchanged. |
+| `core/react/authentication/google/src/test/GoogleAuthProvider.test.tsx` | 2026-10-30 18:55 | New: 2 structural-mount Vitest cases (no SDK mock). (a) Smoke mount. (b) `clientId` forwarding via `useGoogleOAuth`. Lib's Vitest count 17 → 19. |
+| `core/react/authentication/google/README.md` | 2026-10-30 18:55 | "What this module owns" table: row for `GoogleAuthTokenProvider.tsx` mentions the outer/inner pair; test-row count updated. |
+| `dev-log/authentication/google-oauth-test-plan.md` | 2026-10-30 18:55 | New §B3.5 row in "Blank-page diagnostic tree" with one-line diagnosis + cross-reference. |
+| `core/react/authentication/google/vitest.config.ts` | 2026-10-30 19:05 | Added `resolve.dedupe: ['react', 'react-dom']` (mirrors the consumer's `vitest.config.ts` pattern). Required for the 2 new structural-mount Vitest cases (which don't mock `@react-oauth/google`); 9 pre-existing SPI-compliance cases survive because they mock the SDK module entirely. |
+| `dev-log/authentication/atoll-integration-step3-googleoauth-context-order-fix.md` | 2026-10-30 19:05 | Appended: vitest-config fix row. |
+| `dev-log/authentication/authentication-atoll-integration-plan.md` | 2026-10-30 19:05 | This section. |
+
