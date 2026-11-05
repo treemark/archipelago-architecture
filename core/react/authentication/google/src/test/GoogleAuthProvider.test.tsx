@@ -1,12 +1,12 @@
 // `GoogleAuthProvider.test.tsx` — structural-mount
 // verification for `<GoogleAuthProvider>`. The
 // `@react-oauth/google` SDK is required unmocked here:
-// `useGoogleOAuth()` reads `GoogleOAuthContext`, and
-// `useGoogleLogin()` requires that context to be an
-// ancestor. Pre-fix the outer hook sat outside
-// `<GoogleOAuthProvider>` JSX → mount threw "must be used
-// within GoogleOAuthProvider". Post-fix (this file's
-// companion change confirmed:
+// `useGoogleOAuth()` reads `GoogleOAuthContext`, and Step 5
+// (Path A) calls it inside `useGoogleAuthTokenProvider`
+// (the framework's hook). Pre-fix (Step 3) the outer hook
+// sat outside `<GoogleOAuthProvider>` JSX → mount threw
+// "must be used within GoogleOAuthProvider". Post-fix
+// (this file's companion change confirmed:
 // `GoogleAuthTokenProvider.tsx` outer/inner split), the
 // context is the ancestor at hook time and the assertion
 // here stays green.

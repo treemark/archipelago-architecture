@@ -3,8 +3,16 @@ spring:
     name: pacific-atoll-example
 atoll:
   islands:
+    # Step 6 (dev-log/authentication/atoll-integration-step6-dev-hostname-via-nginx-and-hosts-file.md):
+    # baseUrl is the iframe src consumed by <IslandMount> AND the origin
+    # used by <BearerForwarder>.allowedOrigins (auto-derived from /api/atoll/remotes).
+    # Same-origin path-based mount through `examples/pacific-atoll/dev-proxy`
+    # (mkcert + nginx + /etc/hosts). Single cert SAN
+    # (dev.archipelago-architecture.com), single OAuth JS origin, single
+    # /etc/hosts entry. Google requires HTTPS on the non-loopback JS origin,
+    # which mkcert satisfies locally without Chrome warnings.
     - id: seashellIsland
-      baseUrl: http://localhost:5173/
+      baseUrl: https://dev.archipelago-architecture.com:8443/seashell/
       label: Seashell island
       pathPrefix: /seashell
 

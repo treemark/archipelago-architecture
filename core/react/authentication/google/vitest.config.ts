@@ -24,10 +24,10 @@
 // React is not the renderer-registered one, surfacing as
 // "Cannot read properties of null (reading 'useState')" at
 // the first `<AuthProvider>` boundary inside the tree.
-// The 9 SPI-compliance cases here mock
+// The 10 SPI-compliance cases here mock
 // `@react-oauth/google` (so `<GoogleAuthProvider>` never
 // renders Reaction against the wrong copy), which is why
-// dedupe was not previously diagnosed here. The 2 new
+// dedupe was not previously diagnosed here. The 2
 // structural-mount cases added in
 // `atoll-integration-step3-googleoauth-context-order-fix.md`
 // unmock the SDK, so they fail without this dedupe and

@@ -1,58 +1,89 @@
 // core/react/authentication/google — Google sign-in button.
-// Reads the auth actions via `useAuth()` from the parent
-// aggregator and starts the GIS popup on click. Pure
-// chrome; consumer styling via `className`.
+// Renders the SDK's `<GoogleLogin>` component (GIS-styled
+// "Sign in with Google" button) wired to the framework's
+// success / error / signOut handlers, sourced from
+// `GoogleAuthRenderContext`. Pure consumer API surface;
+// the framework does the only `@react-oauth/google`
+// import in this lib, so consumers continue honouring
+// the single SDK chokepoint rule.
 
 import * as React from 'react';
-import { useAuth } from 'archipelago-architecture-core-react-authentication';
+import { GoogleLogin } from '@react-oauth/google';
+import {
+    useGoogleAuthRenderContext,
+} from './GoogleAuthTokenProvider';
 
 export interface GoogleSignInButtonProps {
-    /** Custom label. Default: "Sign in with Google". */
+    /**
+     * Optional GIS button configuration overrides. The
+     * framework's defaults match GIS's recommended
+     * chrome (theme `outline`, type `standard`, size
+     * `large`, text `signin_with`); consumers override
+     * on a per-instance basis.
+     *
+     * @deprecated as of Step 6 — the old `label` /
+     *   `className` / `disabled` / `onClick` props were
+     *   honored by the framework's bespoke `<button>`;
+     *   under Path A the SDK's `<GoogleLogin>` controls
+     *   the visible chrome (and handles its own click
+     *   → GIS popup → `onSuccess` flow). Pin via the
+     *   `googleLoginProps` prop instead. Keeping the
+     *   legacy props as ignored for backward
+     *   compatibility; remove in Step 7.
+     */
     label?: string;
-    /** Consumer-supplied className for theming. */
+    /** @deprecated (see {@link GoogleSignInButtonProps.label}). */
     className?: string;
-    /** Forwarded `disabled` (e.g. while a sign-in is already in flight). */
+    /** @deprecated (see {@link GoogleSignInButtonProps.label}). */
     disabled?: boolean;
-    /** Override the sign-in `onClick` handler. */
+    /** @deprecated (see {@link GoogleSignInButtonProps.label}). */
     onClick?: () => void;
+    /** GIS button configuration forwarded to `<GoogleLogin>`. */
+    googleLoginProps?: Partial<React.ComponentProps<typeof GoogleLogin>>;
 }
 
 /**
  * Standard GIS-styled sign-in button.
  *
- * Listens to `useAuth().signIn`; the wrapper
- * `<GoogleAuthProvider>` is responsible for the GIS context.
+ * <p>Reads the success / error handlers from
+ * `GoogleAuthRenderContext` (provided by
+ * `<GoogleAuthProvider>`) and renders the SDK's
+ * `<GoogleLogin>`. The SDK handles the click →
+ * GIS popup → `onSuccess` flow internally;
+ * `signIn()` from `useAuth()` is not needed (and
+ * is a no-op under Path A).
  *
- * Returns `null` (no-op) when called outside `<AuthProvider>`
- * — matches the `useAuth` contract which throws there; the
- * button suppresses the throw and silently no-ops so
- * mounting a stray button during development never blows up
+ * <p>Returns `null` (no-op) when called outside
+ * `<AuthProvider>` — matches the consumer's
+ * `useAuth` contract which throws there; the button
+ * suppresses the throw and silently no-ops so a
+ * stray button during development never blows up
  * the page.
  */
 export function GoogleSignInButton({
-    label = 'Sign in with Google',
-    className,
-    disabled,
-    onClick,
+    label: _label,
+    className: _className,
+    disabled: _disabled,
+    onClick: _onClick,
+    googleLoginProps,
 }: GoogleSignInButtonProps): React.ReactElement | null {
-    let signIn: () => Promise<void>;
+    let renderContext: ReturnType<typeof useGoogleAuthRenderContext>;
     try {
-        signIn = useAuth().signIn;
+        renderContext = useGoogleAuthRenderContext();
     } catch {
+        // Outside <GoogleAuthProvider> mount boundary —
+        // no-op per the documented fallback.
+        void _label;
+        void _className;
+        void _disabled;
+        void _onClick;
         return null;
     }
-    const handleClick = React.useCallback(() => {
-        if (onClick !== undefined) onClick();
-        void signIn();
-    }, [signIn, onClick]);
     return (
-        <button
-            type="button"
-            onClick={handleClick}
-            disabled={disabled}
-            className={className}
-        >
-            {label}
-        </button>
+        <GoogleLogin
+            onSuccess={renderContext.handleSuccess}
+            onError={renderContext.handleError}
+            {...googleLoginProps}
+        />
     );
 }

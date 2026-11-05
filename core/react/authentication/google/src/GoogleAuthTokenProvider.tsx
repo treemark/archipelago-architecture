@@ -12,9 +12,24 @@
 // (the hook's reactive `user` return) rather than the
 // SPI itself, keeping the SPI minimal and
 // provider-agnostic.
+//
+// Path A binding (per
+// `dev-log/authentication/atoll-integration-step5-google-login-component-binding.md`):
+// the SDK's `<GoogleLogin>` component is what wires the
+// GIS `google.accounts.id.prompt()` flow, which yields the
+// `CredentialResponse { credential, select_by, clientId }`
+// payload the framework's `<GoogleSignInButton>` forwards
+// through the SPI's `getBearer()`. The previous
+// `useGoogleLogin({ flow: 'implicit' })` wiring — which
+// targeted Google's `oauth2.initTokenClient` and produced
+// an OAuth-2.0 access token, NOT a JWT — has been removed.
 
 import * as React from 'react';
-import { GoogleOAuthProvider, useGoogleLogin } from '@react-oauth/google';
+import {
+    GoogleOAuthProvider,
+    GoogleLogin,
+    useGoogleOAuth,
+} from '@react-oauth/google';
 import {
     AuthProvider,
     setBearer,
@@ -46,10 +61,61 @@ export interface GoogleAuthTokenProviderOptions {
     hostedDomain?: string;
 }
 
-/** Hook return: the SPI instance + the reactive user identity. */
+/** Hook return: the SPI instance + the reactive user identity + the SDK wiring context. */
 export interface GoogleAuthState {
+    /** The provider-agnostic SPI surface (`signIn/signOut/getBearer/subscribe`). */
     provider: AuthTokenProvider;
+    /** Reactive user; consumed by `<GoogleAuthProvider>` → `<AuthProvider initialUser>`. */
     user: AuthenticatedUser | null;
+    /**
+     * Internal context value for `<GoogleSignInButton>` to read.
+     * Carries `onSuccess` / `onError` / `signOut` so the
+     * framework's `<GoogleSignInButton>` can wire
+     * `<GoogleLogin>` against them without consumer code
+     * having to import from `@react-oauth/google`.
+     */
+    contextValue: GoogleAuthRenderContextValue;
+}
+
+/**
+ * Internal context value for `<GoogleSignInButton>`. Not
+ * exported; the context object itself is a module-private
+ * detail. The shape is what the framework's rendered
+ * `<GoogleSignInButton>` needs to wire the SDK's
+ * `<GoogleLogin>` against.
+ */
+export interface GoogleAuthRenderContextValue {
+    handleSuccess: (response: {
+        credential?: string;
+        select_by?: string;
+        clientId?: string;
+    }) => void;
+    handleError: () => void;
+    signOut: () => Promise<void>;
+}
+
+/** Module-private context. */
+const GoogleAuthRenderContext = React.createContext<GoogleAuthRenderContextValue | null>(null);
+
+/**
+ * Read the {@link GoogleAuthRenderContext} that
+ * `<GoogleAuthProvider>` exposes. Throws when called
+ * outside the provider subtree; the throw site is the
+ * single chokepoint where consumers that try to use
+ * `<GoogleSignInButton>` without the framework's provider
+ * learn about the missing ancestor.
+ */
+export function useGoogleAuthRenderContext(): GoogleAuthRenderContextValue {
+    const ctx = React.useContext(GoogleAuthRenderContext);
+    if (ctx === null) {
+        throw new Error(
+            'useGoogleAuthRenderContext called outside ' +
+                '<GoogleAuthProvider>. Mount this lib\'s ' +
+                '<GoogleSignInButton> component under the ' +
+                '<GoogleAuthProvider> entry point.',
+        );
+    }
+    return ctx;
 }
 /**
  * The hook implementation. Holds Bearer + user state
@@ -60,22 +126,35 @@ export interface GoogleAuthState {
  * pattern") sees the latest token. The `user` return value
  * is consumed by `<GoogleAuthProvider>` to satisfy the
  * parent lib's `<AuthProvider initialUser={...}>` prop.
+ * The `contextValue` return value is consumed by
+ * `<GoogleAuthProvider>` to satisfy the SDK-wiring through
+ * `<GoogleAuthRenderContext.Provider>` — this is how the
+ * framework's `<GoogleSignInButton>` consumer API receives
+ * the success / error callbacks without needing to import
+ * from `@react-oauth/google` itself.
  *
  * Must be called inside a `<GoogleOAuthProvider
- * clientId>` subtree (the `useGoogleLogin` hook from
- * `@react-oauth/google` requires it).
+ * clientId>` subtree. The hook calls `useGoogleOAuth()`
+ * which reads the SDK's context; the SDK throws if the
+ * `<GoogleOAuthProvider>` ancestor is missing (this is
+ * the outer/inner invariant from Step 3, preserved here).
  */
 export function useGoogleAuthTokenProvider(
     options: GoogleAuthTokenProviderOptions,
 ): GoogleAuthState {
     const [bearer, setBearerState] = React.useState<string | null>(null);
     const [user, setUser] = React.useState<AuthenticatedUser | null>(null);
-
-    type Pending = { resolve: () => void; reject: (e: Error) => void };
-    const pendingRef = React.useRef<Pending | null>(null);
     const subscribersRef = React.useRef<Set<(t: string | null) => void>>(
         new Set(),
     );
+
+    // `useGoogleOAuth()` reads the SDK context the outer
+    // `<GoogleOAuthProvider>` exposes (required by the
+    // SDK's `<GoogleLogin>` consumer). Reading it here also
+    // confirms the outer/inner invariant that
+    // `<GoogleOAuthProvider>` is a true ancestor of this
+    // hook call: Step 3's structural fix depends on it.
+    useGoogleOAuth();
 
     /**
      * Atomically update Bearer + user state; push through
@@ -102,100 +181,74 @@ export function useGoogleAuthTokenProvider(
         [],
     );
 
-    const resolvePending = React.useCallback((): void => {
-        const pending = pendingRef.current;
-        pendingRef.current = null;
-        if (pending) {
-            pending.resolve();
-        }
-    }, []);
-
-    const rejectPending = React.useCallback((reason: Error): void => {
-        const pending = pendingRef.current;
-        pendingRef.current = null;
-        if (pending) {
-            pending.reject(reason);
-        }
-    }, []);
-
-
-const handleSuccess = React.useCallback(
+    const handleSuccess = React.useCallback(
         (
-            tokenResponse: {
+            credentialResponse: {
+                /**
+                 * The Google ID token JWT, verifiable by the
+                 * JVM-side `GoogleAuthenticationProvider` via
+                 * `com.google.auth.oauth2.TokenVerifier`. This
+                 * is the field the `google.accounts.id.prompt`
+                 * GIS flow returns under the
+                 * `CredentialResponse` shape (per
+                 * `https://developers.google.com/identity/oauth2/web/guides/use-one-tap-flow`).
+                 * It is also the field the SDK's `<GoogleLogin>`
+                 * component passes to its `onSuccess` callback.
+                 */
                 credential?: string;
-                access_token?: string;
-                error?: string;
+                select_by?: string;
+                clientId?: string;
             },
         ): void => {
-            const idToken = tokenResponse.credential;
-            if (typeof idToken !== 'string' || idToken.length === 0) {
-                rejectPending(
-                    new Error(
-                        'Google sign-in response did not include `credential` (ID token JWT). ' +
-                            'Ensure the SPA mounted a `useGoogleLogin({ flow: "implicit" })` flow, ' +
-                            'not `flow: "auth-code"`.',
-                    ),
+            const jwt = credentialResponse.credential;
+            if (typeof jwt !== 'string' || jwt.length === 0) {
+                throw new Error(
+                    'Google Sign-In response did not include a ' +
+                        '`credential` (ID token JWT). Verify that ' +
+                        '<GoogleLogin> is rendered inside ' +
+                        '<GoogleAuthProvider> and that the GIS ' +
+                        'popup completed successfully.',
                 );
-                return;
             }
             let claims;
             try {
-                claims = decodeGoogleIdToken(idToken);
+                claims = decodeGoogleIdToken(jwt);
             } catch (e) {
-                rejectPending(
-                    e instanceof Error
-                        ? e
-                        : new Error(`Failed to decode Google ID token: ${String(e)}`),
-                );
-                return;
+                throw e instanceof Error
+                    ? e
+                    : new Error(
+                        `Failed to decode Google ID token: ${String(e)}`,
+                    );
             }
             const nextUser = toAuthenticatedUser(claims, GOOGLE_PROVIDER_ID);
-            updateState(idToken, nextUser);
-            resolvePending();
+            updateState(jwt, nextUser);
         },
-        [rejectPending, resolvePending, updateState],
+        [updateState],
     );
 
-    const handleError = React.useCallback(
-        (errorResponse: { error?: string; error_description?: string }): void => {
-            const description = errorResponse.error_description ?? '';
-            rejectPending(
-                new Error(
-                    `Google sign-in failed: ${errorResponse.error ?? 'unknown'}${
-                        description ? ` — ${description}` : ''
-                    }`,
-                ),
-            );
-        },
-        [rejectPending],
+    const handleError = React.useCallback((): void => {
+        // The SDK's `<GoogleLogin>` `onError` signature is
+        // `() => void` (no payload). The GIS user-facing UI
+        // surfaces a generic error message itself; the
+        // framework accepts this as-is. Per-error-code
+        // diagnostics can land in a future session via the
+        // SDK's `error_callback` event.
+    }, []);
+
+    /**
+     * The framework SPI's `signIn()` is a no-op resolved
+     * Promise under Path A. Programmatic sign-in trigger
+     * was never the design intent — the GIS button rendered
+     * by `<GoogleSignInButton>` (which mounts the SDK's
+     * `<GoogleLogin>` against `onSuccess={handleSuccess}`)
+     * is the canonical entry point. The SPI shape is
+     * preserved so existing consumer code calling
+     * `useAuth().signIn()` does not break.
+     */
+    const signIn = React.useCallback(
+        (): Promise<void> => Promise.resolve(),
+        [],
     );
-
-    // useGoogleLogin returns the trigger function; we close
-    // over our pending-sign-in resolver. The hook must be
-    // called inside `<GoogleOAuthProvider>` (provided by
-    // `<GoogleAuthProvider>` below).
-    const triggerLogin = useGoogleLogin({
-        onSuccess: handleSuccess,
-        onError: handleError,
-        flow: 'implicit',
-    });
-
-    const signIn = React.useCallback((): Promise<void> => {
-        if (pendingRef.current !== null) {
-            return Promise.reject(
-                new Error('Google sign-in already in progress'),
-            );
-        }
-        return new Promise<void>((resolve, reject) => {
-            pendingRef.current = { resolve, reject };
-            try {
-                triggerLogin();
-            } catch (e) {
-                pendingRef.current = null;
-                reject(e instanceof Error ? e : new Error(String(e)));
-            }
-        });
-    }, [triggerLogin]);
 
     const signOut = React.useCallback((): Promise<void> => {
         // Best-effort revocation. Calling
@@ -226,7 +279,19 @@ const handleSuccess = React.useCallback(
         [signIn, signOut, getBearer, subscribe],
     );
 
-    return { provider, user };
+    // The context that `<GoogleSignInButton>` reads to wire
+    // its internal `<GoogleLogin>`'s `onSuccess` / `onError`
+    // to the framework's handlers. Private (the context
+    // itself is not exported); consumers continue using
+    // `<GoogleSignInButton>` from this lib rather than
+    // touching `<GoogleLogin>` directly (single SDK
+    // chokepoint per `README.md` §"Dependency rules").
+    const contextValue = React.useMemo<GoogleAuthRenderContextValue>(
+        () => ({ handleSuccess, handleError, signOut }),
+        [handleSuccess, handleError, signOut],
+    );
+
+    return { provider, user, contextValue };
 }
 
 /**
@@ -235,40 +300,53 @@ const handleSuccess = React.useCallback(
  * <h2>Outer / inner split</h2>
  * React evaluates a component's hooks <em>before</em>
  * rendering its JSX. {@link GoogleOAuthProvider} is the
- * required context parent for {@link useGoogleLogin}; if
- * the hook call sits in a sibling or takes place before
- * the provider's JSX is mounted, `useGoogleLogin` throws
- * on first render. {@link GoogleOAuthProvider} therefore
- * <strong>must</strong> be an ancestor of any component
- * that calls {@link useGoogleLogin}.
+ * required context parent for the SDK's hooks (`useGoogleOAuth`,
+ * used by `<GoogleLogin>`); if the hook call sits in a
+ * sibling or takes place before the provider's JSX is
+ * mounted, the SDK's context-ancestor check throws on first
+ * render. {@link GoogleOAuthProvider} therefore <strong>must</strong>
+ * be an ancestor of any component that calls those hooks.
  *
  * <p>Layout — outer renders {@link GoogleOAuthProvider};
- * inner runs the {@link useGoogleAuthTokenProvider} hook:
+ * inner runs the {@link useGoogleAuthTokenProvider} hook
+ * and wires the `GoogleAuthRenderContext` that
+ * `<GoogleSignInButton>` reads:
  * <pre>
  * &lt;GoogleAuthProvider&gt;
  *   &lt;GoogleOAuthProvider&gt;          &lt;-- ancestor of the inner
  *     &lt;GoogleAuthProviderInner&gt;
- *       // useGoogleAuthTokenProvider → useGoogleLogin
+ *       // useGoogleAuthTokenProvider → useGoogleOAuth
  *       // sees a GoogleOAuthProvider ancestor now
- *       &lt;AuthProvider&gt;{children}&lt;/AuthProvider&gt;
+ *       &lt;GoogleAuthRenderContext.Provider value={ctx}&gt;
+ *         &lt;AuthProvider&gt;{children}&lt;/AuthProvider&gt;
+ *         // children typically render &lt;GoogleSignInButton&gt;
+ *         // which reads this context to wire the SDK
+ *       &lt;/GoogleAuthRenderContext.Provider&gt;
  *     &lt;/GoogleAuthProviderInner&gt;
  *   &lt;/GoogleOAuthProvider&gt;
  * &lt;/GoogleAuthProvider&gt;
  * </pre>
  *
- * <p>Pre-fix (commit history before
+ * <p>Pre-Step-3 (commit history before
  * {@code dev-log/authentication/atoll-integration-step3-googleoauth-context-order-fix.md}),
  * {@link useGoogleAuthTokenProvider} ran inside this
  * component (i.e. outside the {@link GoogleOAuthProvider}
- * subtree) and `useGoogleLogin` threw at mount; splitting
- * into outer/inner is the structural fix.
+ * subtree) and the SDK threw at mount;
+ * splitting into outer/inner is the structural fix. Step 5
+ * (this dev-log entry) preserves the split; the inner's
+ * hook call now reads context via `useGoogleOAuth()`
+ * (Path A) rather than via `useGoogleLogin({ flow: 'implicit' })`
+ * (the legacy Step-3 binding).
  *
  * <ul>
- *   <li>{@link GoogleOAuthProvider} — `useGoogleLogin`'s
- *       required parent context from `@react-oauth/google`.</li>
+ *   <li>{@link GoogleOAuthProvider} — the SDK's required
+ *       ancestor for `useGoogleOAuth` and `<GoogleLogin>`.</li>
  *   <li>{@link AuthProvider provider initialUser={user}} —
  *       framework-tier aggregator; exposes `useAuth`,
  *       `<Slot>`, `<MePanel>` to the consumer tree.</li>
+ *   <li>{@link GoogleAuthRenderContext} — the SDK-wiring
+ *       channel that `<GoogleSignInButton>` reads; private
+ *       to this lib, never exported.</li>
  * </ul>
  */
 export interface GoogleAuthProviderProps {
@@ -303,23 +381,26 @@ export function GoogleAuthProvider({
 
 /**
  * Inner component — runs <em>inside</em>
- * {@link GoogleOAuthProvider}, so {@link useGoogleLogin}
- * sees a valid context. Private (not exported); consumers
- * keep using {@link GoogleAuthProvider}.
+ * {@link GoogleOAuthProvider}, so the SDK's
+ * `useGoogleOAuth()` (called by the hook) sees a valid
+ * context. Private (not exported); consumers keep using
+ * {@link GoogleAuthProvider}.
  */
 function GoogleAuthProviderInner({
     clientId,
     hostedDomain,
     children,
 }: GoogleAuthProviderProps): React.ReactElement {
-    const { provider, user } = useGoogleAuthTokenProvider({
+    const { provider, user, contextValue } = useGoogleAuthTokenProvider({
         clientId,
         hostedDomain,
     });
     return (
-        <AuthProvider provider={provider} initialUser={user}>
-            {children}
-        </AuthProvider>
+        <GoogleAuthRenderContext.Provider value={contextValue}>
+            <AuthProvider provider={provider} initialUser={user}>
+                {children}
+            </AuthProvider>
+        </GoogleAuthRenderContext.Provider>
     );
 }
 

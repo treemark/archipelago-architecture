@@ -142,6 +142,21 @@ Subsequent sessions layer on the real concerns:
 ./gradlew :examples:pacific-atoll:build
 ```
 
+> **Real-hostname / real-HTTPS (Step 6).** Google OAuth's
+> modern Auth Platform rejects loopback origins at its
+> `/auth/branding` consent-screen domain-sync step; the
+> standard dev escape is a real subdomain served over
+> HTTPS. The sibling module
+> [`dev-proxy/README.md`](dev-proxy/README.md) owns the
+> TLS-terminating nginx + mkcert + `/etc/hosts` bring-up —
+> one-time setup. After nginx is up, the SPA is at
+> `https://dev.archipelago-architecture.com:8443/`,
+> seashell-island (iframe-mounted by the atoll SPA via
+> `<IslandMount>`) is at
+> `https://dev.archipelago-architecture.com:8443/seashell/`
+> — same-origin path-based dispatch; only one OAuth JS
+> origin + one `/etc/hosts` line is required.
+
 > **Note on port allocation.** Pacific-atoll uses
 > **5174** (SPA) and **8090** (BFF) — one off
 > seashell-island's **5173** (SPA) and **8080** (BFF) —

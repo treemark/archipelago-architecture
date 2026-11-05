@@ -46,10 +46,10 @@ SPA mount tree
 | File | Role |
 |------|------|
 | `src/google-jwt.ts` | `decodeGoogleIdToken(jwt)` (pure base64url → JSON); `toAuthenticatedUser(claims, providerId?)` mapping (mirrors the JVM). |
-| `src/GoogleAuthTokenProvider.tsx` | `useGoogleAuthTokenProvider` hook (implements the SPI) + `GoogleAuthProvider` outer component + private `GoogleAuthProviderInner` (runs inside `<GoogleOAuthProvider>` so `useGoogleLogin` sees a real context; structural-ordering fix per `atoll-integration-step3-googleoauth-context-order-fix.md`). |
-| `src/GoogleSignInButton.tsx` | Standard GIS-styled button. Reads `useAuth().signIn()`. |
+| `src/GoogleAuthTokenProvider.tsx` | `useGoogleAuthTokenProvider` hook (implements the SPI) + `GoogleAuthProvider` outer component + private `GoogleAuthProviderInner` (runs inside `<GoogleOAuthProvider>` so `useGoogleOAuth()` sees a real context; structural-ordering fix per `atoll-integration-step3-googleoauth-context-order-fix.md`). Hook wires the SDK's `<GoogleLogin>` via a private `GoogleAuthRenderContext` (re-exported hook `useGoogleAuthRenderContext`) — Path A GSM bind per `atoll-integration-step5-google-login-component-binding.md`. |
+| `src/GoogleSignInButton.tsx` | Standard GIS-styled sign-in chrome. Renders the SDK's `<GoogleLogin>` directly against `onSuccess` / `onError` from the framework's `GoogleAuthRenderContext`. The legacy `label` / `className` / `disabled` / `onClick` props are `@deprecated` under Path A; new consumers use `googleLoginProps` to forward GIS-button config. Reads `useGoogleAuthRenderContext()` rather than `useAuth().signIn()` (Path A contradicts the Session-B README but the SPI stays backwards-compatible via no-op `signIn`). Cross-ref [`dev-log/authentication/atoll-integration-step5-google-login-component-binding.md`](../../../../dev-log/authentication/atoll-integration-step5-google-login-component-binding.md). |
 | `src/index.ts` | Public surface re-exports. |
-| `src/test/` | Vitest suite (8 pure-decoder cases + 9 SPI-compliance cases + 2 structural-mount cases on `<GoogleAuthProvider>`). |
+| `src/test/` | Vitest suite (8 pure-decoder cases + 10 SPI-compliance cases + 2 structural-mount cases on `<GoogleAuthProvider>`). The 10 SPI-compliance cases (rewritten under Path A — Step 5) split as: 1 initial-state + 1 no-op-signIn + 4 `handleSuccess` shape tests (valid credential → state; missing credential → throw; malformed JWT → throw; `handleError` no-op) + 1 signOut + 1 subscribe + 1 second-signIn no-reject + 1 write-through. Cross-refs [`dev-log/authentication/atoll-integration-step5-google-login-component-binding.md`](../../../../dev-log/authentication/atoll-integration-step5-google-login-component-binding.md) (Path A) and [`dev-log/authentication/atoll-integration-step4-implicit-flow-idtoken-fix.md`](../../../../dev-log/authentication/atoll-integration-step4-implicit-flow-idtoken-fix.md) (the misdiagnosed intermediate state). |
 
 ## Two design decisions specific to this sibling
 
@@ -69,15 +69,40 @@ prop changes (a 4-line `useEffect(() => setUser
 `atoll-integration-session-b-react-authentication-google.md`
 dev-log entry.
 
-### `flow: 'implicit'` only
+### `<GoogleLogin>` from `@react-oauth/google`
 
-`useGoogleLogin({ flow: 'implicit' })` returns the ID
-token JWT (the `credential` field) directly, which the
-parent JVM `GoogleAuthenticationProvider` validates.
-`flow: 'auth-code'` returns an auth-code that needs a
-server-side token exchange — out of scope for this
-session; can land in a future sibling if the consumer
-ever needs grant types beyond `openid+email+profile`.
+The framework binds the SDK's `<GoogleLogin>` component (a
+React wrapper around Google's `google.accounts.id.prompt`
++ `renderButton`). The GIS `accounts.id` flow returns
+`CredentialResponse { credential, select_by, clientId }`,
+where `credential` IS the JWT ID token — directly
+verifiable by the JVM-side
+`com.google.auth.oauth2.TokenVerifier`. This is the path
+the dev-log history had as design intent since Session B
+(`dev-log/authentication/atoll-integration-session-b-react-authentication-google.md`)
+but the original implementation mistakenly targeted the
+SDK's `useGoogleLogin({ flow: 'implicit' })` (which uses
+`google.accounts.oauth2.initTokenClient`, NOT
+`google.accounts.id`). Tracing that confusion is in
+[`dev-log/authentication/atoll-integration-step4-implicit-flow-idtoken-fix.md`](../../../../dev-log/authentication/atoll-integration-step4-implicit-flow-idtoken-fix.md)
+("the SDK always prepends `openid…` so it must include
+`id_token`" — false) and the corrective bind is in
+[`dev-log/authentication/atoll-integration-step5-google-login-component-binding.md`](../../../../dev-log/authentication/atoll-integration-step5-google-login-component-binding.md)
+(Path A).
+
+### The framework's `signIn()` SPI is a no-op under Path A
+
+Programmatic sign-in trigger was never the design intent;
+the GIS button rendered by `<GoogleSignInButton>` (which
+mounts the SDK's `<GoogleLogin>` against `onSuccess`)
+is the canonical entry point. The SPI shape is preserved
+(`signIn(): Promise<void>`) so existing consumer code
+calling `useAuth().signIn()` does not break; the method's
+body is `Promise.resolve()`.
+
+A future session may evolve the SPI to drop `signIn()`
+entirely (breaking change, requires parent-lib ripple);
+see Step 5's "Recommended next steps" for the audit.
 
 ## Version pin
 
@@ -132,7 +157,7 @@ export { decodeGoogleIdToken, toAuthenticatedUser };
 ## Build and test
 
 ```bash
-# Vitest suite: 8 pure-decoder cases + 9 SPI-compliance cases.
+# Vitest suite: 8 pure-decoder cases + 10 SPI-compliance cases + 2 structural-mount cases on `<GoogleAuthProvider>`. See the "What this module owns" table above for the case-shape breakdown.
 ./gradlew :core:react:authentication:google:test
 
 # TypeScript build (emits dist/).

@@ -57,11 +57,14 @@ and verify the OAuth client with that ID has, **before
 you click anything locally**:
 
 1. **Application type = "Web application"**.
-2. **Authorized JavaScript origins** includes both:
-   - `http://localhost:5174` (Vite dev server)
-   - `http://127.0.0.1:5174` (if you prefer the loopback
-     IP; `vite.config.ts` binds to `127.0.0.1` so this
-     is the actual URL of the SPA)
+2. **Authorized JavaScript origins** includes all of:
+   - `http://localhost:5174` (Vite dev server, loopback name)
+   - `http://127.0.0.1:5174` (Vite dev server, loopback IP;
+     `vite.config.ts` binds to `127.0.0.1` so this is the
+     actual URL of the SPA)
+   - `https://dev.archipelago-architecture.com:8443`
+     (Step 6 real-hostname path through `examples/pacific-atoll/dev-proxy`;
+     Google requires HTTPS on non-loopback origins)
 3. **Authorized redirect URIs = empty** (the `flow: 'implicit'`
    GIS path doesn't need one).
 4. **OAuth consent screen status**: if "Testing", add the
@@ -304,11 +307,13 @@ loopback origin.
 | Symptom | Likely cause | Fix |
 |---------|--------------|-----|
 | GIS popup: `Error: invalid_request` | OAuth client's Authorized JavaScript origins lacks `http://127.0.0.1:5174` | Add it in GCP console → Credentials |
+| GIS 403 on a real hostname (`Origin not allowed for the given client ID`) | OAuth client's Authorized JavaScript origins lacks the HTTPS variant of the loopback-resolving subdomain (Google's `/auth/branding` consent-screen domains can't represent IP+port, so loopback falls off the sync) | Add `https://dev.archipelago-architecture.com:8443` to GCP OAuth client JS origins; run mkcert + nginx + `/etc/hosts` per `examples/pacific-atoll/dev-proxy/README.md` |
 | GIS popup: `Error: redirect_uri_mismatch` | Someone set Authorized redirect URIs; using `code` flow inadvertently — out of scope; current code uses `flow: 'implicit'` | Remove the URI list or reset OAuth client type to "Web application" without redirect URIs |
 | SPA `<MePanel>` doesn't render after sign-in | `<GoogleAuthTokenProvider>` failed to push `user` | Check console for `@react-oauth/google` errors |
 | `curl /api/auth/me` returns 401 with a valid Bearer | JWKS network failure; or token's `aud` doesn't match `client-id` | Verify network egress to Google; verify `aud` matches `client-id` literally |
 | BFF log: `TokenVerifier → JWKS fetch returned a chain that does not validate` | Corporate HTTPS MITM/CAs | Add JVM truststore, or use the local IT path |
 | Sign-in succeeds, refresh, Bearer lost | `useGoogleLogin` doesn't re-cache on refresh | Expected behaviour; SPA needs a `silentSignIn` flow (Session 7+) |
+| Vite "Blocked request. This host … is not allowed." page at the nginx-fronted URL (`https://dev.archipelago-architecture.com:8443/…`) | Vite's host-allow-list (engaged once `server.host: '127.0.0.1'` is set) only allows loopback names by default; nginx forwards the real-subdomain `Host` header and Vite rejects it | Add `server.allowedHosts: ['dev.archipelago-architecture.com']` to both `examples/pacific-atoll/atoll-react-ui/vite.config.ts` and `examples/seashell-island/react-ui/vite.config.ts` (Step 6-C); restart the two Vite dev servers |
 
 ## Out of scope on this branch
 

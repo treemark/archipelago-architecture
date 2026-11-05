@@ -144,6 +144,28 @@ atoll-react-ui/
 ./gradlew :examples:pacific-atoll:atoll-react-ui:assemble
 ```
 
+### Real-hostname / real-HTTPS (Step 6)
+
+For Google OAuth's modern Auth Platform to validate the
+SPA's origin, the dev URL must be a real loopback-resolving
+subdomain served over HTTPS. The sibling module
+[`../dev-proxy/README.md`](../dev-proxy/README.md) owns the
+TLS-terminating nginx + mkcert + `/etc/hosts` bring-up;
+**one-time** setup is described there. After nginx is up,
+this SPA is reachable at:
+
+```
+https://dev.archipelago-architecture.com:8443/
+```
+
+The atoll SPA's `<IslandMount>` (driven by
+`application.yml`'s `atoll.islands[0].baseUrl`) iframe-mounts
+seashell-island same-origin at:
+
+```
+https://dev.archipelago-architecture.com:8443/seashell/
+```
+
 > **Port allocation.** Pacific-atoll's SPA lives on
 > `:5174`; the BFF lives on `:8090`. Seashell-island
 > uses `:5173` (SPA) and `:8080` (BFF) — the +1 offset

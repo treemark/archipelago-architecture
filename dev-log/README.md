@@ -10,6 +10,7 @@ Session progress files, grouped by feature.
 - `authentication/` — framework's auth aggregator SPI + `:google` provider sibling; Sessions 1–3 plans (foundation, pagination-example integration superseded, atoll integration).
 - `forms/` — forms end-to-end plan and the fieldtype-to-valuesource refactor.
 - `core/` — core island infrastructure: Spring/JPA skeleton, react-lib auto-provisioning, spring-lib Lombok wiring.
+- `docker-build-plugin/` — `archipelago.docker-image` Gradle plugin + pacific-atoll dev-proxy containerization (initial plan; implementation deferred to a future session).
 - `library-publishing/` — Gradle publishing of island libraries to GitHub Packages.
 - `pnpm/` — pnpm workspace resolution and react-package issues (cross-cutting infra).
 - `misc/` — bug investigations and one-off session notes that don't belong to a feature.
