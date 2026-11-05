@@ -89,9 +89,22 @@ Bearer-across-iframe protocol via a new
 `<BearerForwarder>` keeps `main.tsx` minimal). The BFF
 gained `GET /api/atoll/config` from
 `:core:spring:atoll` (3-line `config` package addition +
-allow-list entry in `PacificAtollSecurityConfig`). New
-dev-log entry:
+allow-list entry in `PacificAtollSecurityConfig`).
 [`atoll-integration-session-e-pacific-atoll-spa-authentication-wiring.md`](../../dev-log/authentication/atoll-integration-session-e-pacific-atoll-spa-authentication-wiring.md).
+
+**Session I landed 2026-11-05 — google-auth-config refactor:**
+the chrome-config endpoint moves from `:core:spring:atoll`'s
+`config` package (3 classes — `AtollConfig{Response,Controller,
+AutoConfiguration}`) to `:core:spring:authentication:google`'s
+new `config` package (renamed `GoogleAuthenticationConfiguration{Response,
+Controller,AutoConfiguration}`) under the path
+`GET /api/auth/google/config`. Same JSON payload
+(`googleClientId`), same `permitAll()` allow-list entry,
+but the URL changes. The SPA consumes the same value via
+the new typed wrapper (`<GoogleAuthProvider>` boot
+resolution now imports through
+`archipelago-architecture-core-react-authentication-google`).
+[`atoll-integration-session-I-google-auth-config-refactor.md`](../../dev-log/authentication/atoll-integration-session-I-google-auth-config-refactor.md).
 
 **Session F of
 [`dev-log/authentication/authentication-atoll-integration-plan.md`](../../dev-log/authentication/authentication-atoll-integration-plan.md)
@@ -107,8 +120,7 @@ the island-side receiver (`<BearerMessageReceiver>` +
 `usePostMessageReceiver`) lands in the same lib with
 11 Vitest cases. New dev-log entry:
 [`atoll-integration-session-f-bearer-across-iframe-protocol.md`](../../dev-log/authentication/atoll-integration-session-f-bearer-across-iframe-protocol.md).
-SPA Vitest suite (17 cases: 8 `getAtollConfig` + 9
-`usePostMessageSender`) passes via
+SPA Vitest suite (9 cases: 9 `usePostMessageSender`) passes via
 `./gradlew :examples:pacific-atoll:atoll-react-ui:test`.
 Auth-lib suite (38 cases total: 7 AuthContext + 3 Slot +
 8 google-jwt + 9 google provider + 11 receiver) passes
@@ -124,7 +136,7 @@ Subsequent sessions layer on the real concerns:
 - Session 5: `core/spring/atoll/` library
 - Session 7: BFF consumes the BFF libraries
 - ~~Session D (auth-on-the-shell): `:core:spring:authentication` exposes `/api/auth/**` (this session; lands the SecurityFilterChain + IT)~~ (landed)
-- ~~Session E: `core:react:authentication:google` integration — the SPA-side wrapper (this session; lands `<GoogleAuthProvider>` + `<Slot>` + `<MePanel>` + `usePostMessageSender` + the BFF's `GET /api/atoll/config`)~~ (landed)
+- ~~Session E: `core:react:authentication:google` integration — the SPA-side wrapper (this session; lands `<GoogleAuthProvider>` + `<Slot>` + `<MePanel>` + `usePostMessageSender` + the BFF's `GET /api/atoll/config`)~~ (landed; **Session I superseded** the BFF endpoint path to `GET /api/auth/google/config` and migrated the controller from `:core:spring:atoll` to `:core:spring:authentication:google` — see Session I bullet above for the migration narrative)
 - ~~Session F: Bearer-across-iframe protocol — receiver stub in `:core:react:authentication` + sender provenance from `/api/atoll/remotes` manifest + protocol doc~~ (landed)
 
 ## Running locally

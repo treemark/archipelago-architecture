@@ -43,11 +43,13 @@ import {
     AtollIslandsRouter,
     IslandRegistryBoundary,
 } from 'archipelago-architecture-core-react-atoll';
-import { GoogleAuthProvider } from 'archipelago-architecture-core-react-authentication-google';
+import {
+    GoogleAuthProvider,
+    getGoogleAuthConfig,
+} from 'archipelago-architecture-core-react-authentication-google';
 import { ShellFrame } from './shell/ShellFrame';
 import { RouteRegistry } from './shell/RouteRegistry';
 import { BearerForwarder } from './shell/usePostMessageSender';
-import { getAtollConfig } from './shell/getAtollConfig';
 import './styles.css';
 
 const mountNode = document.getElementById('root');
@@ -58,9 +60,17 @@ if (!mountNode) {
 }
 
 /**
- * Boot sequence (Session E + Session F Phase 2):
+ * Boot sequence (Session E + Session F Phase 2 + Session I):
  *   1. Resolve the atoll's chrome config from the BFF
- *      (one round-trip to `GET /api/atoll/config`).
+ *      (one round-trip to `GET /api/auth/google/config`
+ *      via the framework's typed wrapper
+ *      `getGoogleAuthConfig()` from
+ *      `archipelago-architecture-core-react-authentication-google`).
+ *      Session I replaced the previous hand-rolled
+ *      `shell/getAtollConfig.ts` with this typed wrapper
+ *      (the lib is the canonical TS contract owner so
+ *      per-consumer regeneration is unnecessary — see
+ *      `dev-log/openapi-static-gen/openapi-static-gen-session-35-library-typed-wrapper-pickup.md`).
  *   2. Mount the SPA under `<GoogleAuthProvider>`. The
  *      `clientId` prop is the resolved value (null when
  *      application.yml has not wired it; the chrome still
@@ -74,13 +84,14 @@ if (!mountNode) {
  *      auto-derives its allow-list from the BFF's
  *      `/api/atoll/remotes` manifest via `useIslands()`.
  *
- * Failure path: if `getAtollConfig` rejects, we render a
- * static error message into `#root` rather than mounting
- * a half-broken SPA. The error surfaces the network or
- * HTTP-status failure verbatim — debugging this requires
- * the exact `GET /api/atoll/config` response from the BFF.
+ * Failure path: if `getGoogleAuthConfig` rejects, we
+ * render a static error message into `#root` rather than
+ * mounting a half-broken SPA. The error surfaces the
+ * network or HTTP-status failure verbatim — debugging
+ * this requires the exact `GET /api/auth/google/config`
+ * response from the BFF.
  */
-void getAtollConfig().then((config) => {
+void getGoogleAuthConfig().then((config) => {
     if (!mountNode) {
         return;
     }

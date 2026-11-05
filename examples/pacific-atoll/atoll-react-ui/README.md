@@ -75,10 +75,16 @@ rebuild — no SPA-side route-table edit.
   prop overrides the manifest. Companion `<BearerForwarder>`
   render-noop component lets `main.tsx` declare the hook at
   mount time with no props in normal use.
-- **`src/shell/getAtollConfig.ts`** — async fetcher for
-  `GET /api/atoll/config` with injectable `fetchFn` (for
-  tests) + path (default is the canonical
-  `/api/atoll/config`).
+- **`src/main.tsx`** — boot sequence: resolves the atoll's
+  chrome config via `getGoogleAuthConfig()` (the typed
+  wrapper exported from
+  `archipelago-architecture-core-react-authentication-google`;
+  Session I replaced the previous hand-rolled
+  `shell/getAtollConfig.ts` with this import — see the
+  framework auth-google lib's README for the
+  architecture decision). The wrapper calls `GET
+  /api/auth/google/config` with injectable `path` +
+  `fetchFn` for tests; production uses the defaults.
 - **`src/styles.css`** — `.atoll-me-panel` block (header
   chrome positioning); `.atoll-signin-slot` re-enabled
   pointer-cursor (the placeholder carried `cursor: not-
@@ -96,18 +102,26 @@ rebuild — no SPA-side route-table edit.
 
 `./gradlew :examples:pacific-atoll:atoll-react-ui:assemble`
 passes (tsc + Vite build clean). `./gradlew …:test` runs
-17 Vitest cases (8 `getAtollConfig` + 9
-`usePostMessageSender`, the latter expanded in Session F
-Phase 2 to cover manifest-driven derivation). The BFF's
-`PacificAtollSecurityIT` continues to pass (the new
-`/api/atoll/config` allow-list entry appears in the same
-permitAll matcher list as the springdoc routes).
+9 Vitest cases for the atoll SPA itself (the 9
+`usePostMessageSender` cases expanded in Session F
+Phase 2 to cover manifest-driven derivation; Session I
+deleted the previous 8 local `getAtollConfig.test.ts`
+cases in favour of the framework lib's typed wrapper).
+The framework auth-google lib's Vitest count grew from
+20 to 28 cases (8 typed-wrapper cases added on
+`src/test/getGoogleAuthConfig.test.ts`). The BFF's
+`PacificAtollSecurityIT` continues to pass — now 8
+cases (Session I added a `GET /api/auth/google/config`
+anonymous-returns-200 case to round out the authlib's
+permit-list coverage).
 
 Cross-tier JSON contract: the BFF's
-`AtollConfigResponse.googleClientId` is camelCase; the SPA
-type `AtollConfig.googleClientId` is also camelCase and
-matches verbatim. Both layers normalise empty → null so a
-missing property yields the same shape on both sides.
+`GoogleAuthenticationConfigurationResponse.googleClientId`
+is camelCase; the SPA-side lib wrapper type
+`GoogleAuthenticationConfiguration.googleClientId` is
+also camelCase and matches verbatim. Both layers
+normalise empty → null so a missing property yields the
+same shape on both sides.
 
 
 ## Layout

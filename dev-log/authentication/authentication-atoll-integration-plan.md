@@ -298,6 +298,28 @@ Scope: `examples/seashell-island/spring-service/` +
 
 #### Standalone fallback (when not iframe-mounted in pac-atoll)
 
+> **Amended 2026-11-05.** The (b2) "baked `clientId` const"
+> design in this subsection was **superseded** by
+> [`Session I`](../../dev-log/authentication/atoll-integration-session-I-google-auth-config-refactor.md)
+> — the BFF-as-source-of-truth convention is now the
+> authoritative approach. The OAuth `clientId` is
+> consumed at SPA boot via the framework lib's typed
+> wrapper `getGoogleAuthConfig` (exported from
+> [`core/react/authentication/google`](../../core/react/authentication/google/src/auth/getGoogleAuthConfig.ts)),
+> which calls `GET /api/auth/google/config` served by
+> `GoogleAuthenticationConfigurationController` (in
+> [`core/spring/authentication/google`](../../core/spring/authentication/google/src/main/java/com/archipelago/core/authentication/google/config/GoogleAuthenticationConfigurationController.java))
+> — both migrated from `:core:spring:atoll`'s former
+> `config` package. Nothing in TypeScript carries the
+> `clientId` literal; the `application.yml` is still
+> the source of truth. Companion design record for the
+> library-side generation gap that drove this design
+> choice: [`dev-log/openapi-static-gen/openapi-static-gen-session-35-library-typed-wrapper-pickup.md`](../../dev-log/openapi-static-gen/openapi-static-gen-session-35-library-typed-wrapper-pickup.md).
+> The (b1)/(b2)/(b3) analysis below is preserved
+> verbatim for the historical decision record; the
+> (b3) "router-engine swap" framing in particular is no
+> longer the live design space.
+
 The Session G "direct Google OAuth flow" item is
 intentionally vague as written. The design is **(b2)** —
 keep seashell's hand-rolled `useHashRoute`-driven

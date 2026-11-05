@@ -38,15 +38,20 @@ import org.springframework.security.web.authentication.UsernamePasswordAuthentic
  *       {@code /swagger-ui/**}, {@code /swagger-ui.html} —
  *       {@code permitAll()} (load balancer probes + developer-
  *       facing spec page).</li>
- *   <li>{@code /api/atoll/config} — {@code permitAll()}. The
- *       SPA reads this BEFORE any auth state exists so its
- *       {@code <GoogleAuthProvider>} entry point can mount
- *       with the {@code clientId} the BFF has bound from
- *       {@code archipelago.security.google.client-id}. The
- *       client id is public-by-design on OAuth client ids
+ *   <li>{@code /api/auth/google/config} — {@code permitAll()}.
+ *       The SPA reads this BEFORE any auth state exists so
+ *       its {@code <GoogleAuthProvider>} entry point can
+ *       mount with the {@code clientId} the BFF has bound
+ *       from {@code archipelago.security.google.client-id}.
+ *       The client id is public-by-design on OAuth client ids
  *       for the {@code flow: 'implicit'} SPA path; secrets
- *       are never bound to this endpoint. Session E of
- *       {@code dev-log/authentication/authentication-atoll-integration-plan.md}.</li>
+ *       are never bound to this endpoint. The endpoint was
+ *       added in Session E at {@code GET /api/atoll/config}
+ *       (under {@code :core:spring:atoll}); Session I migrated
+ *       it to {@code GET /api/auth/google/config} (under
+ *       {@code :core:spring:authentication:google}) for
+ *       provider-isolation. See
+ *       {@code dev-log/authentication/atoll-integration-session-I-google-auth-config-refactor.md}.</li>
  *   <li>{@code /api/atoll/remotes} — {@code permitAll()}.
  *       The SPA's chrome (the framework's {@code <AtollMenu>} +
  *       {@code <AtollIslandsRouter>} + the atoll's own
@@ -130,14 +135,20 @@ public class PacificAtollSecurityConfig {
                     "/v3/api-docs/**",
                     "/swagger-ui/**",
                     "/swagger-ui.html",
-                    // Session E: pac-atoll SPA reads
-                    // /api/atoll/config on boot to resolve the
-                    // googleClientId before the <GoogleAuthProvider>
-                    // mounts. Public-by-design (OAuth client ids
-                    // are routinely shipped to the browser; only
-                    // client secrets are sensitive). The BFF never
-                    // binds google_client_secret to this path.
-                    "/api/atoll/config",
+                    // Session E/I: pac-atoll SPA reads
+                    // /api/auth/google/config on boot to resolve
+                    // the googleClientId before the
+                    // <GoogleAuthProvider> mounts. Public-by-design
+                    // (OAuth client ids are routinely shipped to
+                    // the browser; only client secrets are
+                    // sensitive). The BFF never binds
+                    // google_client_secret to this path.
+                    // Path: Session E put the endpoint at
+                    // /api/atoll/config (under
+                    // :core:spring:atoll); Session I moved it to
+                    // /api/auth/google/config (under
+                    // :core:spring:authentication:google).
+                    "/api/auth/google/config",
                     // By the same logic the SPA's chrome (AtollMenu +
                     // AtollIslandsRouter + BearerForwarder) reads
                     // /api/atoll/remotes BEFORE any auth state

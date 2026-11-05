@@ -15,15 +15,20 @@ embedded Tomcat on **:8090** (one off seashell-island's
 wires the framework's `AuthenticationFilter` ahead of
 Spring Security's default chain and exposes
 `GET /api/auth/me` from `:core:spring:authentication`. Both
-`/api/atoll/config` (Session E) and `/api/atoll/remotes`
+`GET /api/auth/google/config` (Session E's
+`/api/atoll/config`, which Session I moved to its provider
+home) and `/api/atoll/remotes`
 (step2-401 rebalance; see
 [`dev-log/authentication/atoll-integration-step2-401-fix.md`](../../../../dev-log/authentication/atoll-integration-step2-401-fix.md))
 are `permitAll()` for the SPA's pre-auth cold-load;
 everything else under `/api/**` is `authenticated()`. **Session
 E** (see
 [`dev-log/authentication/atoll-integration-session-e-pacific-atoll-spa-authentication-wiring.md`](../../../../dev-log/authentication/atoll-integration-session-e-pacific-atoll-spa-authentication-wiring.md))
-adds `GET /api/atoll/config` from `:core:spring:atoll`'s
-new `config` package so the SPA can resolve
+adds `GET /api/auth/google/config` from
+`:core:spring:authentication:google`'s `config`
+package (Session I migrated the controller from
+`:core:spring:atoll`'s former `config` package for
+provider-isolation) so the SPA can resolve
 `googleClientId` from this BFF (no auth-config reaches
 TypeScript; the SPA's `<GoogleAuthProvider>` mounts with
 the BFF-bound value).
@@ -59,7 +64,8 @@ island BFFs at `com.archipelago.<island>.example.*` (e.g.
   `UsernamePasswordAuthenticationFilter` so Bearer
   validation runs before any basic-auth fallback; routes
   the entry point. Allowlist: `/actuator/health`, springdoc
-  specs / swagger, `/api/atoll/config`, and
+  specs / swagger, `/api/auth/google/config` (moved
+  from `/api/atoll/config` in Session I), and
   `/api/atoll/remotes` (the SPA cold-load manifest — see
   `authentication-atoll-integration-step2-401-fix.md` for
   why this is `permitAll()` rather than `authenticated()`);
@@ -122,18 +128,23 @@ endpoint that lifts the value from
 `archipelago.security.google.client-id` in
 `application.yml` to the SPA boot path:
 
-- **NEW `GET /api/atoll/config`** — from `:core:spring:atoll`'s
-  new `config` package (3 classes: `AtollConfigResponse`
-  record, `AtollConfigController` `@RestController`,
-  `AtollConfigAutoConfiguration`). Reads
-  `archipelago.security.google.client-id` via `@Value`
-  with `:`""` default; the record's compact constructor
-  coerces empty → `null` so the JSON emits a clean "not
-  configured" signal. Provider-agnostic on purpose (avoids
-  cross-sibling coupling between `core:atoll` and
-  `core:authentication:google`).
+- **NEW `GET /api/auth/google/config`** (Session I renamed
+  from Session E's `/api/atoll/config`) — from
+  `:core:spring:authentication:google`'s `config` package
+  (3 classes: `GoogleAuthenticationConfigurationResponse`
+  record, `GoogleAuthenticationConfigurationController`
+  `@RestController`, `GoogleAuthenticationConfigurationAutoConfiguration`).
+  Reads `archipelago.security.google.client-id` via
+  `@Value` with `:`""` default; the record's compact
+  constructor coerces empty → `null` so the JSON emits a
+  clean "not configured" signal. The endpoint landed in
+  `:core:spring:atoll` originally (Session E) and was
+  migrated to the `:google` provider lib in Session I for
+  provider-isolation (google-specific chrome config
+  belongs with the provider, not with the atoll).
 - **`security/PacificAtollSecurityConfig.java`** — added
-  `/api/atoll/config` to the `permitAll()` matcher list,
+  `/api/auth/google/config` (renamed from `/api/atoll/config`
+  in Session I) to the `permitAll()` matcher list,
   alongside `/actuator/health` and the springdoc routes.
   Pre-auth readability is required because the SPA reads
   it BEFORE the `<GoogleAuthProvider>` mount completes

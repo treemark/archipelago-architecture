@@ -38,10 +38,17 @@ archipelago:
       # Set the value via your local application.yml override
       # (or environment) so the literal is not committed here.
       # Cross-tier JSON contract: this same value is also
-      # surface-exposed to the SPA via `GET /api/atoll/config`
-      # so the SPA's <GoogleAuthProvider> can mount GIS with
-      # the same client id the BFF validates against.
-      # See `dev-log/authentication/atoll-integration-session-e-pacific-atoll-spa-authentication-wiring.md`.
+      # surface-exposed to the SPA via `GET /api/auth/google/config`
+      # (renamed from `/api/atoll/config` in Session I; the
+      # endpoint itself migrated from `:core:spring:atoll`'s
+      # `config` package to `:core:spring:authentication:google`'s
+      # `config` package for provider-isolation). The SPA's
+      # <GoogleAuthProvider> mounts GIS with the same client
+      # id the BFF validates against. See
+      # `dev-log/authentication/atoll-integration-session-e-pacific-atoll-spa-authentication-wiring.md`
+      # for Session E's original placement and
+      # `dev-log/authentication/atoll-integration-session-I-google-auth-config-refactor.md`
+      # for Session I's move to the provider lib.
       client-id: 409252767812-c7vo1q1c1j241hr02j6igudks9b12bbv.apps.googleusercontent.com
       #
       # Allowed `iss` claim values. Default: Google's two

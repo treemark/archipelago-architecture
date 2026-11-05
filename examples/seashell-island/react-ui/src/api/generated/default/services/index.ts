@@ -9,3 +9,5 @@
 export * from './SeaShellForm.gen';
 export * from './seashell.gen';
 export * from './hello.gen';
+export * from './auth.gen';
+export * from './google-auth-config.gen';

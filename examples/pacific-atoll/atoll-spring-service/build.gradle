@@ -39,7 +39,11 @@ staticOpenApi {
     controllerPackages = [
         'com.archipelago.pacific.atoll',
         'com.archipelago.core.atoll.remotes',
-        'com.archipelago.core.atoll.config',
+        // Session I: '/api/auth/google/config' now lives in
+        // :core:spring:authentication:google (migrated from
+        // :core:spring:atoll's config package; see
+        // dev-log/authentication/atoll-integration-session-I-google-auth-config-refactor.md).
+        'com.archipelago.core.authentication.google',
         'com.archipelago.core.authentication.security'
     ]
 }

@@ -356,4 +356,22 @@ rendering.
   skipped) and the temp-dir contents (smaller).
   BFS-side `URLClassLoader` filter remains parked
   (defence-in-depth).
+- `openapi-static-gen-session-35-library-typed-wrapper-pickup.md`
+  — session 35: **library-owned typed wrapper** as a
+  workaround for the library-side generation gap. The
+  `archipelago.react-typescript-client` plugin emits
+  type-safe SDKs into per-consumer `src/api/generated/`,
+  but its spec-consumption direction (a producer-side BFF
+  `producerProject`) is incompatible with library-side
+  consumers in `core/react/*` (the lib cannot reference a
+  consumer in `examples/` — consumer-isolation principle —
+  and the JVM-side lib has no Spring Boot fat jar to fork).
+  Decision: the lib ships a hand-rolled typed wrapper
+  (`getGoogleAuthConfig()` from
+  `core/react/authentication/google`, served at
+  `GET /api/auth/google/config`). Trade-offs captured in
+  the file's ##Trade-offs table; JVM-side `*:openapi-emitter`
+  plugin extension is a future, out-of-scope hand-off. The
+  protocollable companion work is at
+  `dev-log/authentication/atoll-integration-session-I-google-auth-config-refactor.md`.
 

@@ -1,1 +1,2 @@
 com.archipelago.core.authentication.google.GoogleAuthenticationAutoConfiguration
+com.archipelago.core.authentication.google.config.GoogleAuthenticationConfigurationAutoConfiguration

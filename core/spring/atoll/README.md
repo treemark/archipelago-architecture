@@ -13,9 +13,6 @@ YAML configuration properties, and the auto-configured
 | `remotes.AtollRemotesProperties` | `@ConfigurationProperties(prefix = "atoll")` record; the `List<IslandDescriptor> islands` component extends the prefix to `atoll.islands[*].*` so the Binder correctly recognises indexed list binding. |
 | `remotes.AtollRemotesAutoConfiguration` | `@AutoConfiguration` registering the properties class + exposing `List<IslandDescriptor>` as a Spring bean. |
 | `remotes.AtollRemotesController` | `@RestController` exposing `GET /api/atoll/remotes` returning the bound list. |
-| `config.AtollConfigResponse` | Record carrying the atoll's public-by-design SPA-side chrome configuration (`googleClientId`). |
-| `config.AtollConfigController` | `@RestController` exposing `GET /api/atoll/config` so the SPA can mount the framework's Google auth entry point without compiling `client_id` into TypeScript — the BFF configures the whole chrome. |
-| `config.AtollConfigAutoConfiguration` | `@AutoConfiguration` wiring the `AtollConfigController`; binds `archipelago.security.google.client-id` via `@Value`. |
 
 ## Consumer pattern (mirrors `:core:spring:authentication:google`)
 

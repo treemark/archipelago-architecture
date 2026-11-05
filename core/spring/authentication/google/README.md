@@ -37,6 +37,9 @@ the filter, the entry point, and the typed exception hierarchy.
 | `GoogleAuthenticationProvider` | Implements `AuthenticationProvider`. Verifies Google ID tokens (signature + `iss` + `exp` + optional `aud`) using `com.google.auth.oauth2.TokenVerifier`. Maps verified claims → `AuthenticatedUser`. `providerId()` returns `"google"`. |
 | `GoogleAuthenticationProperties` | `@ConfigurationProperties("archipelago.security.google")` — `clientId` (the `aud` to enforce when set) + `allowedIssuers` (default both Google issuer forms). |
 | `GoogleAuthenticationAutoConfiguration` | `@AutoConfiguration` binding the properties + registering `GoogleAuthenticationProvider` as an `AuthenticationProvider` bean via `@ConditionalOnMissingBean(AuthenticationProvider.class)`. |
+| `config.GoogleAuthenticationConfigurationResponse` | Record DTO carrying `googleClientId` — the single POJO served at `GET /api/auth/google/config` so the SPA can mount the `<GoogleAuthProvider>` with the BFF's bound value. |
+| `config.GoogleAuthenticationConfigurationController` | `@RestController` exposing `GET /api/auth/google/config` so the SPA reads `googleClientId` from the BFF (no auth config string reaches TypeScript). Migrated from `:core:spring:atoll` in Session I; the controller is provider-specific, hence this lib's home. |
+| `config.GoogleAuthenticationConfigurationAutoConfiguration` | `@AutoConfiguration` wiring the controller via `@Value`-bound constructor; `@ConditionalOnMissingBean` so consumers can override the URL surface. |
 
 ## What this module is NOT
 
@@ -106,6 +109,13 @@ verifier without doing any cryptographic work for the wrong one.
 - **No Spring Security / Jakarta Servlet re-declaration** — both
   are transitive `api` from the framework's auth aggregator.
   Verified via `./gradlew :core:spring:authentication:google:dependencies`.
+- **`spring-web` annotations in use but not re-declared** —
+  the `GoogleAuthenticationConfigurationController` (and any
+  future `@RestController` this lib ships) consumes
+  `@RestController`, `@RequestMapping`, `@GetMapping` from
+  `spring-web.jar`. Those come transitively from the auth
+  aggregator's `api project(":core:spring:web")`. No
+  re-declaration is needed here.
 - **No RBAC deps.** Authorization is a separate concern.
 - **No JPA deps.** Provider-specific leaf lib; persistence is the
   consumer's choice.

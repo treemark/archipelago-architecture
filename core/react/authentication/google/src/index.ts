@@ -23,6 +23,17 @@ export type {
 export { GoogleSignInButton } from './GoogleSignInButton';
 export type { GoogleSignInButtonProps } from './GoogleSignInButton';
 
+// BFF-sourced typed client surface for the
+// `GET /api/auth/google/config` endpoint. Hand-rolled
+// rather than generated because the openapi-static-gen
+// tooling emits per-consumer; library-side generation is
+// out of scope (see
+// `dev-log/openapi-static-gen/openapi-static-gen-session-35-library-typed-wrapper-pickup.md`).
+// Session I ship; replaces the example SPA's hand-rolled
+// `getAtollConfig.ts` / `getSeashellConfig.ts` fetcher.
+export { getGoogleAuthConfig } from './auth/getGoogleAuthConfig';
+export type { GoogleAuthenticationConfiguration } from './auth/getGoogleAuthConfig';
+
 // Internal helpers (exported for advanced consumers; tests
 // cover these directly)
 export { decodeGoogleIdToken, toAuthenticatedUser } from './google-jwt';

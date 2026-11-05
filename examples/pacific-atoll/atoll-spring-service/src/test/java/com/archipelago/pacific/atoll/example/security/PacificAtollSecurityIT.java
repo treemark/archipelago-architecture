@@ -51,7 +51,13 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
  * 200 + cross-tier JSON contract fields; (6) valid JWT on
  * {@code /api/atoll/remotes} → 200; (7) anonymous
  * {@code GET /api/atoll/remotes} → 200 + single-row manifest
- * (the SPA cold-load contract that motivates this IT).
+ * (the SPA cold-load contract that motivates this IT);
+ * (8) anonymous {@code GET /api/auth/google/config} → 200
+ * + {@code googleClientId} field (SPA's
+ * {@code <GoogleAuthProvider>} boot-time pre-auth read —
+ * Session I supersedes Session E's
+ * {@code GET /api/atoll/config}; see
+ * {@code atoll-integration-session-I-google-auth-config-refactor.md}).
  *
  * <p>Real-JWKS seam: the test {@link AuthenticationProvider}
  * pins a test RSA public key via
@@ -195,6 +201,27 @@ class PacificAtollSecurityIT {
         assertEquals("http://localhost:5173/", island.get("baseUrl").asText());
         assertEquals("Seashell island", island.get("label").asText());
         assertEquals("/seashell", island.get("pathPrefix").asText());
+    }
+
+    @Test
+    void anonymousGoogleConfigReturnsGoogleClientId() throws Exception {
+        // Session I: GET /api/auth/google/config is permitAll so
+        // the SPA's <GoogleAuthProvider> entry point can mount
+        // before sign-in (the SPA needs the clientId as a
+        // mount-time prop). Endpoint was previously at
+        // /api/atoll/config (Session E under :core:spring:atoll);
+        // Session I moved it to :core:spring:authentication:google
+        // for provider-isolation. The OAuth client id is
+        // public-by-design (only client_secret is sensitive);
+        // the framework never binds a secret to this path.
+        MvcResult result =
+            mockMvc.perform(get("/api/auth/google/config"))
+                .andExpect(status().isOk())
+                .andExpect(content().contentTypeCompatibleWith("application/json"))
+                .andReturn();
+        var body = objectMapper.readTree(result.getResponse().getContentAsString());
+        assertTrue(body.has("googleClientId"),
+            "Response should carry googleClientId field; got: " + body);
     }
 
 

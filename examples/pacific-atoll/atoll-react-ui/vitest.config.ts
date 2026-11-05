@@ -10,10 +10,11 @@
 //
 // jsdom is required because the post-mount tests
 // (`usePostMessageSender.test.tsx`) mount React components
-// and stub `document.querySelectorAll('iframe')`; the
-// purely-functional `getAtollConfig.test.ts` would run
-// under Node, but using one environment keeps the config
-// simple.
+// and stub `document.querySelectorAll('iframe')`. The
+// purely-functional wrapper tests (the framework auth-
+// google lib's `getGoogleAuthConfig.test.ts`) ride on
+// the same jsdom env for config simplicity even though
+// they don't strictly need it.
 //
 // `resolve.dedupe: ['react', 'react-dom']` is required
 // because the `link:`-resolved framework libs

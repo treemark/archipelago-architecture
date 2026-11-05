@@ -21,10 +21,14 @@
 // pieces come from the framework's auth libs — no
 // provider-specific code lives here. Authentication
 // configuration (googleClientId) is resolved at boot from
-// `GET /api/atoll/config` (see `main.tsx:11` for the boot
-// sequence), so this file has no `clientId` literal —
-// keeping auth config out of TypeScript per the user-
-// stated preference.
+// `GET /api/auth/google/config` via the framework lib's
+// `getGoogleAuthConfig()` typed wrapper (see `main.tsx`'s
+// boot sequence), so this file has no `clientId` literal
+// — keeping auth config out of TypeScript per the user-
+// stated preference. Session I moved the endpoint from
+// `/api/atoll/config` to `/api/auth/google/config` (and
+// the controller from `:core:spring:atoll` to
+// `:core:spring:authentication:google`).
 
 import { Outlet } from 'react-router-dom';
 import { MePanel, Slot } from 'archipelago-architecture-core-react-authentication';

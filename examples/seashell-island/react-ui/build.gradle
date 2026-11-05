@@ -49,3 +49,75 @@ tsClient {
 pnpmInstall {
     ignoreExitValue = true
 }
+
+// Session G Act 2: register `pnpmTest` + `test` alias
+// tasks so `./gradlew :examples:seashell-island:react-ui:test`
+// runs the Vitest suite (used to gate SignInShell +
+// isStandalone + HomePage wiring). Mirrors the auth libs'
+// `pnpmTest`+`test` wiring in
+// `core/react/authentication/build.gradle` and
+// `core/react/authentication/google/build.gradle`, plus
+// the canonical consumer pattern in
+// `examples/pacific-atoll/atoll-react-ui/build.gradle`
+// (Session E landed this exact block). Future React SPA
+// consumers should reuse this block verbatim.
+def pnpmExecProvider = { ->
+    try {
+        def nodeExt = com.github.gradle.node.NodeExtension.get(project)
+        def vc = new com.github.gradle.node.variant.VariantComputer()
+        def pnpmDirProvider = vc.computePnpmDir(nodeExt)
+        def pnpmBinDirProvider = vc.computePnpmBinDir(pnpmDirProvider)
+        def pnpmBinDir = pnpmBinDirProvider.get().asFile
+        def pnpmExecProvider = vc.computePnpmExec(nodeExt, pnpmDirProvider)
+        def pnpmExec = pnpmExecProvider.get()
+        def execFile = new File(pnpmExec)
+        if (execFile.isAbsolute()) {
+            if (!execFile.absolutePath.contains('/bin/')) {
+                execFile = new File(pnpmBinDir, 'pnpm')
+            }
+        } else {
+            execFile = new File(pnpmBinDir, 'pnpm')
+        }
+        return execFile.absolutePath
+    } catch (Exception ignored) {
+        return 'pnpm'
+    }
+}
+
+def pnpmTest = tasks.register('pnpmTest') {
+    group = 'verification'
+    description = "Run 'pnpm run test' for ${project.name} (the Vitest suite)."
+    dependsOn 'pnpmInstall'
+
+    inputs.file('package.json')
+    def tsconfig = file('tsconfig.json')
+    if (tsconfig.exists()) {
+        inputs.file(tsconfig)
+    }
+    def vitestConfig = file('vitest.config.ts')
+    if (vitestConfig.exists()) {
+        inputs.file(vitestConfig)
+    }
+    // tsClient generated types live under src/api/generated/.
+    inputs.dir('src')
+
+    doLast {
+        def pnpmExecPath = pnpmExecProvider()
+        def pnpmBinDir = new File(pnpmExecPath).parent
+        def buildToken = project.findProperty('github_token')?.toString()
+            ?: System.getenv('GITHUB_TOKEN')
+        def env = buildToken ? ['GITHUB_TOKEN': buildToken] : [:]
+        env['PATH'] = "${pnpmBinDir}:${System.getenv('PATH') ?: ''}"
+        project.exec {
+            commandLine pnpmExecPath, 'run', 'test'
+            workingDir = project.projectDir
+            environment env
+        }
+    }
+}
+
+tasks.register('test').configure {
+    dependsOn pnpmTest
+    group = 'verification'
+    description = "Alias of pnpmTest. Runs the Vitest suite."
+}
