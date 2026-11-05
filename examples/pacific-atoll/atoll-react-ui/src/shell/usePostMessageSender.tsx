@@ -150,6 +150,70 @@ export function usePostMessageSender(
             targetWindow.postMessage(message, origin);
         });
     }, [token, effectiveOrigins]);
+
+    // Late-iframe-mount re-emit: if the user signs in at the
+    // atoll BEFORE navigating to a hosted-island section of
+    // the SPA, the iframe-bearing route is mounted AFTER the
+    // token-change Effect above has already fired. That Effect
+    // finds no iframes in the DOM at that moment; the new
+    // iframe is born without a prior Bearer post. Re-fire on
+    // DOM-insert events so a fresh iframe receives the current
+    // Bearer immediately — closes the gap that previously made
+    // a sign-in-then-navigate flow end up with a 401 "missing"
+    // on the island BFF because `getBearer()` was null at the
+    // iframe's first SDK call. See Act G.3 follow-up #3 in
+    // `dev-log/authentication/atoll-integration-session-g-act2-
+    // seashell-spa-authentication-wiring.md` for the timing
+    // analysis and the architectural decision.
+    React.useEffect(() => {
+        if (typeof document === 'undefined') {
+            return;
+        }
+        if (effectiveOrigins.length === 0) {
+            // Safe no-op: mirror of the token-change Effect's
+            // early-out so we don't leak a MutationObserver
+            // for an empty allow-list.
+            return;
+        }
+        const sendToIframe = (iframe: HTMLIFrameElement): void => {
+            const targetWindow = iframe.contentWindow;
+            if (!targetWindow || targetWindow === window.self) {
+                return;
+            }
+            try {
+                const origin = new URL(iframe.src).origin;
+                if (!effectiveOrigins.includes(origin)) {
+                    return;
+                }
+                targetWindow.postMessage(
+                    {
+                        type: BEARER_MESSAGE_TYPE,
+                        token,
+                        issuedAt: Date.now(),
+                    },
+                    origin,
+                );
+            } catch {
+                // iframe.src isn't a parseable URL — skip
+                // without surfacing; mirrors the token-change
+                // Effect's allow-list iteration semantics.
+            }
+        };
+        const observer = new MutationObserver((records) => {
+            for (const record of records) {
+                for (const node of record.addedNodes) {
+                    if (node instanceof HTMLIFrameElement) {
+                        sendToIframe(node);
+                    }
+                }
+            }
+        });
+        observer.observe(document.body, {
+            childList: true,
+            subtree: true,
+        });
+        return () => observer.disconnect();
+    }, [effectiveOrigins, token]);
 }
 
 /**

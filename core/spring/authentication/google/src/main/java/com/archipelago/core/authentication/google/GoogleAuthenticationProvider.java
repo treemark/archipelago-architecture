@@ -72,10 +72,26 @@ public class GoogleAuthenticationProvider implements AuthenticationProvider {
         this.properties = properties;
         properties.validate();
 
-        // The Google library's TokenVerifier.Builder only accepts
-        // a single setIssuer() value, so we pin the first
-        // configured issuer as the verifier's expected value and
-        // re-check the rest manually after signature verification.
+        // Order-sensitive: `properties.allowedIssuers().get(0)`
+        // is the ONLY issuer the verifier enforces server-side
+        // — `TokenVerifier.Builder.setIssuer` accepts exactly
+        // one string, and any token whose `iss` doesn't match
+        // is rejected BEFORE signature verification runs. The
+        // defaults in `GoogleAuthenticationProperties` put
+        // the modern HTTPS-prefixed issuer first because
+        // current Google ID tokens carry
+        // `iss: "https://accounts.google.com"`. The remaining
+        // entries in the configured list are re-checked
+        // manually at line 137-145 below — but only AFTER the
+        // verifier accepts the primary, so they cannot recover
+        // a primary-mismatched token. Change the defaults'
+        // order with care, and pair the change with an update
+        // to `PacificAtollSecurityIT.ISSUER` so the IT's
+        // self-signed test JWT pins the same issuer the
+        // production provider pins; a runaway revert can
+        // otherwise slip past the test suite (the IT's
+        // `@Primary TestGoogleAuthenticationProvider` bypasses
+        // the real `GoogleAuthenticationProvider` end to end).
         String primaryIssuer = properties.allowedIssuers().get(0);
         this.verifier = TokenVerifier.newBuilder()
             .setIssuer(primaryIssuer)

@@ -75,7 +75,19 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @AutoConfigureMockMvc
 class PacificAtollSecurityIT {
 
-    private static final String ISSUER = "accounts.google.com";
+    // Mirror's Google's modern ID-token `iss`. Earlier pinned
+    // the non-HTTPS form (`accounts.google.com`) which
+    // happened to align with `GoogleAuthenticationProperties
+    // .DEFAULT_ALLOWED_ISSUERS.get(0)` BEFORE the issuer-order
+    // fix landed; the IT's `@Primary TestGoogleAuthenticationProvider`
+    // bypassed the real provider so the order regression went
+    // undetected in CI. Now matches the production verifier
+    // primary so the IT's self-signed JWTs survive
+    // `TokenVerifier.Builder.setIssuer` exactly the way real
+    // Google tokens do. Pair with `GoogleAuthenticationProperties
+    // .DEFAULT_ALLOWED_ISSUERS` order changes per the comment
+    // at `GoogleAuthenticationProvider`'s constructor.
+    private static final String ISSUER = "https://accounts.google.com";
     private static final ObjectMapper MAPPER = new ObjectMapper();
 
     private static PrivateKey testPrivateKey;

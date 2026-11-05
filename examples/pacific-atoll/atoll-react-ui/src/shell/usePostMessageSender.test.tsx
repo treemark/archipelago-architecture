@@ -290,4 +290,111 @@ describe('usePostMessageSender', () => {
         const [, targetOrigin] = postMessageMock.mock.calls[0];
         expect(targetOrigin).toBe('http://localhost:5173');
     });
+
+    test('emits Bearer to a fresh iframe inserted AFTER mount (late navigate)', async () => {
+        // Sign-in happens BEFORE the user navigates to the
+        // /seashell/ iframe-bearing route (the bug fix's exact
+        // timing). Set the cache now so the token-change
+        // Effect has already posted to the (empty) DOM when
+        // the render lands. Without the new MutationObserver-
+        // driven re-emit, the user clicks "hello" inside the
+        // freshly-mounted iframe and the SDK call would fail:
+        // seashell's `getBearer()` returns null at click time.
+        act(() => {
+            setModuleBearer('test-token');
+        });
+
+        // Mount-time: no iframes in the DOM yet.
+        querySelectorSpy.mockReturnValue(
+            [] as unknown as NodeListOf<HTMLIFrameElement>,
+        );
+
+        render(
+            <BearerForwarder
+                allowedOrigins={['http://localhost:5173']}
+            />,
+        );
+
+        // Bypass the empty-DOM dedupe: at this point nothing
+        // should have been posted via the token-change Effect
+        // (list is empty).
+        await new Promise((r) => setTimeout(r, 0));
+        expect(postMessageMock).not.toHaveBeenCalled();
+
+        // The user navigates to /seashell/ now. Atoll's
+        // <AtollIslandsRouter> mounts an <IslandMount>, which
+        // appends a fresh <iframe> to <body>. The new
+        // MutationObserver-driven useEffect should catch this
+        // and re-emit the Bearer.
+        const iframe = document.createElement('iframe');
+        iframe.src = 'http://localhost:5173/';
+        Object.defineProperty(iframe, 'contentWindow', {
+            configurable: true,
+            get: () => ({
+                postMessage: postMessageMock,
+                closed: false,
+                // jsdom teardown closes each appended iframe's
+                // window during the post-test cleanup pass;
+                // stub `.close()` so the teardown doesn't
+                // throw on this spy-shaped Window.
+                close: vi.fn(),
+            } as unknown as Window),
+        });
+        act(() => {
+            document.body.appendChild(iframe);
+        });
+
+        await waitFor(() => {
+            expect(postMessageMock).toHaveBeenCalledTimes(1);
+        });
+
+        const [message, targetOrigin] = postMessageMock.mock.calls[0];
+        expect(message).toMatchObject({
+            type: BEARER_MESSAGE_TYPE,
+            token: 'test-token',
+        });
+        expect(
+            typeof (message as { issuedAt: unknown }).issuedAt,
+        ).toBe('number');
+        expect(targetOrigin).toBe('http://localhost:5173');
+    });
+
+    test('observer-side re-emit skips iframes outside the allow-list', async () => {
+        act(() => {
+            setModuleBearer('test-token');
+        });
+
+        querySelectorSpy.mockReturnValue(
+            [] as unknown as NodeListOf<HTMLIFrameElement>,
+        );
+
+        render(
+            <BearerForwarder
+                allowedOrigins={['http://localhost:5173']}
+            />,
+        );
+
+        await new Promise((r) => setTimeout(r, 0));
+
+        // Insert an iframe whose origin is NOT in the allow-list
+        // (parent origin: foreign.example.com).
+        const iframe = document.createElement('iframe');
+        iframe.src = 'http://other.example.com/';
+        Object.defineProperty(iframe, 'contentWindow', {
+            configurable: true,
+            get: () => ({
+                postMessage: postMessageMock,
+                closed: false,
+                close: vi.fn(),
+            } as unknown as Window),
+        });
+        act(() => {
+            document.body.appendChild(iframe);
+        });
+
+        await new Promise((r) => setTimeout(r, 0));
+
+        // No postMessage to a non-allow-listed origin.
+        expect(postMessageMock).not.toHaveBeenCalled();
+    });
 });

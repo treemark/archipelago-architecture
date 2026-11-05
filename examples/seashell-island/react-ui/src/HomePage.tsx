@@ -22,15 +22,45 @@
 //     mounts.
 //
 // Valid routes:
-//   - `''` or `'/'`     → landing view (the panel index).
+//   - `''` or `'/'`     → landing view (the panel index) —
+//                         unless we're standalone AND
+//                         signed out, in which case
+//                         `<SignInShell />` renders
+//                         instead.
 //   - `'hello'`         → <HelloPanel />.
 //   - `'pagination'`    → <PaginationPanel /> (placeholder).
-// Any other segment falls back to the landing view. The hook
-// is exported alongside the component for testability.
+//   - `'signin'`        → <SignInShell />. Manual hash
+//                         to this segment also triggers
+//                         the chrome (works in iframe-
+//                         mounted mode too, where the
+//                         GIS overlay authenticates
+//                         directly).
+//
+// Any other segment falls back to the landing view. The
+// hook is exported alongside the component for
+// testability.
+//
+// Session G Act 2 Phase 2 (2026-11-05): `<SignInShell>`
+// is the (b2) standalone-mode chrome (per the master
+// plan's §G → "Standalone fallback" subsection after
+// the 2026-11-05 Session I amendment that invalidated
+// the (b2) "baked-const" design). It mounts when
+// `useAuth().user === null AND (isStandalone() OR
+// route === 'signin')`. In the iframe-mounted under
+// pac-atoll case, the atoll's
+// `<BearerForwarder>` populates the auth cache via
+// `<BearerMessageReceiver>` + `setBearer`; the chrome
+// only renders when the user explicitly routes here.
+// See
+// `dev-log/authentication/atoll-integration-session-g-act2-seashell-spa-authentication-wiring.md`
+// §Phase 2.
 
 import { useEffect, useState } from 'react';
+import { useAuth } from 'archipelago-architecture-core-react-authentication';
 import { HelloPanel } from './HelloPanel';
 import { PaginationPanel } from './PaginationPanel';
+import { SignInShell } from './auth/SignInShell';
+import { isStandalone } from './auth/useStandaloneDetector';
 
 /**
  * Returns the current hash segment, stripped of its leading
@@ -94,6 +124,19 @@ function NavLink({
 
 export function HomePage() {
     const route = useHashRoute();
+    const { user } = useAuth();
+
+    // Session G Act 2 Phase 2 (b2): show the sign-in
+    // chrome whenever the user has no identity AND it's
+    // plausible to sign in from this mount
+    // (standalone-mode dev shell OR the user explicitly
+    // hashed to 'signin'). `<SignInShell />` clears the
+    // hash back to `''` on a successful sign-in via its
+    // own `useEffect`, so the user briefly sees the
+    // chrome then bounces to the landing view.
+    const showSignIn =
+        user === null &&
+        (isStandalone() || route === 'signin');
 
     return (
         <div className="home-page">
@@ -116,9 +159,19 @@ export function HomePage() {
             </nav>
 
             <main className="home-page__main">
-                {route === 'hello' && <HelloPanel />}
-                {route === 'pagination' && <PaginationPanel />}
-                {route === '' && <Landing />}
+                {showSignIn && <SignInShell />}
+                {!showSignIn && route === 'hello' && <HelloPanel />}
+                {!showSignIn && route === 'pagination' && <PaginationPanel />}
+                {/* Default fallback: '', 'signin', or any
+                 * unknown route. The 'signin' case lands
+                 * here for a signed-in user (SignInShell's
+                 * useEffect clears the hash to '' on a
+                 * successful sign-in anyway). Pre-Phase-2
+                 * the unknown-route path rendered an empty
+                 * <main>; the documented behaviour was
+                 * always "any other segment falls back to
+                 * the landing view". */}
+                {!showSignIn && <Landing />}
             </main>
         </div>
     );

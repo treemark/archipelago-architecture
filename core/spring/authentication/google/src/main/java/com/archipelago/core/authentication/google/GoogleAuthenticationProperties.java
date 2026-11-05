@@ -55,13 +55,24 @@ public record GoogleAuthenticationProperties(
 
     /**
      * Default issuer list. Google publishes two equivalent forms;
-     * we accept both. A future session could narrow this to one
-     * canonical form (the {@code https://} prefix) once Google
-     * confirms one is preferred.
+     * we accept both. The order is load-bearing — the
+     * {@link GoogleAuthenticationProvider} constructor pins
+     * {@code .get(0)} into {@code TokenVerifier.Builder.setIssuer},
+     * which accepts exactly one string, so the FIRST entry is
+     * the verifier's expected issuer. The modern
+     * HTTPS-prefixed form sits first because current Google ID
+     * tokens carry {@code iss: "https://accounts.google.com"};
+     * the non-{@code https://} form is retained as a manual
+     * fallback re-checked after a successful signature
+     * verification. Reordering without verifying the resulting
+     * provider-side behavior is a regression risk;
+     * see the comment at {@code GoogleAuthenticationProvider}'s
+     * constructor and the integration-test ISSUER mirror at
+     * {@code PacificAtollSecurityIT}.
      */
     public static final List<String> DEFAULT_ALLOWED_ISSUERS = List.of(
-        "accounts.google.com",
-        "https://accounts.google.com"
+        "https://accounts.google.com",
+        "accounts.google.com"
     );
 
     /**
