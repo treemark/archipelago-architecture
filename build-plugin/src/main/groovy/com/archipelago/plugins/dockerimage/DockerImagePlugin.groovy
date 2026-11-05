@@ -20,23 +20,39 @@ import org.gradle.api.Project
  * `dev-log/docker-build-plugin/docker-image-plugin-impl-scaffolding.md`
  * §"Implementation revision (build-only)" for the rationale.
  *
- * Task registered:
+ * Tasks registered:
  * <ul>
  *   <li>{@code dockerBuildImage} — runs {@code docker build} from
  *       the extension's {@code buildContext} using the consumer's
  *       {@code Dockerfile} (defaults to {@code ./Dockerfile}).</li>
+ *   <li>{@code assemble} — reused or registered locally, wired so
+ *       that running {@code ./gradlew assemble} on this consumer
+ *       (or from the root, which transitively triggers every
+ *       consumer's {@code assemble}) builds the docker image as
+ *       part of the standard "build everything" task graph.
+ *       Honours Gradle's "Polyglot assemble contract" documented
+ *       in {@code IslandPlugin}: if any other plugin on this
+ *       project supplies an {@code assemble} task (e.g.
+ *       {@code java}, {@code java-library}, {@code base}, or the
+ *       island aggregator's {@code archipelago.island}), we reuse
+ *       it and just add the dependency; if none does, we register
+ *       a local empty {@code assemble} that depends on
+ *       {@code dockerBuildImage}. Mirrors the
+ *       {@code existing-clean-register-fallback} pattern in
+ *       {@code ReactContainerPlugin}. We cannot apply
+ *       {@code base} ourselves — its assemble would collide with
+ *       another plugin's assemble if present.</li>
  * </ul>
  *
- * Honours {@code -Parchipelago.docker.skip=true} (NOOP with a
+ * Honours {@code -PArchipelago.docker.skip=true} (NOOP with a
  * {@code [LIFECYCLE]} log line) so CI hosts without a docker daemon
  * can still configure the consumer module without breaking the
  * configuration phase.
  *
- * First consumer (planned, not yet wired):
- * {@code examples/pacific-atoll/dev-proxy/}. The plugin only
- * produces the image; dev-proxy's {@code mkcert.sh} + an external
- * {@code docker run} invocation (or a {@code docker-compose.yaml}
- * shim) handle the run half.
+ * First consumer: {@code examples/pacific-atoll/dev-proxy/}.
+ * The plugin only produces the image; dev-proxy's {@code mkcert.sh}
+ * + docker-compose + the {@code runDevProxy} / {@code stopDevProxy}
+ * tasks in its {@code build.gradle} handle the run half.
  */
 class DockerImagePlugin implements Plugin<Project> {
 
@@ -59,7 +75,7 @@ class DockerImagePlugin implements Plugin<Project> {
         ext.tag = project.version.toString()
         ext.buildContext = projectDir
 
-        // -PArchipelago.docker.skip=true flips ext.skip AFTER the
+        // -Parchipelago.docker.skip=true flips ext.skip AFTER the
         // user's closure has run; doLast reads ext.skip at
         // execution time so the override takes effect on the next
         // invocation.
@@ -93,6 +109,24 @@ class DockerImagePlugin implements Plugin<Project> {
                 ShellUtils.execute(cmd as String[], projectDir)
                 project.logger.lifecycle("dockerBuildImage: built ${ext.resolveImageRef()}.")
             }
+        }
+
+        // -------- assemble → dockerBuildImage -------------------------
+        // Wire `assemble` so `./gradlew assemble` (root or on this
+        // consumer) builds the image as part of the standard "build
+        // everything" task graph. Reuses an existing assemble task
+        // if any plugin registered it; otherwise registers a local
+        // empty one. See the class-level Javadoc for the rationale.
+        def existingAssemble = project.tasks.findByName('assemble')
+        def assembleTask = existingAssemble ?: project.tasks.register('assemble') {
+            group = 'build'
+            description = "Aggregates this consumer module's build artifacts. " +
+                "With `archipelago.docker-image`, also runs `dockerBuildImage`. " +
+                "Registered locally because applying `base` would collide with " +
+                "another plugin's `assemble` registration."
+        }
+        project.afterEvaluate {
+            assembleTask.configure { dependsOn 'dockerBuildImage' }
         }
     }
 
