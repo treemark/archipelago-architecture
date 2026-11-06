@@ -406,6 +406,85 @@ State-of-the-world carried into the next session:
   by the Vite SPA serving cached pre-fix bundles; debug
   cached-module behavior next session.
 
+### Act H.1: static-analysis pre-flight on the 8-step diagnostic (this turn)
+
+Read pass through every file named in the close-out's
+8-step diagnostic. Static analysis maps each step to a
+specific code-path hypothesis the live walkthrough can
+disambiguate. **No source edits this turn** — steps 2-8
+need live JVM / browser data not available in agent mode.
+
+**Static-confirmed facts** (verified on disk):
+
+- `reason: missing` ⇒ `'Authorization'` header absent.
+  JVM contract `core/spring/authentication/.../Authent
+  icationFilter.java:185-196` (`extractBearerToken`
+  returns null) + `AuthenticationEntryPoint.java:84-90`
+  (defaults to `REASON_MISSING` when no filter-side
+  reason recorded — the `ExceptionTranslationFilter`
+  pass-through-and-deny path). On the atoll-auth path:
+  `missing` ⇒ Bearer never reached the seashell BFF
+  (pre-flight fail), NOT a signature/content failure.
+  Disambiguate via BFF stdout for `recordReason(...)` at
+  filter line 155 — if absent, it was the
+  `ExceptionTranslationFilter` path + deny-by-default.
+- `reason: token_invalid` ⇒ header IS on the request
+  but verifier rejected. `mapVerificationException` in
+  `GoogleAuthenticationProvider` maps `expire`-message
+  ⇒ `token_expired`, else ⇒ `token_invalid`. Sub-causes
+  per static reading:
+  - **JWKS unreachable**: `TokenVerifier` failed to
+    fetch `www.googleapis.com/oauth2/v3/certs` (sub-
+    cause `IOException` in the verifier). Live: step 3
+    / step 8.
+  - **Issuer mismatch (post-#2 latent)**: IDEA
+    incremental rebuild could keep the pre-reorder
+    `.class` while source updated ⇒
+    `setIssuer(.get(0))` serves the old `"accounts.g
+    oogle.com"` literal. Live re-confirmation:
+    `./gradlew :core:spring:authentication:google:test`.
+  - **Audience mismatch**: both examples'
+    `application.yml`s pin the SAME OAuth client id
+    (`409252767812-c7vo1q1c1j241hr02j6igudks9b12bbv.
+    apps.googleusercontent.com`). NOT a hypothesis worth
+    retaining unless step 2's JWT-decode shows real
+    `aud` drift on the wire.
+- **Origin pinning on the wire is consistent**. Atoll
+  `examples/pacific-atoll/atoll-spring-service/src/
+  main/resources/application.yml:5-11` declares
+  `baseUrl: https://dev.archipelago-architecture.com
+  :8443/seashell/`. Seashell SPA `main.tsx:65`
+  allow-list `[APEX_ORIGIN]` matches. Sender derives
+  `effectiveOrigins` via `useIslands()`; postMessage
+  `targetOrigin` and receiver `event.origin` agree.
+- **Late-mount sender coverage in place**.
+  `usePostMessageSender.tsx`'s second Effect
+  (lines 168-216) attaches a `MutationObserver` to
+  `document.body` for the sign-in-then-navigate timing
+  gap — re-fires postMessage to inserted iframe.
+  Closure captures current token at observe-time (deps
+  include `token`). StrictMode dev double-mount causes
+  `observer.disconnect()` then re-attach on the second
+  pass; functional difference: zero — no iframe mounts
+  between the two passes.
+
+**Highest-likelihood remaining cause per static reading
+⇒ Step 7 (cache-bust)**. Previous close-out ran
+`./gradlew clean assemble` from root + IDEA restart of
+all 4 services and symptoms were unchanged. Browser HMR
+cache of old `usePostMessageSender` or `client.ts`
+bundles survives a server-side clean; only a hard
+refresh plus Vite HMR cache bust addresses it. Recommend
+running step 7 (incognito tab / hard-refresh) first —
+the live walkthrough closes in incognito ≈ the cause
+was Vite HMR-stale bundle state, not auth code.
+
+**Files touched this turn**: dev-log only. **No source
+edits.** Recommended next steps are unchanged from
+close-out follow-up #4 — this section narrows the
+search with static-analysis-derived sub-cause labels
+before the user runs each step.
+
 ## Recommended next steps
 
 - **Act G.3 follow-up #4 diagnostic pass** — at next
@@ -496,3 +575,4 @@ State-of-the-world carried into the next session:
 | `examples/pacific-atoll/atoll-react-ui/src/shell/usePostMessageSender.test.tsx` | 2026-11-05 16:25 | Act G.3 follow-up #3: 2 new vitest cases — (a) `emits Bearer to a fresh iframe inserted AFTER mount (late navigate)` reproduces the exact timing via `document.body.appendChild(iframe)` and asserts the postMessage shape + target origin; (b) `observer-side re-emit skips iframes outside the allow-list` pins the foreign-origin drop on the new observer path. Test count 9 → 11. |
 | `dev-log/authentication/atoll-integration-session-g-act2-seashell-spa-authentication-wiring.md` (Act G.3 follow-up #3 close-out) | 2026-11-05 16:26 | The §Summary "Act G.3 follow-up #3: late-iframe-mount Bearer re-emit (this turn)" paragraph + this row + the 2 preceding source-data rows. Seashell SPA vitest: 18/18. Pac-atoll SPA vitest: 11/11 (9 → 11). After this turn: restart both BFFs to load the prior framework reorder, walkthrough should close to `200` on both auth paths. |
 | `dev-log/authentication/atoll-integration-session-g-act2-seashell-spa-authentication-wiring.md` (Act G.3 follow-up #4 close-out) | 2026-11-05 16:35 | No code edits this turn. New §Summary "Act G.3 follow-up #4: live-walkthrough close-out (this turn)" paragraph + the replaced Recommended next steps (Act G.3 → 8-step Diagnostic pass + unchanged Session H) + this row. User re-tested live after `./gradlew clean assemble` from root + IDEA restart of all 4 services; symptoms unchanged (`reason: missing` on the atoll-auth path; `reason: token_invalid` on the seashell-direct-auth path). Next session runs the diagnostic pass _before_ applying any code change. |
+| `dev-log/authentication/atoll-integration-session-g-act2-seashell-spa-authentication-wiring.md` (Act H.1 static-analysis pre-flight) | 2026-11-05 16:50 | No source edits this turn. New §Summary "Act H.1: static-analysis pre-flight on the 8-step diagnostic (this turn)" paragraph (lines 409-486) + this row. Read-pass through every file named in the close-out's 8-step diagnostic; maps each step to a specific code-path hypothesis (JVM contract for `reason: missing`, `mapVerificationException` sub-causes for `token_invalid`, origin pinning consistency between atoll `application.yml:5-11` + seashell `main.tsx:65`, late-mount `MutationObserver` Effect coverage). Highest-likelihood remaining cause per static reading: Step 7 (incognito / hard-refresh cache-bust) — Vite HMR-stale `usePostMessageSender` or `client.ts` bundles survive `./gradlew clean assemble` + IDEA restart. Recommend Step 7 first before any code change. |

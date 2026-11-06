@@ -1,12 +1,9 @@
 package com.archipelago.core.authentication.google.config;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
-import org.junit.jupiter.api.Test;
+import org.junit.Assert;
+import org.junit.Test;
 
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertNotNull;
-import static org.junit.jupiter.api.Assertions.assertNull;
-import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
  * Unit tests for {@link GoogleAuthenticationConfigurationController}
@@ -29,13 +26,13 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * Test count and assertions are byte-for-byte identical to
  * the original; only the package + class references changed.
  */
-class GoogleAuthenticationConfigurationControllerTest {
+public class GoogleAuthenticationConfigurationControllerTest {
 
     private static final String TEST_CLIENT_ID =
         "test-client-id.apps.googleusercontent.com";
 
     @Test
-    void unboundEmitsGoogleClientIdNull() {
+    public void unboundEmitsGoogleClientIdNull() {
         // Empty-string default (matches the @Value annotation's
         // `:""` resolution when the property is missing).
         GoogleAuthenticationConfigurationController controller =
@@ -44,47 +41,47 @@ class GoogleAuthenticationConfigurationControllerTest {
         GoogleAuthenticationConfigurationResponse response =
             controller.config();
 
-        assertNotNull(response, "Response should always be a non-null record");
-        assertNull(response.googleClientId(),
-            "Empty @Value string should coerce to null in the response record");
+        Assert.assertNotNull( "Response should always be a non-null record",response);
+        Assert.assertNull("Empty @Value string should coerce to null in the response record",response.googleClientId()
+            );
     }
 
     @Test
-    void boundEmitsGoogleClientIdLiteral() {
+   public  void boundEmitsGoogleClientIdLiteral() {
         GoogleAuthenticationConfigurationController controller =
             new GoogleAuthenticationConfigurationController(TEST_CLIENT_ID);
 
         GoogleAuthenticationConfigurationResponse response =
             controller.config();
 
-        assertEquals(TEST_CLIENT_ID, response.googleClientId());
+        Assert.assertEquals(TEST_CLIENT_ID, response.googleClientId());
     }
 
     @Test
-    void explicitNullInputEmitsGoogleClientIdNull() {
+    public void explicitNullInputEmitsGoogleClientIdNull() {
         // Belt-and-braces: a consumer wiring the property to
         // a null string explicitly should also get null out.
         GoogleAuthenticationConfigurationController controller =
             new GoogleAuthenticationConfigurationController(null);
 
-        assertNull(controller.config().googleClientId());
+        Assert.assertNull(controller.config().googleClientId());
     }
 
     @Test
-    void jsonSerializationAbsentRendersJsonNull() throws Exception {
+    public void jsonSerializationAbsentRendersJsonNull() throws Exception {
         ObjectMapper mapper = new ObjectMapper();
         GoogleAuthenticationConfigurationResponse response =
             new GoogleAuthenticationConfigurationResponse(null);
 
         String json = mapper.writeValueAsString(response);
 
-        assertTrue(json.contains("\"googleClientId\":null"),
+        Assert.assertTrue(
             "JSON should explicitly emit null for unset client id, "
-                + "got: " + json);
+                + "got: " + json,json.contains("\"googleClientId\":null"));
     }
 
     @Test
-    void jsonRoundTripPreservesLiteral() throws Exception {
+    public void jsonRoundTripPreservesLiteral() throws Exception {
         ObjectMapper mapper = new ObjectMapper();
         GoogleAuthenticationConfigurationResponse source =
             new GoogleAuthenticationConfigurationResponse(TEST_CLIENT_ID);
@@ -95,10 +92,10 @@ class GoogleAuthenticationConfigurationControllerTest {
                 serialised,
                 GoogleAuthenticationConfigurationResponse.class);
 
-        assertEquals(TEST_CLIENT_ID, parsed.googleClientId());
-        assertTrue(serialised.contains(
-                "\"googleClientId\":\"" + TEST_CLIENT_ID + "\""),
+        Assert.assertEquals(TEST_CLIENT_ID, parsed.googleClientId());
+        Assert.assertTrue(
             "JSON should serialise the literal as a string field, "
-                + "got: " + serialised);
+                + "got: " + serialised,serialised.contains(
+                        "\"googleClientId\":\"" + TEST_CLIENT_ID + "\""));
     }
 }
