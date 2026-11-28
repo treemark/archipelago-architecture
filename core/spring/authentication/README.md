@@ -306,7 +306,7 @@ authorization:
 
 | Concern | Validated by |
 |---------|--------------|
-| Token signature | Provider-specific (e.g. `GoogleAuthenticationProvider` uses `com.google.auth.oauth2.TokenVerifier`) |
+| Token signature | Provider-specific (e.g. `GoogleAuthenticationProvider` is JDK-only on `Signature.getInstance("SHA256withRSA")` + `java.net.http.HttpClient` for the JWKS fetch + Jackson for parse — Act H.4 dropped Nimbus; see `core/spring/authentication/google/README.md`) |
 | Issuer (`iss`) | Each provider enforces its allowed issuers |
 | Expiry (`exp`) | Provider's verifier |
 | Audience (`aud`) | Provider-specific (only if configured) |

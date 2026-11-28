@@ -55,20 +55,14 @@ public record GoogleAuthenticationProperties(
 
     /**
      * Default issuer list. Google publishes two equivalent forms;
-     * we accept both. The order is load-bearing — the
-     * {@link GoogleAuthenticationProvider} constructor pins
-     * {@code .get(0)} into {@code TokenVerifier.Builder.setIssuer},
-     * which accepts exactly one string, so the FIRST entry is
-     * the verifier's expected issuer. The modern
+     * we accept both. Order is NOT load-bearing on the verifier
+     * path (Act H.4 JDK-only path iterates the allow-list); the
      * HTTPS-prefixed form sits first because current Google ID
-     * tokens carry {@code iss: "https://accounts.google.com"};
-     * the non-{@code https://} form is retained as a manual
-     * fallback re-checked after a successful signature
-     * verification. Reordering without verifying the resulting
-     * provider-side behavior is a regression risk;
-     * see the comment at {@code GoogleAuthenticationProvider}'s
-     * constructor and the integration-test ISSUER mirror at
-     * {@code PacificAtollSecurityIT}.
+     * tokens carry {@code iss: "https://accounts.google.com"} —
+     * the modern form is the primary, the non-{@code https://}
+     * form is retained for transition. Reordering is harmless
+     * on the verifier side; the integration-test ISSUER mirror at
+     * {@code PacificAtollSecurityIT} still uses the modern form.
      */
     public static final List<String> DEFAULT_ALLOWED_ISSUERS = List.of(
         "https://accounts.google.com",

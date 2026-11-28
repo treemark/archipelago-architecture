@@ -95,7 +95,20 @@ public class SeashellSecurityConfig {
                     // for the same endpoint (the BFF configures
                     // the whole chrome; client id is
                     // public-by-design, no secret is bound).
-                    "/api/auth/google/config"
+                    "/api/auth/google/config",
+                    // /error — Tomcat's ERROR dispatcher strips
+                    // the Authorization header (Servlet spec);
+                    // the security chain's re-run hits
+                    // AuthorizationFilter with an empty
+                    // SecurityContextHolder ⇒ deny at line 98
+                    // without this permit. Symptom: 500→403
+                    // in the live walkthrough 2026-11-06.
+                    // Aligned with the framework's deny-by-
+                    // default / permit-by-explicit-rule posture
+                    // (Route shape bullet above). Symmetric
+                    // with PacificAtollSecurityConfig per the
+                    // mirror rule.
+                    "/error"
                 ).permitAll()
                 .requestMatchers("/api/auth/**").authenticated()
                 .anyRequest().authenticated());

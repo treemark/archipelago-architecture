@@ -18,8 +18,10 @@ import static org.junit.Assert.fail;
  * Unit tests for {@link GoogleAuthenticationProvider#supports}
  * and the constructor's configuration validation. Full
  * cryptographic-path coverage of {@code verify} requires a real
- * {@code TokenVerifier} integration test (deferred to a
- * follow-up session); today the unit tests cover:
+ * JWK-source integration test (live {@code @googleapis JWKS}
+ * fetch — out-of-scope for unit tests; exercised instead by
+ * the downstream example ITs via the pinned-test-key seam);
+ * today the unit tests cover:
  *
  * <ul>
  *   <li>{@code supports} — cheap format check (positive and
@@ -31,9 +33,13 @@ import static org.junit.Assert.fail;
  *       framework's typed exception hierarchy.</li>
  * </ul>
  *
- * <p>The cryptographic path itself is exercised by Google's
- * own test suite (the {@code TokenVerifier} is
- * battle-tested); re-testing it here adds little value.
+ * <p>The cryptographic path itself is exercised by Nimbus
+ * JOSE+JWT's own test suite (RFC 7515-conformant); re-testing
+ * the parser here would duplicate that coverage. The
+ * downstream example ITs ({@code PacificAtollSecurityIT},
+ * {@code SeashellSecurityIT}) cover the post-Nimbus wire
+ * format end-to-end with a pinned test RSA key, replacing the
+ * prior `TokenVerifier`-based fixture (Act H.2 swap).
  *
  * <p>Uses JUnit 4 to match the rest of the framework's
  * {@code core/spring/*} test surface (verified against

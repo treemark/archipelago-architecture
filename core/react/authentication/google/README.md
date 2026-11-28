@@ -77,8 +77,9 @@ React wrapper around Google's `google.accounts.id.prompt`
 + `renderButton`). The GIS `accounts.id` flow returns
 `CredentialResponse { credential, select_by, clientId }`,
 where `credential` IS the JWT ID token — directly
-verifiable by the JVM-side
-`com.google.auth.oauth2.TokenVerifier`. This is the path
+verifiable by the JVM-side Nimbus JOSE+JWT
+`DefaultJWTProcessor` (Act H.2 swapped the prior
+`com.google.auth.oauth2.TokenVerifier`). This is the path
 the dev-log history had as design intent since Session B
 (`dev-log/authentication/atoll-integration-session-b-react-authentication-google.md`)
 but the original implementation mistakenly targeted the

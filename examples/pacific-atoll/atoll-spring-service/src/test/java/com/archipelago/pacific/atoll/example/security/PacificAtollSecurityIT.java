@@ -2,12 +2,11 @@ package com.archipelago.pacific.atoll.example.security;
 
 import com.archipelago.core.authentication.exception.InvalidTokenException;
 import com.archipelago.core.authentication.exception.TokenExpiredException;
+import com.archipelago.core.authentication.google.GoogleAuthenticationProperties;
+import com.archipelago.core.authentication.google.GoogleAuthenticationProvider;
 import com.archipelago.core.authentication.spi.AuthenticatedUser;
 import com.archipelago.core.authentication.spi.AuthenticationProvider;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.google.api.client.json.webtoken.JsonWebSignature;
-import com.google.api.client.json.webtoken.JsonWebToken;
-import com.google.auth.oauth2.TokenVerifier;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -25,6 +24,7 @@ import java.security.KeyPairGenerator;
 import java.security.PrivateKey;
 import java.security.PublicKey;
 import java.security.Signature;
+import java.security.interfaces.RSAPublicKey;
 import java.time.Instant;
 import java.util.Base64;
 import java.util.LinkedHashMap;
@@ -60,13 +60,18 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
  * {@code atoll-integration-session-I-google-auth-config-refactor.md}).
  *
  * <p>Real-JWKS seam: the test {@link AuthenticationProvider}
- * pins a test RSA public key via
- * {@link TokenVerifier.Builder#setPublicKey(PublicKey)} (1.39.0
- * public) — short-circuits the Google JWKS HTTPS round-trip but
- * runs the production cryptographic path (RSA + issuer + expiry).
- * Registered as {@code @Primary}, yields to the framework's
+ * pins a test RSA public key via Nimbus JOSE+JWT
+ * {@code RSAKey.Builder(...)} — short-circuits the Google
+ * JWKS HTTPS round-trip but runs the production cryptographic
+ * path (RSA + issuer + expiry). Registered as
+ * {@code @Primary}, yields to the framework's
  * {@code @ConditionalOnMissingBean(AuthenticationProvider.class)}
  * guard on the auto-configured {@code GoogleAuthenticationProvider}.
+ * Act H.2 swapped the verifier from
+ * {@code com.google.auth.oauth2.TokenVerifier} to Nimbus so
+ * the production code path and this fixture use identical
+ * RFC 7515 parsing — both halves accept URL-safe base64
+ * across all three JWT segments identically.
  *
  * <p>No Testcontainers — atoll BFF is non-data-owning (see
  * atoll-spring-service README §"Build wiring").
@@ -83,10 +88,11 @@ class PacificAtollSecurityIT {
     // bypassed the real provider so the order regression went
     // undetected in CI. Now matches the production verifier
     // primary so the IT's self-signed JWTs survive
-    // `TokenVerifier.Builder.setIssuer` exactly the way real
-    // Google tokens do. Pair with `GoogleAuthenticationProperties
-    // .DEFAULT_ALLOWED_ISSUERS` order changes per the comment
-    // at `GoogleAuthenticationProvider`'s constructor.
+    // `DefaultJWTProcessor#setExpectedIssuer` exactly the way
+    // real Google tokens do. Pair with
+    // `GoogleAuthenticationProperties.DEFAULT_ALLOWED_ISSUERS`
+    // order changes per the comment at
+    // `GoogleAuthenticationProvider`'s constructor.
     private static final String ISSUER = "https://accounts.google.com";
     private static final ObjectMapper MAPPER = new ObjectMapper();
 
@@ -279,98 +285,27 @@ class PacificAtollSecurityIT {
 // --- test AuthenticationProvider --------------------------------------
 
 
+    /**
+     * Act H.4: the test fixture delegates to the production
+     * {@link com.archipelago.core.authentication.google.GoogleAuthenticationProvider}
+     * constructed via its static-keys test seam
+     * ({@code forStaticKeysTest}). The fixture still mints the
+     * JWT itself with {@link java.security.Signature}'s
+     * {@code SHA256withRSA} so the same `kid` +
+     * {@code alg: RS256} signing input a real-Google token
+     * carries is exercised end-to-end on the framework's
+     * JDK-only verifier.
+     */
     @TestConfiguration
     static class MockAuthorizationConfig {
         @Bean
         @Primary
         AuthenticationProvider testGoogleAuthenticationProvider() {
-            return new TestGoogleAuthenticationProvider(testPublicKey, ISSUER);
-        }
-    }
-
-    /**
-     * Test fixture that reuses Google's {@link TokenVerifier}
-     * with a pinned public key. Production's
-     * {@code GoogleAuthenticationProvider} uses the same
-     * verifier with Google's published JWKS; the cryptographic
-     * path is identical — only the JWKS fetch is
-     * short-circuited. Same three-segment JWT shape check as
-     * {@code GoogleAuthenticationProvider.supports}, same
-     * typed-exception mapping in {@code verify}.
-     */
-    static final class TestGoogleAuthenticationProvider
-            implements AuthenticationProvider {
-
-        private final TokenVerifier verifier;
-
-        TestGoogleAuthenticationProvider(PublicKey publicKey, String issuer) {
-            try {
-                this.verifier = TokenVerifier.newBuilder()
-                    .setIssuer(issuer)
-                    .setPublicKey(publicKey)
-                    .build();
-            } catch (Exception e) {
-                throw new IllegalStateException(
-                    "Cannot construct test TokenVerifier", e);
-            }
-        }
-
-        @Override
-        public String providerId() { return "google"; }
-
-        @Override
-        public boolean supports(String token) {
-            if (token == null || token.isBlank()) return false;
-            int first = token.indexOf('.');
-            if (first <= 0) return false;
-            int second = token.indexOf('.', first + 1);
-            if (second <= first + 1) return false;
-            return token.indexOf('.', second + 1) < 0
-                && second < token.length() - 1;
-        }
-
-        @Override
-        public AuthenticatedUser verify(String token) {
-            if (!supports(token)) {
-                throw new InvalidTokenException(
-                    "Token is not a well-formed Google ID token");
-            }
-            JsonWebSignature signature;
-            try {
-                signature = verifier.verify(token);
-            } catch (TokenVerifier.VerificationException e) {
-                String msg = e.getMessage() == null
-                    ? "" : e.getMessage().toLowerCase();
-                if (msg.contains("expire")) {
-                    throw new TokenExpiredException(
-                        "Google ID token has expired", e);
-                }
-                throw new InvalidTokenException(
-                    "Google ID token verification failed", e);
-            }
-            JsonWebToken.Payload payload = signature.getPayload();
-            return new AuthenticatedUser(
-                payload.getSubject(),
-                "google",
-                (String) payload.get("email"),
-                asBoolean(payload.get("email_verified")),
-                (String) payload.get("name"),
-                (String) payload.get("picture"),
-                Map.of()
-            );
-        }
-
-        private static Boolean asBoolean(Object value) {
-            if (value instanceof Boolean b) return b;
-            if (value instanceof String s) {
-                if ("true".equalsIgnoreCase(s) || "1".equals(s)) {
-                    return Boolean.TRUE;
-                }
-                if ("false".equalsIgnoreCase(s) || "0".equals(s)) {
-                    return Boolean.FALSE;
-                }
-            }
-            return null;
+            GoogleAuthenticationProperties props =
+                new GoogleAuthenticationProperties(null, null);
+            return GoogleAuthenticationProvider.forStaticKeysTest(
+                props, java.util.Map.of(
+                    "it-test-key-1", (RSAPublicKey) testPublicKey));
         }
     }
 }

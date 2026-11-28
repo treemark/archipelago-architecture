@@ -71,7 +71,7 @@ nginx -c "$(pwd)/examples/pacific-atoll/dev-proxy/nginx.conf" -s stop
 | `https://dev.archipelago-architecture.com:8443/` | Pacific-atoll SPA | `http://localhost:5174` (Vite) |
 | `https://dev.archipelago-architecture.com:8443/api/*` | Pacific-atoll BFF | `http://localhost:8090` (Spring) |
 | `https://dev.archipelago-architecture.com:8443/seashell/*` | Seashell SPA (same-origin iframe mount) | `http://localhost:5173` (Vite; `base: '/seashell/'` in `examples/seashell-island/react-ui/vite.config.ts`) |
-| `https://dev.archipelago-architecture.com:8443/seashell/api/*` | Seashell BFF (reserved for Session G+) | `http://localhost:8080` (Spring) |
+| `https://dev.archipelago-architecture.com:8443/seashell/api/*` | Seashell BFF (URI-rewrite strips `/seashell/api/` → upstream `/api/...`) | `http://localhost:8080` (Spring; controllers at `/api/hello`, `/api/seashell`, `/api/auth/...` per `SeashellSecurityConfig`) |
 
 The atoll SPA's `<IslandMount>` iframe src is now
 `https://dev.archipelago-architecture.com:8443/seashell/`

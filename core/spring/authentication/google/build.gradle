@@ -24,14 +24,16 @@
 //     are NOT re-declared — they are transitively `api` from
 //     `:core:spring:authentication` (verified by running
 //     `./gradlew :core:spring:authentication:dependencies`).
-//   * `google-auth-library-oauth2-http` is declared `api`
-//     because `GoogleAuthenticationProvider` is a public class
-//     whose constructor signature is part of the contract for
-//     consumers who subclass it (e.g. to add custom claim
-//     mapping). Consumers that want to provide a different
-//     Google verification library (e.g. Nimbus JOSE+JWT for
-//     finer-grained control) should be able to do so without
-//     re-declaring the dep here.
+//   * **No third-party JWT library.** The
+//     `GoogleAuthenticationProvider` (Act H.4) is a JDK-only
+//     verifier built on `java.security.Signature` +
+//     `java.net.http.HttpClient` +
+//     `com.fasterxml.jackson.databind.ObjectMapper` (Jackson
+//     comes transitively from `:core:spring:web`'s
+//     `spring-boot-starter-web`). No `nimbus-jose-jwt` (Act
+//     H.2) and no `com.google.auth:google-auth-library-oauth2-http`
+//     (Act H.0); see the H.2 + H.4 entries in
+//     dev-log/authentication/atoll-integration-session-g-act2-...md.
 //   * **No flyway, no JDBC driver, no Testcontainers, no RBAC
 //     deps** — this is a provider-specific leaf lib, not a
 //     service. The consuming service picks its own persistence
@@ -49,12 +51,11 @@
 //
 // Versioning:
 //   * spring-boot.version comes from gradle.properties.
-//   * google-auth-library-oauth2-http is pinned to a known-good
-//     version; bump via this `build.gradle` (no Gradle property
-//     because the lib has no transitive fanout that needs to
-//     stay in sync with other deps — same precedent as
-//     `com.fasterxml.uuid:java-uuid-generator:5.1.0` in
-//     `core/spring/jpa/build.gradle`).
+//   * No version pins to bump here — this module is JDK-only
+//     since Act H.4 (dropped Nimbus). Bumping the JDK target
+//     in `gradle.properties` is the corresponding dependency
+//     surface; the consuming build picks it up via the
+//     `archipelago.spring-lib` plugin family.
 
 plugins {
     id 'archipelago.spring-lib'
@@ -65,13 +66,6 @@ description = 'core-spring-authentication-google — Google ID-token validator (
 dependencies {
     // Framework's auth aggregator. `api` scope — see dep policy.
     api project(':core:spring:authentication')
-
-    // Google ID-token signature verification. Google publishes
-    // JWKS at https://www.googleapis.com/oauth2/v3/certs; this
-    // lib caches + rotates via `TokenVerifier`. `api` scope —
-    // `GoogleAuthenticationProvider` is part of the framework
-    // contract for consumers who subclass it.
-    api 'com.google.auth:google-auth-library-oauth2-http:1.39.0'
 
     // Test scope.
     testImplementation 'org.mockito:mockito-core:5.14.2'

@@ -155,7 +155,20 @@ public class PacificAtollSecurityConfig {
                     // exists; the manifest payload carries no
                     // caller data, so permitAll is the correct
                     // posture. See the matching <li> bullet above.
-                    "/api/atoll/remotes"
+                    "/api/atoll/remotes",
+                    // /error — Tomcat's ERROR dispatcher strips
+                    // the Authorization header (Servlet spec);
+                    // the security chain's re-run hits
+                    // AuthorizationFilter with an empty
+                    // SecurityContextHolder ⇒ deny at line 98
+                    // without this permit. Symptom: 500→403
+                    // in the live walkthrough 2026-11-06.
+                    // Aligned with the framework's deny-by-
+                    // default / permit-by-explicit-rule posture
+                    // (Route shape bullet above). Symmetric
+                    // with SeashellSecurityConfig per the
+                    // mirror rule.
+                    "/error"
                 ).permitAll()
                 .requestMatchers("/api/auth/**").authenticated()
                 .anyRequest().authenticated());
