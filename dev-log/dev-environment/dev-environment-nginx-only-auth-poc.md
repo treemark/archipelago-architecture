@@ -377,11 +377,26 @@ Not yet diagnosed. Hypotheses, in order:
    React: `useState` null). Check the console.
 5. `/api/atoll/remotes` manifest content (`baseUrl` / `pathPrefix`).
 
+### Session 3 — blank-iframe root cause + fix
+
+Server side ruled out via curl: `/api/atoll/remotes`, `/seashell/`
+(no frame headers; nginx serves it), and
+`/seashell/api/auth/google/config` all 200. Browser console showed an
+empty-message react-router invariant (`useRoutes` outside a Router) from
+`<AtollIslandsRouter>`. Cause: duplicate `react-router-dom` copies (app
+vs symlinked `core/react/atoll` `node_modules`), so the Router context
+was invisible to the lib (constraint 3, dual-package). Fix:
+`resolve.dedupe` for `react`, `react-dom`, `react-router-dom` in the
+atoll `vite.config.ts` (listing `react-router` breaks the build:
+unresolvable from react-router-dom's pnpm dir). Rebuilt: `createContext`
+count 18 → 12. **Browser re-test pending** (reload, click Seashell).
+
+
 ### Recommended next steps
 
-- **Diagnose the blank iframe page** (DevTools: console errors;
-  Network for `/seashell/` and `/api/atoll/remotes`; iframe `src`;
-  response headers). Start with the hypotheses above.
+- **Re-test in browser** (session 3 dedupe fix): reload, click Seashell,
+  expect the iframe to render. Consider moving react/react-router-dom to
+  `peerDependencies` of `core/react/atoll` (structural fix).
 - Then complete P4: Bearer round-trip atoll to iframe
   (`<BearerForwarder>` to `<BearerMessageReceiver>`); expect
   `/seashell/api/hello` 200 inside the iframe.
@@ -422,3 +437,5 @@ Not yet diagnosed. Hypotheses, in order:
 | `examples/pacific-atoll/dev-proxy/README.md` | 2026-12-01 23:17 | URL table: no rewrite. |
 | `dev-log/dev-environment/dev-environment-nginx-only-auth-poc.md` | 2026-12-01 23:20 | Current state, open blank-iframe bug + hypotheses, rewritten next steps. |
 | `dev-log/dev-environment/README.md` | 2026-12-01 23:20 | Chronology: session 2 entry. |
+| `examples/pacific-atoll/atoll-react-ui/vite.config.ts` | 2026-12-01 23:50 | `resolve.dedupe` (react, react-dom, react-router-dom) to fix blank iframe. |
+| `dev-log/dev-environment/dev-environment-nginx-only-auth-poc.md` | 2026-12-01 23:52 | Session 3 summary. |

@@ -37,6 +37,10 @@ and what each layer is responsible for.
   `/seashell/api` via context-path). Direct seashell sign-in + Hello
   works. **Open:** blank page when opening Seashell from the atoll
   iframe.
+- Session 3 (same file, act): blank iframe traced to duplicate
+  `react-router-dom` (Router context lost in `core/react/atoll`);
+  fixed with Vite `resolve.dedupe`. Browser re-test pending.
+
 
 ## Conventions
 

@@ -95,6 +95,16 @@ export default defineConfig({
         port: 4173,
         host: '127.0.0.1',
     },
+    // One copy of React + react-router across the app and the
+    // symlinked core/react/atoll lib; otherwise the Router context
+    // is duplicated and <AtollIslandsRouter> throws (blank page).
+    resolve: {
+        dedupe: [
+            'react',
+            'react-dom',
+            'react-router-dom',
+        ],
+    },
     build: {
         target: 'es2022',
         // Static bundle served by dev-proxy nginx (bind-mounted).
