@@ -27,7 +27,7 @@ const OTHER_ORIGIN = 'http://localhost:9000';
  * we dispatch ourselves.
  */
 function stubParent(): Window {
-    const parent = {} as Window;
+    const parent = { postMessage: vi.fn() } as unknown as Window;
     Object.defineProperty(window, 'parent', {
         configurable: true,
         value: parent,
@@ -205,5 +205,25 @@ describe('usePostMessageReceiver', () => {
         render(<BearerMessageReceiver allowedOrigins={[]} />);
         postToWindow(parent, PARENT_ORIGIN, bearerMessage('x'));
         expect(getBearer()).toBeNull();
+    });
+    it('asks the parent for the Bearer on mount (pull handshake)', () => {
+        const parent = stubParent();
+        const postMessage = vi.fn();
+        (parent as unknown as { postMessage: unknown }).postMessage =
+            postMessage;
+        render(<BearerMessageReceiver allowedOrigins={[PARENT_ORIGIN]} />);
+        expect(postMessage).toHaveBeenCalledWith(
+            { type: 'archipelago:auth:bearer-request' },
+            PARENT_ORIGIN,
+        );
+    });
+
+    it('does not send a request with an empty allow-list', () => {
+        const parent = stubParent();
+        const postMessage = vi.fn();
+        (parent as unknown as { postMessage: unknown }).postMessage =
+            postMessage;
+        render(<BearerMessageReceiver allowedOrigins={[]} />);
+        expect(postMessage).not.toHaveBeenCalled();
     });
 });

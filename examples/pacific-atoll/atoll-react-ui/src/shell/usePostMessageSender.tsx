@@ -23,6 +23,7 @@ import * as React from 'react';
 import { useBearerToken } from 'archipelago-architecture-core-react-authentication';
 import {
     BEARER_MESSAGE_TYPE,
+    BEARER_REQUEST_MESSAGE_TYPE,
     type AuthBearerMessage,
 } from 'archipelago-architecture-core-react-authentication';
 import { useIslands } from 'archipelago-architecture-core-react-atoll';
@@ -165,6 +166,49 @@ export function usePostMessageSender(
     // `dev-log/authentication/atoll-integration-session-g-act2-
     // seashell-spa-authentication-wiring.md` for the timing
     // analysis and the architectural decision.
+    // Pull handshake: an island that booted after our push
+    // asks for the current Bearer. Reply only to an iframe
+    // whose contentWindow is the event source and whose
+    // origin is allow-listed. The ref keeps the reply fresh.
+    const tokenRef = React.useRef<string | null>(token);
+    tokenRef.current = token;
+    React.useEffect(() => {
+        if (typeof window === 'undefined') {
+            return;
+        }
+        if (effectiveOrigins.length === 0) {
+            return;
+        }
+        const handler = (event: MessageEvent): void => {
+            const data = event.data as { type?: unknown } | null;
+            if (
+                typeof data !== 'object' ||
+                data === null ||
+                data.type !== BEARER_REQUEST_MESSAGE_TYPE
+            ) {
+                return;
+            }
+            if (!effectiveOrigins.includes(event.origin)) {
+                return;
+            }
+            const frames = document.querySelectorAll('iframe');
+            const known = Array.from(frames).some(
+                (f) => f.contentWindow === event.source,
+            );
+            if (!known || !event.source) {
+                return;
+            }
+            const reply: AuthBearerMessage = {
+                type: BEARER_MESSAGE_TYPE,
+                token: tokenRef.current,
+                issuedAt: Date.now(),
+            };
+            (event.source as Window).postMessage(reply, event.origin);
+        };
+        window.addEventListener('message', handler);
+        return () => window.removeEventListener('message', handler);
+    }, [effectiveOrigins]);
+
     React.useEffect(() => {
         if (typeof document === 'undefined') {
             return;

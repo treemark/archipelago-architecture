@@ -81,6 +81,19 @@ short-circuits the loop when the bearer is unchanged
 since the last emit. Sign-out still re-emits with
 `token: null` because the value differs.
 
+## Pull handshake (race fix)
+
+The push can arrive before the island SPA registers its
+listener (the iframe loads before the SPA boots), and the
+sender's idempotency guard never re-sends. So after
+registering its listener, a framed receiver posts
+`{ type: 'archipelago:auth:bearer-request' }`
+(`BEARER_REQUEST_MESSAGE_TYPE`) to `window.parent`, once per
+allow-listed origin. The sender replies with the current
+Bearer only if `event.origin` is allow-listed and
+`event.source` is the `contentWindow` of a descendant
+iframe.
+
 ## Receiver (island side)
 
 The island-side half lives in

@@ -45,7 +45,9 @@ export type { MePanelProps } from './MePanel';
 // `documentation/architecture/auth-bearer-across-iframe.md`.
 export {
     BEARER_MESSAGE_TYPE,
+    BEARER_REQUEST_MESSAGE_TYPE,
     type AuthBearerMessage,
+    type AuthBearerRequestMessage,
     type BearerReceiverProps,
     usePostMessageReceiver,
     BearerMessageReceiver,

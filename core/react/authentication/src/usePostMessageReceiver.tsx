@@ -61,6 +61,14 @@ export interface AuthBearerMessage {
     issuedAt: number;
 }
 
+/** Island → atoll request: "send me the current Bearer". */
+export const BEARER_REQUEST_MESSAGE_TYPE =
+    'archipelago:auth:bearer-request' as const;
+
+export interface AuthBearerRequestMessage {
+    type: typeof BEARER_REQUEST_MESSAGE_TYPE;
+}
+
 export interface BearerReceiverProps {
     /**
      * Origin allow-list. Messages whose `event.origin`
@@ -153,6 +161,21 @@ export function usePostMessageReceiver(
             setBearer(candidate.token);
         };
         window.addEventListener('message', handler);
+        // Pull handshake: the atoll's push can land before this
+        // listener exists (iframe loads before the SPA boots),
+        // so ask the parent to re-send. Framed + explicit
+        // origins only; never '*'.
+        if (
+            window.parent !== window.self &&
+            options.allowedOrigins.length > 0
+        ) {
+            const request: AuthBearerRequestMessage = {
+                type: BEARER_REQUEST_MESSAGE_TYPE,
+            };
+            for (const origin of options.allowedOrigins) {
+                window.parent.postMessage(request, origin);
+            }
+        }
         return () => {
             window.removeEventListener('message', handler);
         };

@@ -397,4 +397,57 @@ describe('usePostMessageSender', () => {
         // No postMessage to a non-allow-listed origin.
         expect(postMessageMock).not.toHaveBeenCalled();
     });
+
+    function requestFrom(source: unknown, origin: string): void {
+        const event = new MessageEvent('message', {
+            data: { type: 'archipelago:auth:bearer-request' },
+            origin,
+        });
+        Object.defineProperty(event, 'source', { value: source });
+        window.dispatchEvent(event);
+    }
+
+    test('replies to a bearer-request from an allow-listed iframe', async () => {
+        const iframe = buildIframe('http://localhost:5173/');
+        querySelectorSpy.mockReturnValue([
+            iframe,
+        ] as unknown as NodeListOf<HTMLIFrameElement>);
+        act(() => {
+            setModuleBearer('pull-token');
+        });
+        render(
+            <BearerForwarder allowedOrigins={['http://localhost:5173']} />,
+        );
+        await waitFor(() => {
+            expect(postMessageMock).toHaveBeenCalledTimes(1);
+        });
+        postMessageMock.mockClear();
+        requestFrom(iframe.contentWindow, 'http://localhost:5173');
+        expect(postMessageMock).toHaveBeenCalledTimes(1);
+        expect(postMessageMock.mock.calls[0][0]).toMatchObject({
+            type: BEARER_MESSAGE_TYPE,
+            token: 'pull-token',
+        });
+        expect(postMessageMock.mock.calls[0][1]).toBe('http://localhost:5173');
+    });
+
+    test('ignores a bearer-request from a non-allow-listed origin or unknown source', async () => {
+        const iframe = buildIframe('http://localhost:5173/');
+        querySelectorSpy.mockReturnValue([
+            iframe,
+        ] as unknown as NodeListOf<HTMLIFrameElement>);
+        act(() => {
+            setModuleBearer('pull-token');
+        });
+        render(
+            <BearerForwarder allowedOrigins={['http://localhost:5173']} />,
+        );
+        await waitFor(() => {
+            expect(postMessageMock).toHaveBeenCalledTimes(1);
+        });
+        postMessageMock.mockClear();
+        requestFrom(iframe.contentWindow, 'http://evil.example');
+        requestFrom({ postMessage: postMessageMock }, 'http://localhost:5173');
+        expect(postMessageMock).not.toHaveBeenCalled();
+    });
 });
