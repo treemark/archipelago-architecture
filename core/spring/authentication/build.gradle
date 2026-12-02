@@ -4,8 +4,11 @@
 // Owns the SPI every authentication provider implements
 // (AuthenticationProvider, AuthenticatedUser), the Spring Security
 // wiring (AuthenticationFilter, AuthenticationEntryPoint,
-// AuthPrincipalAuthentication), and the typed exception
-// hierarchy. Knows about identity, not authorization.
+// AuthPrincipalAuthentication), the typed exception hierarchy, and
+// (Session C of `dev-log/authentication/authentication-atoll-integration-plan.md`)
+// the auto-configured `GET /api/auth/me` endpoint that exposes the
+// verified principal to the SPA's chrome. Knows about identity, not
+// authorization.
 //
 // Provider-specific implementations (Google, Microsoft, Auth0,
 // Cognito, ...) live in sibling modules under
@@ -29,9 +32,24 @@
 //     servlet container at runtime; shipping it in
 //     `implementation` would double-publish it on the runtime
 //     classpath).
-//   * **No Google deps, no RBAC deps, no JPA deps, no web deps
-//     beyond the servlet API.** This module is the
-//     provider-agnostic core; provider specifics live in
+//   * `:core:spring:web` is declared `api` (Session C) because
+//     `MeController` is a `@RestController` part of the framework
+//     contract — every consumer of `:authentication` (or the
+//     `:google` sibling that transitively pulls the aggregator)
+//     gets the `GET /api/auth/me` endpoint automatically. The web
+//     lib transitively brings `spring-boot-starter-web` +
+//     `springdoc-openapi-starter-webmvc-ui`, the latter being
+//     required by the Session-3 plan's RFC #4 — confirm
+//     `/api/auth/me` shows up in the static OpenAPI output
+//     under the `auth` tag (the consumer-side
+//     `controllerPackages` list must include
+//     `com.archipelago.core.authentication.security` to pick up
+//     this module's controller; documented in the README).
+//     Mirrors the `:core:spring:atoll` precedent, which also
+//     pulls `:core:spring:web` at `api` scope for its
+//     `AtollRemotesController`.
+//   * **No Google deps, no RBAC deps, no JPA deps.** This module
+//     is the provider-agnostic core; provider specifics live in
 //     sibling modules.
 //   * **Authentication ≠ authorization.** This lib ships the SPI
 //     seam (`AuthenticationProvider`, `AuthenticatedUser`) but
@@ -48,7 +66,7 @@ plugins {
     id 'archipelago.spring-lib'
 }
 
-description = 'core-spring-authentication — provider-agnostic authentication contracts (SPI, filter, entry point, typed exceptions)'
+description = 'core-spring-authentication — provider-agnostic authentication contracts (SPI, filter, entry point, typed exceptions, MeController)'
 
 dependencies {
     def springBootVersion = project.findProperty('spring-boot.version')
@@ -56,7 +74,19 @@ dependencies {
     // Spring Security. `api` scope — see dependency policy above.
     api "org.springframework.boot:spring-boot-starter-security:${springBootVersion}"
 
+    // Web framework. `api` scope — see dependency policy above.
+    // Brings `spring-boot-starter-web` + springdoc (for the
+    // static OpenAPI emission) transitively. Both are required
+    // by the Session-C `MeController`.
+    api project(":core:spring:web")
+
     // Jakarta Servlet API. `compileOnly` — provided at runtime
     // by the servlet container.
     compileOnly 'jakarta.servlet:jakarta.servlet-api:6.0.0'
+
+    // Test scope.
+    testImplementation "org.springframework.boot:spring-boot-starter-test:${springBootVersion}"
+    testImplementation "org.springframework.boot:spring-boot-test-autoconfigure:${springBootVersion}"
+    testImplementation "org.springframework:spring-test:${springBootVersion}"
+    testImplementation 'jakarta.servlet:jakarta.servlet-api:6.0.0'
 }

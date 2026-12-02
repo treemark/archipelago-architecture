@@ -22,6 +22,21 @@
 //     running them on the same port would either fail
 //     with EADDRINUSE or, worse, silently re-route
 //     pacific-atoll's SPA to seashell-island's app).
+//   - server.allowedHosts: ['dev.archipelago-architecture.com']
+//     — Step 6-C. Step 6's nginx
+//     (`examples/pacific-atoll/dev-proxy/`) forwards
+//     `Host: dev.archipelago-architecture.com` to this
+//     Vite on `:5174`. With `server.host: '127.0.0.1'`
+//     set explicitly Vite engages its host-allow-list
+//     and only loopback names pass by default; the
+//     real-subdomain `Host` header triggers the
+//     "Blocked request. This host … is not allowed."
+//     page without this entry. Seashell gets the same
+//     edit in its `vite.config.ts`. Loopback access
+//     (`http://127.0.0.1:5174/`) is unaffected —
+//     loopback names are always allowed. See
+//     `dev-log/authentication/atoll-integration-step6-dev-hostname-via-nginx-and-hosts-file.md`
+//     §"Step 6-C".
 //   - server.proxy['/api']: 'http://localhost:8090' —
 //     the BFF. The pacific-atoll BFF is on 8090 (one off
 //     seashell-island's 8080) per the same reason.
@@ -64,6 +79,11 @@ export default defineConfig({
         port: 5174,
         host: '127.0.0.1',
         cors: true,
+        // Step 6-C. See header for rationale. nginx
+        // fronts `Host: dev.archipelago-architecture.com`
+        // → this Vite on :5174; loopback-only default
+        // would block.
+        allowedHosts: ['dev.archipelago-architecture.com'],
         proxy: {
             '/api': {
                 target: 'http://localhost:8090',
@@ -75,8 +95,21 @@ export default defineConfig({
         port: 4173,
         host: '127.0.0.1',
     },
+    // One copy of React + react-router across the app and the
+    // symlinked core/react/atoll lib; otherwise the Router context
+    // is duplicated and <AtollIslandsRouter> throws (blank page).
+    resolve: {
+        dedupe: [
+            'react',
+            'react-dom',
+            'react-router-dom',
+        ],
+    },
     build: {
         target: 'es2022',
+        // Static bundle served by dev-proxy nginx (bind-mounted).
+        // `./gradlew assemble` → pnpmBuild → `pnpm run build`.
+        outDir: 'dist-spa',
     },
     // Pre-bundle is bounded to the host's first-party
     // deps (see header Session-G paragraph for the

@@ -25,8 +25,26 @@ plugins {
 // self-documentation. See
 // dev-log/openapi-hello-base-approach.md Session 16 and
 // dev-log/openapi-static-gen-session-17-pickup.md Sessions 17-19.
+// Session G Act 1: include the framework's auth aggregator so the
+// auto-configured MeController (from :core:spring:authentication)
+// appears in the emitted spec. Mirrors pac-atoll's analogous Session D
+// extension at examples/pacific-atoll/atoll-spring-service/build.gradle.
 staticOpenApi {
-    controllerPackages = ['com.archipelago.seashell.example']
+    controllerPackages = [
+        'com.archipelago.seashell.example',
+        // Session G Act 1: include the framework's auth aggregator so the
+        // auto-configured MeController (from :core:spring:authentication)
+        // appears in the emitted spec. Mirrors pac-atoll's analogous Session D
+        // extension at examples/pacific-atoll/atoll-spring-service/build.gradle.
+        'com.archipelago.core.authentication.security',
+        // Session I: '/api/auth/google/config' lives in
+        // :core:spring:authentication:google (migrated from
+        // :core:spring:atoll; see
+        // dev-log/authentication/atoll-integration-session-I-google-auth-config-refactor.md).
+        // Both pac-atoll and seashell BFFs consume the same
+        // provider-lifted endpoint.
+        'com.archipelago.core.authentication.google'
+    ]
 }
 
 
@@ -60,6 +78,17 @@ dependencies {
     // envelopes. Depends on :core:spring (for the Versioned marker) —
     // not on :core:spring:jpa.
     implementation project(':core:spring:form')
+    // Session G Act 1: framework's authentication aggregator + first
+    // provider sibling (mirror of pac-atoll Session D — see
+    // dev-log/authentication/atoll-integration-session-g-act1-...md).
+    // :authentication ships the SPI + filter + entry point + typed
+    // exceptions + auto-configured GET /api/auth/me; :google activates
+    // GoogleAuthenticationProvider via
+    // @ConditionalOnMissingBean(AuthenticationProvider.class). Java code
+    // here imports only from the SPI module per the consumer-isolation
+    // principle (fundamentals.md line 91–122).
+    api project(":core:spring:authentication")
+    api project(":core:spring:authentication:google")
     // Flyway 10 (shipped with Spring Boot 3.4) split database support into a
     // separate artifact per vendor. flyway-core comes transitively from
     // :core:spring:jpa; only the vendor module stays in the consumer.

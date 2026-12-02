@@ -65,6 +65,68 @@ and N (Pass C) of the data-driven shell extraction plan
 landed 2026-10-19; the iframe-mount + BFF-manifest
 coupling is the result.
 
+**Session D of
+[`dev-log/authentication/authentication-atoll-integration-plan.md`](../../dev-log/authentication/authentication-atoll-integration-plan.md)
+landed 2026-10-29:** the atoll BFF pulls in
+`:core:spring:authentication` + `:core:spring:authentication:google`,
+auto-wires the framework's `AuthenticationFilter` ahead of
+Spring Security's default chain, exposes
+`GET /api/auth/me`, and gates every `/api/**` route on
+`authenticated()`. New dev-log entry:
+[`atoll-integration-session-d-pacific-atoll-bff-authentication-wiring.md`](../../dev-log/authentication/atoll-integration-session-d-pacific-atoll-bff-authentication-wiring.md).
+IT `PacificAtollSecurityIT` passes 6 cases against the
+production cryptographic path (test RSA keypair + pinned
+public key via `com.google.auth.oauth2.TokenVerifier.Builder#setPublicKey`).
+
+**Session E of the same atoll-integration plan landed
+2026-10-29:** the SPA mounts `<GoogleAuthProvider>` under a
+boot-time `GET /api/atoll/config` resolution of the BFF's
+`googleClientId`, replaces the `<span className="atoll-signin-slot">`
+placeholder with a real `<Slot>` driving `<GoogleSignInButton>`
++ `<MePanel>`, and runs the atoll-side half of the
+Bearer-across-iframe protocol via a new
+`shell/usePostMessageSender.tsx` hook (whose
+`<BearerForwarder>` keeps `main.tsx` minimal). The BFF
+gained `GET /api/atoll/config` from
+`:core:spring:atoll` (3-line `config` package addition +
+allow-list entry in `PacificAtollSecurityConfig`).
+[`atoll-integration-session-e-pacific-atoll-spa-authentication-wiring.md`](../../dev-log/authentication/atoll-integration-session-e-pacific-atoll-spa-authentication-wiring.md).
+
+**Session I landed 2026-11-05 — google-auth-config refactor:**
+the chrome-config endpoint moves from `:core:spring:atoll`'s
+`config` package (3 classes — `AtollConfig{Response,Controller,
+AutoConfiguration}`) to `:core:spring:authentication:google`'s
+new `config` package (renamed `GoogleAuthenticationConfiguration{Response,
+Controller,AutoConfiguration}`) under the path
+`GET /api/auth/google/config`. Same JSON payload
+(`googleClientId`), same `permitAll()` allow-list entry,
+but the URL changes. The SPA consumes the same value via
+the new typed wrapper (`<GoogleAuthProvider>` boot
+resolution now imports through
+`archipelago-architecture-core-react-authentication-google`).
+[`atoll-integration-session-I-google-auth-config-refactor.md`](../../dev-log/authentication/atoll-integration-session-I-google-auth-config-refactor.md).
+
+**Session F of
+[`dev-log/authentication/authentication-atoll-integration-plan.md`](../../dev-log/authentication/authentication-atoll-integration-plan.md)
+landed 2026-10-30:** the Bearer-across-iframe protocol is
+formalised. `<BearerForwarder>` (the atoll-side sender)
+auto-derives its origin allow-list from the BFF's
+`/api/atoll/remotes` manifest via `useIslands()` (no more
+`allowedOrigins={[]}` no-op in `main.tsx`), the wire-format
+types `BEARER_MESSAGE_TYPE` + `AuthBearerMessage` are
+single-source import from
+`archipelago-architecture-core-react-authentication`, and
+the island-side receiver (`<BearerMessageReceiver>` +
+`usePostMessageReceiver`) lands in the same lib with
+11 Vitest cases. New dev-log entry:
+[`atoll-integration-session-f-bearer-across-iframe-protocol.md`](../../dev-log/authentication/atoll-integration-session-f-bearer-across-iframe-protocol.md).
+SPA Vitest suite (9 cases: 9 `usePostMessageSender`) passes via
+`./gradlew :examples:pacific-atoll:atoll-react-ui:test`.
+Auth-lib suite (38 cases total: 7 AuthContext + 3 Slot +
+8 google-jwt + 9 google provider + 11 receiver) passes
+via `./gradlew :core:react:authentication:pnpmTest`.
+`assemble` (tsc + Vite build) passes for both.
+
 Subsequent sessions layer on the real concerns:
 
 - ~~Session 2: `core/react/routing/` library~~ (landed)
@@ -73,7 +135,9 @@ Subsequent sessions layer on the real concerns:
 - ~~Session C of the prior chain: BFF-discovery consolidation~~ (landed Sessions C → M → N)
 - Session 5: `core/spring/atoll/` library
 - Session 7: BFF consumes the BFF libraries
-- Session 8: `core/spring/authentication` exposes `/api/auth/**`
+- ~~Session D (auth-on-the-shell): `:core:spring:authentication` exposes `/api/auth/**` (this session; lands the SecurityFilterChain + IT)~~ (landed)
+- ~~Session E: `core:react:authentication:google` integration — the SPA-side wrapper (this session; lands `<GoogleAuthProvider>` + `<Slot>` + `<MePanel>` + `usePostMessageSender` + the BFF's `GET /api/atoll/config`)~~ (landed; **Session I superseded** the BFF endpoint path to `GET /api/auth/google/config` and migrated the controller from `:core:spring:atoll` to `:core:spring:authentication:google` — see Session I bullet above for the migration narrative)
+- ~~Session F: Bearer-across-iframe protocol — receiver stub in `:core:react:authentication` + sender provenance from `/api/atoll/remotes` manifest + protocol doc~~ (landed)
 
 ## Running locally
 
@@ -89,6 +153,21 @@ Subsequent sessions layer on the real concerns:
 # Full island build
 ./gradlew :examples:pacific-atoll:build
 ```
+
+> **Real-hostname / real-HTTPS (Step 6).** Google OAuth's
+> modern Auth Platform rejects loopback origins at its
+> `/auth/branding` consent-screen domain-sync step; the
+> standard dev escape is a real subdomain served over
+> HTTPS. The sibling module
+> [`dev-proxy/README.md`](dev-proxy/README.md) owns the
+> TLS-terminating nginx + mkcert + `/etc/hosts` bring-up —
+> one-time setup. After nginx is up, the SPA is at
+> `https://dev.archipelago-architecture.com:8443/`,
+> seashell-island (iframe-mounted by the atoll SPA via
+> `<IslandMount>`) is at
+> `https://dev.archipelago-architecture.com:8443/seashell/`
+> — same-origin path-based dispatch; only one OAuth JS
+> origin + one `/etc/hosts` line is required.
 
 > **Note on port allocation.** Pacific-atoll uses
 > **5174** (SPA) and **8090** (BFF) — one off

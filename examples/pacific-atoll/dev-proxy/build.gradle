@@ -1,0 +1,72 @@
+// examples/pacific-atoll/dev-proxy/build.gradle
+//
+// dev-proxy TLS reverse-proxy subproject. Owned by
+// dev-log/docker-build-plugin/docker-image-plugin-plan.md +
+// dev-log/docker-build-plugin/docker-image-plugin-dev-proxy-wiring.md.
+//
+// `archipelago.docker-image` produces the image via the
+// `dockerBuildImage` Gradle task. This build.gradle adds the run
+// half (Compose manifest docker-compose.yaml) so runDevProxy is
+// the canonical bring-up. Honours -Parchipelago.docker.skip=true
+// for CI / no-docker hosts.
+plugins {
+    id 'archipelago.docker-image'
+}
+
+// Pin the imageName + tag explicitly so the contract with
+// docker-compose.yaml is human-auditable. The plugin defaults to
+// PublishUtils.determineDockerImageName(project, 'local') &
+// project.version.toString() — which would produce the same string
+// today — but making it explicit avoids surprises if PublishUtils'
+// artifact-name derivation ever shifts.
+dockerImage {
+    imageName = 'local/dev-proxy-pacific-atoll-examples-archipelago-architecture'
+    tag       = '0.0.1-SNAPSHOT'
+}
+
+// runDevProxy: build (dependsOn dockerBuildImage) + start.
+// NOOPs with a lifecycle log when -Parchipelago.docker.skip=true
+// so CI hosts without a docker daemon get a clean skip instead
+// of a `docker compose up` error. Runs `docker compose up -d`
+// against the manifest in this same directory.
+tasks.register('runDevProxy') {
+    group = 'application'
+    description = 'Builds (dockerBuildImage) and starts the dev-proxy container via `docker compose up -d`. ' +
+        'NOOPs with a lifecycle log when -Parchipelago.docker.skip=true.'
+    dependsOn 'dockerBuildImage'
+    // nginx serves the SPAs' static `dist-spa/` bundles (bind-mounted
+    // by docker-compose.yaml), so build both SPAs first. Each
+    // `assemble` → buildReact → pnpmBuild → `pnpm run build`.
+    dependsOn ':examples:pacific-atoll:atoll-react-ui:assemble',
+              ':examples:seashell-island:react-ui:assemble'
+    doLast {
+        if (project.findProperty('archipelago.docker.skip')?.toString() == 'true') {
+            logger.lifecycle("runDevProxy: skipped (archipelago.docker.skip=true). " +
+                "Use the bare-nginx bring-up in dev-proxy/README.md on this host.")
+            return
+        }
+        project.exec {
+            workingDir = projectDir
+            commandLine 'docker', 'compose', 'up', '-d'
+        }
+    }
+}
+
+// stopDevProxy: tells Compose to remove the container. Always
+// safe to run (Compose reports "no container to remove" if absent).
+// Also NOOPs on the docker.skip flag.
+tasks.register('stopDevProxy') {
+    group = 'application'
+    description = 'Stops and removes the dev-proxy container via `docker compose down`. ' +
+        'NOOPs with a lifecycle log when -Parchipelago.docker.skip=true.'
+    doLast {
+        if (project.findProperty('archipelago.docker.skip')?.toString() == 'true') {
+            logger.lifecycle("stopDevProxy: skipped (archipelago.docker.skip=true).")
+            return
+        }
+        project.exec {
+            workingDir = projectDir
+            commandLine 'docker', 'compose', 'down'
+        }
+    }
+}

@@ -31,17 +31,27 @@ Postgres database via `core:spring:jpa` (Spring Data JPA + Flyway) and
 examples/seashell-island/
 ├── README.md
 ├── build.gradle                            # applies id 'archipelago.island'
-├── spring-service/                         # BFF (this session)
-│   ├── build.gradle
+├── docker-compose.yaml                     # local Postgres for bootRun
+├── spring-service/                         # BFF (Session 1)
+│   ├── build.gradle                        # session G: auth deps + staticOpenApi + pnpmTest tasks
 │   ├── src/main/java/com/archipelago/seashell/example/
 │   │   ├── ExampleApplication.java
-│   │   └── domain/{Size,Beach,SeaShell,BeachRepository,SeaShellRepository}.java
+│   │   ├── domain/{Size,Beach,SeaShell,BeachRepository,SeaShellRepository}.java
+│   │   ├── form/                           # Session 2 of forms plan
+│   │   ├── shell/                          # shell controllers
+│   │   ├── web/                            # WebConfig + CORS + exception handlers
+│   │   └── security/                       # Session G Act 1: SeashellSecurityConfig
 │   ├── src/main/resources/
-│   │   ├── application.yml
+│   │   ├── application.yml                 # + archipelago.security.google.client-id (Session G)
 │   │   └── db/migration/{V1__init.sql,V2__version_to_uuid.sql}
 │   └── src/test/java/.../ExampleApplicationIT.java
-└── react-ui/                               # scaffold; not yet built
-    └── build.gradle
+└── react-ui/                               # (see react-ui/README.md)
+    ├── README.md                           # NEW (Session G + 4 docs sweep)
+    ├── build.gradle                        # session G: pnpmExecProvider + pnpmTest + test
+    ├── package.json                        # session G: link: deps on …-core-react-authentication + -google
+    ├── vitest.config.ts                    # session G: root=pin + dedupe(react, react-dom)
+    ├── vite.config.ts                      # Step 6-B base + Step 6-C allowedHosts + /api proxy
+    └── src/                                # see react-ui/README.md §Layout
 ```
 
 ## Status
@@ -194,6 +204,59 @@ method on the per-tag SDK; the metadata's
 A `BeachOption` is the `{id, name}` projection — not
 the full `Beach` entity — so the form DTO doesn't carry
 JPA columns the user never sees or edits.
+### Authentication wiring (Session G Act 2 — landed 2026-11-05)
+
+The seashell-island BFF + SPA are now fully wired against
+the framework's auth aggregator (`:core:spring:authentication`
++ `…:google`) and the SPA-side equivalent
+(`…:react:authentication` + `…:google`). The cross-tier
+`clientId` resolution: the BFF reads
+`archipelago.security.google.client-id` from
+`application.yml` and serves it on `GET
+/api/auth/google/config` (the framework's
+`GoogleAuthenticationConfigurationController`); the SPA
+calls the framework lib's typed wrapper
+`getGoogleAuthConfig()` from
+`archipelago-architecture-core-react-authentication-google`
+at boot — nothing string-typed reaches TypeScript per the
+master plan's slim-frontend rule.
+
+- **BFF half (Session G Act 1, sealed)** — `SeashellSecurityConfig`
+  binds the framework's `AuthenticationFilter` +
+  `AuthenticationEntryPoint` (consumer code imports only
+  from the SPI module, no `:google` leak); `permitAll(/)`
+  allow-list covers `/actuator/health`, springdoc, and
+  `/api/auth/google/config`; `/api/auth/**` + every other
+  `/api/**` are `authenticated()`. The static-OpenAPI spec
+  emitter's `controllerPackages` was extended with
+  `com.archipelago.core.authentication.security` +
+  `…google` so `/api/auth/me` (on the `auth` tag) +
+  `/api/auth/google/config` (on the `google-auth-config`
+  tag) appear in `build/openapi/openapi.yaml` (closes
+  master-plan OQ #4).
+- **SPA half (Session G Act 2, this commit)** — Phase 1
+  `link:` deps on `…-core-react-authentication` +
+  `-google` + `pnpmTest`/`test` alias Gradle tasks; Phase 2
+  (b2) standalone-fallback chrome (`SignInShell` +
+  `useStandaloneDetector` + `HomePage.tsx` `'signin'` route
+  + bonus Landing-default fallback fix); Phase 3 `main.tsx`
+  adoption of `getGoogleAuthConfig()` → `<GoogleAuthProvider>`
+  mount → `<BearerMessageReceiver>` (apex allow-list in
+  iframe-mode per Step 6-B; empty in standalone-mode per the
+  Session F "safe no-op" semantics). 18 Vitest cases across
+  4 suites; `pnpm run dev` boots a loadable dev shell.
+
+See
+[`dev-log/authentication/atoll-integration-session-g-act1-seashell-bff-authentication-wiring.md`](../dev-log/authentication/atoll-integration-session-g-act1-seashell-bff-authentication-wiring.md)
+(BFF) +
+[`dev-log/authentication/atoll-integration-session-g-act2-seashell-spa-authentication-wiring.md`](../dev-log/authentication/atoll-integration-session-g-act2-seashell-spa-authentication-wiring.md)
+(SPA) + the new
+[`react-ui/README.md`](./react-ui/README.md) (module-level
+auth section). The next act is **G.3** — live cross-iframe
+round-trip (out of agent scope; run manually with the
+dev-proxy + both SPAs side-by-side).
+
+
 
 ## Running the tests
 

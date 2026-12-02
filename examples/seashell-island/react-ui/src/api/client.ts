@@ -1,25 +1,75 @@
-// src/api/client.ts — the singleton openapi-fetch client used
-// by the generated `<Tag>Service` class instances in
-// `src/api/generated/default/services/<tag>.gen.ts`.
+// src/api/client.ts — singleton openapi-fetch client for the
+// generated `<Tag>Service` classes in
+// `src/api/generated/default/services/<tag>.gen.ts`. HAND-
+// MAINTAINED — the generator does not touch it (per the
+// Session 3b++ doc pattern). One client per app, the entry
+// point for env-var overrides, Storybook fixtures, and
+// test doubles.
 //
-// This file is HAND-MAINTAINED. The generator does not touch
-// it. The motivation is to keep the base URL out of generated
-// code: a single client instance is the entry point for env-var
-// overrides, Storybook fixtures, and test doubles.
-//
-// In production builds, `import.meta.env.VITE_BFF_URL` is
-// expected to be set at build time (Vite inlines it). In
-// dev (`pnpm run dev`), the fallback `http://localhost:8080`
-// matches the Vite proxy target in `vite.config.ts`, so the
-// browser-side SDK calls resolve to the running BFF
-// without cross-origin CORS gymnastics.
-//
-// The Vite proxy is the primary path; this client's base URL
-// is the fallback for the case where the proxy is disabled or
-// the UI is deployed on a different origin from the BFF.
-import createClient from 'openapi-fetch';
+// `baseUrl` resolution:
+//   1. `VITE_BFF_URL` — override when the SPA ships on a different
+//      origin from the BFF.
+//   2. `API_BASE` (`/seashell`, from Vite `base`) — the BFF's
+//      production mount (`server.servlet.context-path`). Same in
+//      standalone and iframe modes; nginx forwards unrewritten.
+
+import createClient, { type Middleware } from 'openapi-fetch';
 import type { paths } from './generated/default/default';
+import { getBearer } from 'archipelago-architecture-core-react-authentication';
+import { API_BASE } from './apiBase';
+
+/**
+ * Bearer-injection middleware — the documented seam
+ * explicitly named in
+ * `core/react/authentication/README.md` §"Purpose"
+ * (line 18-21) and the on-file header comment block.
+ *
+ * Reads `getBearer()` on every request because the SPA
+ * may boot with `null` (pre-sign-in standalone, or
+ * iframe before the atoll's postMessage lands) and gain
+ * a Bearer later (after the atoll's `<BearerForwarder>`
+ * posts via the iframe protocol in
+ * `documentation/architecture/auth-bearer-across-iframe.md`).
+ * The cache is idempotent on equal values
+ * (`AuthContext.setBearer` swallows no-op writes).
+ *
+ * Returns the original `Request` unchanged when signed
+ * out so the BFF's `permitAll` cold-start paths (e.g.
+ * `GET /api/auth/google/config`, read by `main.tsx`'s
+ * `getGoogleAuthConfig()` boot call) still flow
+ * through. Protected paths return 401 with the
+ * framework's uniform envelope per
+ * `core/spring/authentication/security/AuthenticationEntryPoint`
+ * and `SeashellSecurityConfig.requestMatchers(...).
+ * anyRequest().authenticated()`.
+ *
+ * openapi-fetch v0.13.8 has no constructor `middleware`
+ * option (verified in `node_modules/.pnpm/openapi-fetch@
+ * 0.13.8/.../dist/index.js:47` — `createClient`'s
+ * destructure pattern does not read one); the only
+ * seam is post-construction `client.use(...)` below.
+ */
+const bearerInjectionMiddleware: Middleware = {
+    async onRequest({ request }) {
+        const token = getBearer();
+        if (token === null) {
+            return request;
+        }
+        const headers = new Headers(request.headers);
+        // RFC 6750 §2.1 BEARER scheme, case-sensitive on
+        // the header name. Mirrors
+        // `AuthenticationFilter.BEARER_PREFIX` on the
+        // BFF side, so the seam round-trips literal-for-
+        // literal.
+        headers.set('Authorization', `Bearer ${token}`);
+        return new Request(request, { headers });
+    },
+};
 
 export const client = createClient<paths>({
-    baseUrl: import.meta.env.VITE_BFF_URL ?? 'http://localhost:8080',
+    baseUrl:
+        import.meta.env.VITE_BFF_URL
+        ?? API_BASE,
 });
+
+client.use(bearerInjectionMiddleware);

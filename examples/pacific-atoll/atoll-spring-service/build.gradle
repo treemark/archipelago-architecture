@@ -15,16 +15,37 @@ plugins {
 // Session 4 (dev-log/atoll/pacific-atoll-session-4-mount-seashell-island.md):
 // the `controllerPackages` list grows to include `com.archipelago.core.atoll.remotes`
 // so the static OpenAPI generator picks up the `AtollRemotesController`
-// that `core/spring/atoll` auto-configures. Without this list, the
-// scan defaults to the consumer's project group (none set) and the
-// spec's `paths` block stays empty even though the endpoint exists
-// at runtime. The lib's controller is a `@RestController`-annotated
-// class shipped from `:core:spring:atoll`; the walker scans the
-// consumer's `sourceSets.main.runtimeClasspath` (which includes the
-// lib's compiled classes via `api project(...)`), filtered by the
-// `controllerPackages` package prefixes.
+// that `core/spring/atoll` auto-configures.
+//
+// Session D (dev-log/authentication/atoll-integration-session-d-...md):
+// extension to `com.archipelago.core.authentication.security` so the
+// spec generator picks up `MeController` from `:core:spring:authentication`
+// (RFC #4 verification). Without this entry the scan defaults to the
+// consumer's project group (none set) and the spec's `paths` block
+// stays empty for `/api/auth/me` even though the bean exists at
+// runtime. The walker scans the consumer's
+// `sourceSets.main.runtimeClasspath` (which includes the lib's compiled
+// classes via `api project(...)`), filtered by the `controllerPackages`
+// package prefixes.
+//
+// Session E (dev-log/authentication/atoll-integration-session-e-...md):
+// extension to `com.archipelago.core.atoll.config` so the static
+// OpenAPI generator picks up `AtollConfigController` (the
+// `GET /api/atoll/config` endpoint that surfaces `googleClientId`
+// to the SPA). Without this entry the new endpoint would still work
+// at runtime but the consumer's `build/openapi/openapi.yaml` would
+// not document it.
 staticOpenApi {
-    controllerPackages = ['com.archipelago.pacific.atoll', 'com.archipelago.core.atoll.remotes']
+    controllerPackages = [
+        'com.archipelago.pacific.atoll',
+        'com.archipelago.core.atoll.remotes',
+        // Session I: '/api/auth/google/config' now lives in
+        // :core:spring:authentication:google (migrated from
+        // :core:spring:atoll's config package; see
+        // dev-log/authentication/atoll-integration-session-I-google-auth-config-refactor.md).
+        'com.archipelago.core.authentication.google',
+        'com.archipelago.core.authentication.security'
+    ]
 }
 
 description = 'examples-pacific-atoll-atoll-spring-service — atoll host BFF (shell chrome endpoints)'
@@ -50,6 +71,36 @@ dependencies {
     // the cross-cutting atoll-shape concern; pacific-atoll is
     // one consumer (mirrors `:core:spring:authentication:google`).
     api project(":core:spring:atoll")
+
+    // Framework's authentication aggregator (Session D of
+    // `dev-log/authentication/authentication-atoll-integration-plan.md`):
+    // ships the SPI (`AuthenticationProvider`, `AuthenticatedUser`),
+    // the Spring Security wiring (`AuthenticationFilter`,
+    // `AuthenticationEntryPoint`, `AuthPrincipalAuthentication`),
+    // the typed exception hierarchy, and (Session C) the
+    // auto-configured `GET /api/auth/me` endpoint. This module
+    // transitively brings `spring-boot-starter-security`,
+    // `spring-boot-starter-web`, and (via `:core:spring:web`)
+    // springdoc. The atoll BFF's `SecurityFilterChain` bean
+    // autowires `AuthenticationFilter` from the auto-configured
+    // bean; the consumer's Java code never imports a
+    // provider-specific class. `api` scope so the consumer's
+    // own classes can import `AuthenticationFilter` /
+    // `AuthenticationEntryPoint` from this lib without
+    // chasing a transitive.
+    api project(":core:spring:authentication")
+
+    // First provider sibling — Google ID-token verification.
+    // Activates the auto-configured `GoogleAuthenticationProvider`
+    // (registered as the lone `AuthenticationProvider` bean via
+    // `@ConditionalOnMissingBean(AuthenticationProvider.class)`).
+    // Bound from `archipelago.security.google.*` in
+    // `application.yml`. **NOT imported directly here** — the
+    // consumer's Java code only imports from the SPI module
+    // per the `fundamentals.md` §`Consumer-isolation principle`;
+    // the `:google` dep activates framework behaviour without
+    // leaking provider types into the consumer.
+    api project(":core:spring:authentication:google")
 
     // Test runner.
     def springBootVersion = project.findProperty('spring-boot.version')

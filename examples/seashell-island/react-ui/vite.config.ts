@@ -55,11 +55,40 @@
 //   - `build.target: 'es2022'` matches the `tsconfig.json`'s
 //     `target: 'ES2022'` so the Vite build doesn't down-level
 //     to ES5.
+//   - `base: '/seashell/'` — Step 6 of
+//     `dev-log/authentication/atoll-integration-step6-dev-hostname-via-nginx-and-hosts-file.md`.
+//     With pacific-atoll's nginx routing
+//     `dev.archipelago-architecture.com:8443/seashell/` →
+//     this Vite server (preserving the path prefix in proxy_pass),
+//     the iframe (same-origin) at `/seashell/` issues asset
+//     requests like `/seashell/src/main.tsx` and
+//     `/seashell/@vite/client`. Without `base` here, Vite
+//     would emit absolute `/` paths and they'd hit the
+//     atoll upstream. With `base: '/seashell/'`, Vite's HTML
+//     + dev-mode module URLs include the prefix; nginx
+//     routes them back here. Standalone access
+//     (`http://localhost:5173/seashell/`) reflects the
+//     same prefix; the unchanged Vite-emitted asset URLs are
+//     valid in either context.
+//   - `server.allowedHosts: ['dev.archipelago-architecture.com']`
+//     — Step 6-C. Step 6's nginx in
+//     `examples/pacific-atoll/dev-proxy/` forwards
+//     `Host: dev.archipelago-architecture.com` to this
+//     Vite on `:5173` for every `/seashell/...` request.
+//     `server.host: '127.0.0.1'` engages Vite's
+//     host-allow-list, whose default allows only loopback
+//     names; the real-subdomain host would otherwise
+//     surface Vite's
+//     "Blocked request. This host … is not allowed." HTML.
+//     Atoll config has the matching entry in
+//     `examples/pacific-atoll/atoll-react-ui/vite.config.ts`.
 
 import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
 
 export default defineConfig({
+    // See Step-6 comment block at the top of this file.
+    base: '/seashell/',
     plugins: [
         react(),
     ],
@@ -67,6 +96,11 @@ export default defineConfig({
         port: 5173,
         host: '127.0.0.1',
         cors: true,
+        // Step 6-C. See header for rationale. nginx
+        // fronts `Host: dev.archipelago-architecture.com`
+        // → this Vite on :5173 over `/seashell/...`;
+        // loopback-only default would block.
+        allowedHosts: ['dev.archipelago-architecture.com'],
         proxy: {
             // The generated SDK's `hello()` calls
             // `GET /api/hello` with a relative URL. The
@@ -76,7 +110,9 @@ export default defineConfig({
             // Change the BFF URL here if you start it on
             // a different port (e.g. via
             // `./gradlew :examples:seashell-island:spring-service:bootRun --args='--server.port=9090'`).
-            '/api': {
+            // The BFF owns `/seashell/api` (context-path), so the
+            // prefix is forwarded as-is — no rewrite.
+            '/seashell/api': {
                 target: 'http://localhost:8080',
                 changeOrigin: true,
             },
@@ -88,5 +124,9 @@ export default defineConfig({
     },
     build: {
         target: 'es2022',
+        // Static bundle served by dev-proxy nginx under /seashell/
+        // (bind-mounted). `./gradlew assemble` → pnpmBuild →
+        // `pnpm run build`.
+        outDir: 'dist-spa',
     },
 });

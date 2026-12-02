@@ -1,9 +1,66 @@
+server:
+  port: 8090
+  servlet:
+    context-path: /
 spring:
   application:
     name: pacific-atoll-example
 atoll:
   islands:
+    # Step 6 (dev-log/authentication/atoll-integration-step6-dev-hostname-via-nginx-and-hosts-file.md):
+    # baseUrl is the iframe src consumed by <IslandMount> AND the origin
+    # used by <BearerForwarder>.allowedOrigins (auto-derived from /api/atoll/remotes).
+    # Same-origin path-based mount through `examples/pacific-atoll/dev-proxy`
+    # (mkcert + nginx + /etc/hosts). Single cert SAN
+    # (dev.archipelago-architecture.com), single OAuth JS origin, single
+    # /etc/hosts entry. Google requires HTTPS on the non-loopback JS origin,
+    # which mkcert satisfies locally without Chrome warnings.
     - id: seashellIsland
-      baseUrl: http://localhost:5173/
+      baseUrl: https://dev.archipelago-architecture.com:8443/seashell/
       label: Seashell island
       pathPrefix: /seashell
+
+# Authentication. See
+# `core/spring/authentication/google/README.md` for property
+# semantics and the Session D dev-log entry under
+# `dev-log/authentication/` for the wiring rationale.
+# Java code imports only from the SPI package
+# `com.archipelago.core.authentication.security`; the `:google`
+# dep is on the classpath only to activate the auto-configured
+# `GoogleAuthenticationProvider`. (Consumer-isolation principle
+# per `documentation/architecture/fundamentals.md` §"Glossary".)
+archipelago:
+  security:
+    google:
+      # OAuth 2.0 client ID issued by Google Cloud Console.
+      # When set, the provider enforces token audience (`aud`)
+      # equality with this value. When unset, audience is NOT
+      # enforced (signature + issuer + expiry still checked
+      # against Google's published JWKS at
+      # https://www.googleapis.com/oauth2/oauth2/v3/certs).
+      # Required for production; optional in development.
+      # Set the value via your local application.yml override
+      # (or environment) so the literal is not committed here.
+      # Cross-tier JSON contract: this same value is also
+      # surface-exposed to the SPA via `GET /api/auth/google/config`
+      # (renamed from `/api/atoll/config` in Session I; the
+      # endpoint itself migrated from `:core:spring:atoll`'s
+      # `config` package to `:core:spring:authentication:google`'s
+      # `config` package for provider-isolation). The SPA's
+      # <GoogleAuthProvider> mounts GIS with the same client
+      # id the BFF validates against. See
+      # `dev-log/authentication/atoll-integration-session-e-pacific-atoll-spa-authentication-wiring.md`
+      # for Session E's original placement and
+      # `dev-log/authentication/atoll-integration-session-I-google-auth-config-refactor.md`
+      # for Session I's move to the provider lib.
+      client-id: 409252767812-c7vo1q1c1j241hr02j6igudks9b12bbv.apps.googleusercontent.com
+      #
+      # Allowed `iss` claim values. Default: Google's two
+      # equivalent issuer forms. Override only during a Google
+      # issuer migration window; do NOT delete entries — the
+      # provider will fail at boot if the resulting list is
+      # empty (the `/api/auth/me` endpoint reads from the
+      # principal that this provider populates).
+      # allowed-issuers:
+      #   - accounts.google.com
+      #   - https://accounts.google.com

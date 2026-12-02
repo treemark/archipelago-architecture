@@ -11,3 +11,7 @@ dedicated feature folder.
 - `tabs-cosmetic-polish.md` — tab-like styling for the home
   page's 3-link nav (new `src/styles.css`, accent border on
   the active tab)
+- `root-readme-refresh.md` — root `README.md` rewritten: framework
+  purpose, core concepts, corrected repository layout, `core/` and
+  `build-plugin/` inventories, framework values, documentation index,
+  verified getting-started commands

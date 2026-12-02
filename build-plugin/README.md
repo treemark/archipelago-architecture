@@ -47,6 +47,7 @@ The build-plugin defines Gradle plugins for each module type:
 | `archipelago.spring-service` | Deployable Spring Boot service / BFF | No (container, not library) |
 | `archipelago.pulumi` | Shared Pulumi patterns, VPC, messaging | `archipelago.publish-github-packages-maven` |
 | `archipelago.scaffold` | Registers the `scaffoldIsland` root task; auto-provisions Node/pnpm via `com.github.node-gradle.node` | No |
+| `archipelago.docker-image` | Generic `docker build` wrapper for consumer modules that ship their own `Dockerfile`. Registers a single `dockerBuildImage` task wired into `assemble` (registers a local `assemble` if the consumer has none), so `./gradlew assemble` — from the root or on the consumer — builds the image as part of the standard "build everything" task graph. First consumer: `examples:pacific-atoll/dev-proxy/` (wired in that subproject's `build.gradle`, landed 2026-11-05). Build-only by design — run/stop orchestration is the consumer's responsibility (Compose, wrapper script, or a future sibling plugin). | No |
 
 ### What These Plugins Standardize
 
@@ -54,6 +55,7 @@ The build-plugin defines Gradle plugins for each module type:
 - **Build**: Dependency configuration, artifact types
 - **Structure**: Source directory layouts
 - **Publication**: `archipelago.publish-github-packages-maven` for Java, `archipelago.publish-github-packages-npm` for Node
+- **Containerization**: `archipelago.docker-image` registers a single `dockerBuildImage` Gradle task wired into `assemble` (registers a local `assemble` if the consumer has none), so `./gradlew assemble` from the root builds every consumer's docker image in one pass. Consumers own the `Dockerfile` + their own run path. Honours `-Parchipelago.docker.skip=true`. See `dev-log/docker-build-plugin/docker-image-plugin-plan.md` for the design and trade-offs.
 
 ## Library Publishing Plugins
 

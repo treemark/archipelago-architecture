@@ -55,13 +55,18 @@ public record GoogleAuthenticationProperties(
 
     /**
      * Default issuer list. Google publishes two equivalent forms;
-     * we accept both. A future session could narrow this to one
-     * canonical form (the {@code https://} prefix) once Google
-     * confirms one is preferred.
+     * we accept both. Order is NOT load-bearing on the verifier
+     * path (Act H.4 JDK-only path iterates the allow-list); the
+     * HTTPS-prefixed form sits first because current Google ID
+     * tokens carry {@code iss: "https://accounts.google.com"} —
+     * the modern form is the primary, the non-{@code https://}
+     * form is retained for transition. Reordering is harmless
+     * on the verifier side; the integration-test ISSUER mirror at
+     * {@code PacificAtollSecurityIT} still uses the modern form.
      */
     public static final List<String> DEFAULT_ALLOWED_ISSUERS = List.of(
-        "accounts.google.com",
-        "https://accounts.google.com"
+        "https://accounts.google.com",
+        "accounts.google.com"
     );
 
     /**

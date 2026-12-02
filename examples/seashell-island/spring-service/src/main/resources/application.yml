@@ -30,7 +30,10 @@ spring:
 server:
   port: 8080
   servlet:
-    context-path: /
+    # Production mount path: the island BFF owns `/seashell/api/**`
+    # (controllers stay `/api/**`; Tomcat strips this prefix), so
+    # nginx / a cloud gateway forwards without rewriting.
+    context-path: /seashell
 
 management:
   endpoints:
@@ -47,3 +50,15 @@ springdoc:
 logging:
   level:
     com.archipelago: INFO
+
+# Session G Act 1: archipelago.security.google.* is the framework's
+# client-id binding read by GoogleAuthenticationProvider on the JVM
+# side. The literal committed here matches pac-atoll's; same-origin
+# dev-proxy seashell inherits the OAuth origin (see Step 6 + the
+# dev-proxy README). The id is public-by-design on OAuth client ids
+# (only client_secret is sensitive); the framework does not bind a
+# secret here.
+archipelago:
+  security:
+    google:
+      client-id: 409252767812-c7vo1q1c1j241hr02j6igudks9b12bbv.apps.googleusercontent.com

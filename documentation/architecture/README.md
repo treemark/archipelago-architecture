@@ -14,6 +14,7 @@ This directory contains architecture and design documentation for the Archipelag
 | [overview.md](overview.md) | High-level system architecture, component relationships, technology stack |
 | [patterns.md](patterns.md) | Architectural patterns and design patterns employed in the project |
 | [archipelago-frontend-architecture.md](archipelago-frontend-architecture.md) | Frontend architecture decisions: iframe-mount atoll/island coupling, BFF-manifest-driven island registry, slim-frontend rule. *(Rewritten 2026-10-19; predecessor Module Federation content archived as a Status/history sidebar — see Session O [`dev-log/atoll/pacific-atoll-session-O-documentation-cleanup.md`](../../dev-log/atoll/pacific-atoll-session-O-documentation-cleanup.md).)* |
+| [auth-bearer-across-iframe.md](auth-bearer-across-iframe.md) | The framework's Bearer-across-iframe protocol: atoll-to-island Bearer forwarding via `window.postMessage`. Wire format, sender + receiver algorithms, allow-list derivation, threat model. *(Landed Session F, 2026-10-30.)* |
 
 
 ## Overview

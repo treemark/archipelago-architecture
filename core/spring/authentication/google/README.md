@@ -10,7 +10,7 @@ This module is the **first** provider-specific authentication
 sibling under the framework's authentication aggregator. It
 contributes only the Google-specific bits:
 `GoogleAuthenticationProvider` (validates Google-issued ID
-tokens via `com.google.auth.oauth2.TokenVerifier`) and
+tokens via Nimbus JOSE+JWT's `DefaultJWTProcessor`) and
 `GoogleAuthenticationProperties` (binds `archipelago.security.google.*`
 config). It depends on `:core:spring:authentication` for the SPI,
 the filter, the entry point, and the typed exception hierarchy.
@@ -34,9 +34,12 @@ the filter, the entry point, and the typed exception hierarchy.
 
 | Class | Role |
 |-------|------|
-| `GoogleAuthenticationProvider` | Implements `AuthenticationProvider`. Verifies Google ID tokens (signature + `iss` + `exp` + optional `aud`) using `com.google.auth.oauth2.TokenVerifier`. Maps verified claims → `AuthenticatedUser`. `providerId()` returns `"google"`. |
+| `GoogleAuthenticationProvider` | Implements `AuthenticationProvider`. Verifies Google ID tokens (signature + `iss` + `exp` + optional `aud`) on Java SE (`java.security.Signature("SHA256withRSA")` + `java.net.http.HttpClient` for the Google JWKS fetch + `ObjectMapper` for parse). **Act H.4**: dropped the third-party `nimbus-jose-jwt` dep that Act H.2 had swapped in for the prior `com.google.auth.oauth2.TokenVerifier` (which rejected real Google JWTs via a `-`-in-signature `DecodingException` in `google-http-client:1.47.0`'s `BaseEncoding.base64()`); Act H.3 then surfaced an Nimbus-internal `XDH AlgorithmParametersSpi` defect that reinforced the third-party-verifier-is-brittle lesson. A `public static forStaticKeysTest(properties, keys)` factory is the test seam — IT/UT fixtures construct the provider with a static-key map and skip the live HTTP JWKS fetch. Maps verified claims → `AuthenticatedUser`. `providerId()` returns `"google"`. |
 | `GoogleAuthenticationProperties` | `@ConfigurationProperties("archipelago.security.google")` — `clientId` (the `aud` to enforce when set) + `allowedIssuers` (default both Google issuer forms). |
 | `GoogleAuthenticationAutoConfiguration` | `@AutoConfiguration` binding the properties + registering `GoogleAuthenticationProvider` as an `AuthenticationProvider` bean via `@ConditionalOnMissingBean(AuthenticationProvider.class)`. |
+| `config.GoogleAuthenticationConfigurationResponse` | Record DTO carrying `googleClientId` — the single POJO served at `GET /api/auth/google/config` so the SPA can mount the `<GoogleAuthProvider>` with the BFF's bound value. |
+| `config.GoogleAuthenticationConfigurationController` | `@RestController` exposing `GET /api/auth/google/config` so the SPA reads `googleClientId` from the BFF (no auth config string reaches TypeScript). Migrated from `:core:spring:atoll` in Session I; the controller is provider-specific, hence this lib's home. |
+| `config.GoogleAuthenticationConfigurationAutoConfiguration` | `@AutoConfiguration` wiring the controller via `@Value`-bound constructor; `@ConditionalOnMissingBean` so consumers can override the URL surface. |
 
 ## What this module is NOT
 
@@ -90,9 +93,9 @@ verifier without doing any cryptographic work for the wrong one.
 
 | Concern | Validated by |
 |---------|--------------|
-| Token signature | `TokenVerifier` against `https://www.googleapis.com/oauth2/v3/certs` |
+| Token signature | `GoogleAuthenticationProvider` on Java SE (`Signature.getInstance("SHA256withRSA")`) against the JWT header's `kid` resolved against the cached JWKS at `https://www.googleapis.com/oauth2/v3/certs` (RFC 7515 §3.1 URL-safe base64 — accepts real-Google `-`-byte signatures). 5-minute JWKS cache TTL; one forced refresh on `kid` miss before unknown-key error. |
 | Issuer (`iss`) | `GoogleAuthenticationProvider` (allowed issuers config) |
-| Expiry (`exp`) | `TokenVerifier` |
+| Expiry (`exp`) | `GoogleAuthenticationProvider` (manual `Instant` check for typed exception) |
 | Audience (`aud`) | `GoogleAuthenticationProvider` — only enforced when `archipelago.security.google.client-id` is set |
 | User authorization | Out of scope — future RBAC module |
 | Tenant scoping | Out of scope — future RBAC module |
@@ -106,6 +109,13 @@ verifier without doing any cryptographic work for the wrong one.
 - **No Spring Security / Jakarta Servlet re-declaration** — both
   are transitive `api` from the framework's auth aggregator.
   Verified via `./gradlew :core:spring:authentication:google:dependencies`.
+- **`spring-web` annotations in use but not re-declared** —
+  the `GoogleAuthenticationConfigurationController` (and any
+  future `@RestController` this lib ships) consumes
+  `@RestController`, `@RequestMapping`, `@GetMapping` from
+  `spring-web.jar`. Those come transitively from the auth
+  aggregator's `api project(":core:spring:web")`. No
+  re-declaration is needed here.
 - **No RBAC deps.** Authorization is a separate concern.
 - **No JPA deps.** Provider-specific leaf lib; persistence is the
   consumer's choice.
