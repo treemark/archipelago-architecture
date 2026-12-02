@@ -5,12 +5,15 @@ session. Nothing in this document has been executed.
 **Date:** 2026-12-02
 **Scope:** (a) how to port omega-build's `ShipwellPulumi` plugin into a
 first-class `archipelago.pulumi*` plugin family that feeds Gradle build facts
-into the Pulumi program, and (b) the concrete AWS target architecture for
-deploying `examples/pacific-atoll` with `examples/seashell-island` mounted.
+into the Pulumi program, (b) the concrete AWS target architecture for
+deploying `examples/pacific-atoll` with `examples/seashell-island` mounted,
+(c) the requirement that the atoll and every island stay independently
+deployable (§5.6, goal 2), and (d) the cross-provider configuration and secrets
+SPI at runtime (§6, goal 3).
 
 ## 1. Goal and non-goals
 
-**Goal.** One command —
+**Goal 1 — one command.** One command —
 `./gradlew :examples:pacific-atoll:pulumi:pulumiUp -Pstack=dev` — builds the
 container images, pushes them to ECR, and converges an AWS account onto a
 working deployment of the atoll SPA + atoll BFF + the seashell-island SPA +
@@ -24,9 +27,56 @@ SPA bundle directories, and the stack name. The plugin's whole job is to hand
 those facts to the Pulumi program *by reference in the same JVM* and then hand
 the stack's outputs back to the build. Everything in §4 serves that one idea.
 
-**Non-goals for v1.** Multi-region, multi-account, GCP/Azure implementations
-(extension points only — §4.2), CI workflows, WAF, autoscaling tuning,
-blue/green deploys, DB migrations on deploy (omega does this; dropped per D10),
+**Goal 2 — independent deployability.** The platform, every atoll and every
+island must be deployable **individually and as a whole, into any AWS account**,
+without editing code:
+
+| Operation | Command | Requires |
+|---|---|---|
+| platform only | `:examples:platform:pulumi:pulumiUp` | nothing |
+| atoll only | `:examples:pacific-atoll:pulumi:pulumiUp` | the platform stack (reads its outputs) |
+| one island only | `:examples:seashell-island:pulumi:pulumiUp` | an already-deployed atoll stack (reads its outputs) |
+| whole account | one root aggregator task (§5.6) | nothing |
+| update one island | that island's `pulumiUp` | no atoll deploy |
+| destroy one island | that island's `pulumiDestroy` | atoll must survive; siblings untouched |
+| everything | aggregator destroy, islands → atolls → platform | nothing |
+
+Each project keeps its own Pulumi project + stack, so no island's lifecycle
+operation can mutate the atoll's or a sibling's state. This is the deployment
+expression of the framework's *most important* value — "if a group of business
+functions cannot be developed, branched, tested, deployed, and operated
+independently … then it is not a modular design"
+(`documentation/architecture/fundamentals.md` §"Framework values"). §5.6 states
+the ownership rules, the residual couplings, and what has to change in §5
+because of this goal.
+
+**Goal 4 — a reusable platform tier.** Account-level services are not
+atoll-specific, and one account will host several atolls and several versions of
+the same atoll. So network, cluster, key/secret store and the certificate live in
+their own **platform** stack, built from a provider-agnostic library in
+`core/pulumi/platform` + `core/pulumi/platform/<provider>` — the same
+aggregator/sibling shape as `core/spring/authentication` and `core/spring/configuration`,
+mirrored into the IaC tier (D22–D24). §5.7 is the resource split, §4.10 the
+library. A second atoll, or a second version of pacific-atoll, reuses the same
+platform deployment and differs only in stack config.
+
+**Goal 3 — cross-provider configuration and secrets.** Runtime configuration and
+secret *reading* gets the same provider-agnostic treatment as the IaC layer: one
+SPI in `core/spring/configuration`, provider implementations as siblings
+(`core/spring/configuration/aws` first; `gcp`, `azure` later), so a BFF never
+imports a cloud SDK and switching clouds is a dependency swap. The IaC half
+already has the seam (`CloudProvider`, §4.2); §6 extends it with `config()` /
+`secrets()` so Pulumi stacks *write* what the runtime SPI *reads*, under one
+namespace convention. §6 has the module layout, the SPI, the Spring attach
+point, and the AWS implementation.
+
+**Non-goals for v1.** Multi-region (one platform stack per account **and region**);
+**multi-account fan-out from one stack** (the goal is that the same stack set
+deploys into *any single* account, not that one deploy spans accounts); GCP/Azure
+*implementations* (extension points only — §4.2, §4.10); CI workflows, WAF,
+autoscaling tuning, blue/green *orchestration* (side-by-side atoll stacks are a
+config exercise on one platform — §5.7.4 — but nothing here automates the
+cutover), DB migrations on deploy (omega does this; dropped per D10),
 zero-downtime guarantees, cost optimisation beyond "don't put a NAT gateway in
 every AZ".
 
@@ -37,8 +87,8 @@ every AZ".
 | D1 | Dev-log location | `dev-log/iac/` (this folder) |
 | D2 | AWS shape | Option A — ECS Fargate + ALB + CloudFront + RDS |
 | D3 | Region | `us-east-1` for everything, including the CloudFront ACM cert |
-| D4 | Images | Real ECR images; no docker-compose shortcut. SPAs are served from S3 + CloudFront OAC, not containers (§6.1) |
-| D5 | Example docs | `examples/README.md` amended so IaC is part of the example (multiple clouds eventually, AWS first) — M7 |
+| D4 | Images | Real ECR images; no docker-compose shortcut. SPAs are served from S3 + CloudFront OAC, not containers (§7.1) |
+| D5 | Example docs | `examples/README.md` amended so IaC is part of the example (multiple clouds eventually, AWS first) — M10 |
 | D6 | Sketches | Concrete Java/Pulumi code sketches appear in this document |
 | D7 | Type ownership | `PulumiGradleBean` + `PulumiProject` live in `core/pulumi`; `build-plugin` consumes that artifact (§4.9) |
 | D8 | Image map keys | Gradle project paths (`:examples:pacific-atoll:atoll-spring-service`) — unique across islands |
@@ -47,9 +97,17 @@ every AZ".
 | D11 | Cloud extensibility | Provider-agnostic Pulumi DSL with per-provider extensions; AWS first |
 | D12 | Provider version | `pulumi-aws` v7.x |
 | D13 | Bean vs stack config | Bean = build facts; stack YAML = environment shape; no `requiredParams` in v1 |
-| D14 | Stack decomposition | The **atoll stack owns the shared AWS elements**; island stacks reference it. No separate `platform` stack |
+| D14 | Stack decomposition | ~~The **atoll stack owns the shared AWS elements**; island stacks reference it. No separate `platform` stack~~ — **superseded by D22** (rev 3: the account-level tier gets its own stack) |
 | D15 | Java 21 hazards | Replace the `ProcessEnvironment` reflection hack; `getDeclaredConstructor().newInstance()` |
 | D16 | AWS property names | `archipelago.aws.account-id`, `archipelago.aws.region`, `archipelago.aws.profile` |
+| D17 | Independent deployability | Atoll and each island deploy/destroy independently; whole-account via a root aggregator task. Per-project Pulumi state; islands only ever `read` atoll outputs (§5.6) |
+| D18 | Edge wiring ownership | The atoll stack generates every CloudFront behavior from its `islands` config map. Adding an island = one additive atoll `pulumiUp`; updating an island = no atoll deploy |
+| D19 | Runtime config SPI | `core/spring/configuration` (aggregator: SPI + Spring attach) + `core/spring/configuration/<provider>` impls; AWS first (SSM Parameter Store + Secrets Manager) (§6) |
+| D20 | Config namespace | `/archipelago/<atoll-id>/<stack>/<island-id>/<spring.property.key>` — written by Pulumi, read by the SPI, `/` → `.` mapped onto real Spring keys so no app code changes (§6.2) |
+| D21 | Secrets mechanism split | Container env secrets stay in the ECS task definition `secrets` block; SSM carries Spring-shaped config; the SPI's `SecretSource` is only for values Spring must resolve in place (§6.7) |
+| D22 | Platform stack | Third tier: one **platform** stack per account+region owns VPC + shared NAT, ECS cluster, the KMS key pair, the hosted zone + wildcard cert, and the SSM root. Each atoll's CIDR slice is declared there; the atoll **re-exports** platform values so islands still read only the atoll (§5.1, §5.7) |
+| D23 | Platform as a core library | `core/pulumi/platform` (specs + `Platform`/`PlatformFactory` via `ServiceLoader`) + `core/pulumi/platform/<provider>`; `examples/platform/pulumi` is a thin program, not the implementation (§4.10) |
+| D24 | Multiple atolls per account | Atoll *identity* = `archipelago.atoll.id` (drives the SSM namespace and every AWS name); atoll *instance* = the stack name. N atolls or N versions share one platform stack and differ only in `Pulumi.<stack>.yaml` (§5.7.4) |
 
 ## 3. Verified current state (what the plan must build on)
 
@@ -98,6 +156,46 @@ every AZ".
 - **Tooling on this machine**: Pulumi CLI **not installed**, AWS CLI **not
   installed**, no `~/.aws`, no `~/.pulumi`. Docker 28.3.0, Java 21.0.9, Gradle
   wrapper 8.14. M0 covers installing both CLIs.
+- **No configuration or secrets abstraction exists at runtime.** No
+  `core/spring/configuration` module, no cloud SDK on any `core/spring/*`
+  classpath, and zero hits for `ssm`/`SecretsManager` in Java sources. The only
+  provision is ECS-style env placeholders
+  (`${POSTGRES_URL:…}` in `examples/seashell-island/spring-service/…/application.yml`)
+  plus committed literals for the Google client id. The one existing seam is a
+  comment, not code: `AtollRemotesAutoConfiguration.atollIslands(...)` is
+  `@ConditionalOnMissingBean(name = "atollIslands")` and its javadoc already
+  names "a SSM-Parameter-Store-backed implementation in production" as the
+  intended swap — §6 makes that seam real without changing the atoll lib.
+- **Examples are subprojects of the root build, not composite builds.**
+  `settings.gradle` `include(...)`s `examples:seashell-island:spring-service`,
+  `examples:pacific-atoll:atoll-spring-service`, etc. Only `build-plugin` is an
+  `includeBuild`. So a root aggregator task **can** `dependsOn` / `mustRunAfter`
+  another module's tasks (§5.6) — the cross-build restriction that forces §4.9's
+  `publishToMavenLocal` loop does not apply here.
+- **Tier-module conventions to copy for new modules** (from
+  `core/spring/atoll/build.gradle` and `core/spring/authentication/google/build.gradle`):
+  `plugins { id 'archipelago.spring-lib' }` (Lombok + `spring-boot-starter`
+  arrive from the parent `core/spring/build.gradle` `allprojects` block — never
+  re-declared), `description = 'core-spring-<name> — …'`, `api project(...)` for
+  types that are part of the framework contract and `implementation` for
+  provider-only deps, auto-config registered in
+  `src/main/resources/META-INF/spring/org.springframework.boot.autoconfigure.AutoConfiguration.imports`.
+  Artifact name is the hierarchy joined by `-` (`PublishUtils.determineArtifactName`),
+  e.g. `core-spring-configuration-aws`.
+- **The IaC tier already has the shape the platform library needs.** `core/pulumi`
+  is a publishable `java-library` (`archipelago.pulumi`), so
+  `core/pulumi/platform` + `core/pulumi/platform/aws` can be ordinary subprojects
+  applying `archipelago.pulumi-lib` — no new plugin id and no new publish path.
+  The aggregator/sibling rule from the Spring tier carries over verbatim: the
+  contract declares `api` of nothing but the Pulumi SDK, the provider module
+  declares `implementation` of the AWS provider so the AWS types stay off
+  consumer classpaths.
+- **Pulumi's reuse mechanism is `ComponentResource`.** The Java SDK ships
+  `com.pulumi.resources.ComponentResource` + `ComponentResourceOptions`: a library
+  returns a component plus typed outputs, and *any* program can instantiate it —
+  the platform stack today, or (OQ9) an atoll that embeds a platform for a
+  single-atoll account. This repo has no such component yet, so M3 proves the
+  mechanism on the smallest possible platform before M4 depends on it.
 - **omega-build sources read for this plan**: `PulumiGradleBean.java`,
   `PulumiProject.java`, `PulumiResourceDiscovery.java`, `PulumiRunner.java`
   (init / up / env / entrypoint paths), `ShipwellPulumiPlugin.groovy`
@@ -116,9 +214,9 @@ runner). Proposal:
 
 | Plugin id | Shape | Applied by |
 |-----------|-------|------------|
-| `archipelago.pulumi-lib` | Current `PulumiPlugin` behavior verbatim: `java-library` + version + Maven publish + Pulumi SDK deps | `core/pulumi`, future component modules |
-| `archipelago.pulumi-stack` | New. `java` + `PulumiStackExtension` + the tasks in §4.4 + the in-process entrypoint loader | `examples/<atoll\|island>/pulumi` |
-| `archipelago.pulumi` | Deprecated alias delegating to `pulumi-lib` (keeps `core/pulumi/build.gradle` green during migration; delete at M7) | — |
+| `archipelago.pulumi-lib` | Current `PulumiPlugin` behavior verbatim: `java-library` + version + Maven publish + Pulumi SDK deps | `core/pulumi`, `core/pulumi/platform`, `core/pulumi/platform/<provider>` (§4.10) |
+| `archipelago.pulumi-stack` | New. `java` + `PulumiStackExtension` + the tasks in §4.4 + the in-process entrypoint loader | `examples/<platform\|atoll\|island>/pulumi` |
+| `archipelago.pulumi` | Deprecated alias delegating to `pulumi-lib` (keeps `core/pulumi/build.gradle` green during migration; delete at M10) | — |
 | `archipelago.publish-container-ecr` | New. `dockerPublishImage` + `ecrEnsureRepository` (§4.6) | Image-producing modules |
 | `archipelago.aws` | Extension only (no plugin class): `archipelago { aws { … } }`, created by `pulumi-stack` and `publish-container-ecr` | n/a |
 
@@ -145,8 +243,13 @@ build-plugin/src/main/groovy/com/archipelago/plugins/containerpublish/
   EcrSupport.groovy                # NEW: login / ensureRepository / push
 examples/pacific-atoll/pulumi/       # NEW module (stack program + Pulumi.dev.yaml)
 examples/seashell-island/pulumi/     # NEW module
-examples/*/*/Dockerfile              # NEW: the two BFFs (§6.1)
-settings.gradle                      # + include the two pulumi modules
+examples/platform/pulumi/            # NEW module: thin platform program (§4.10)
+core/pulumi/platform/                # NEW: platform contract (§4.10)
+core/pulumi/platform/aws/            # NEW: AwsPlatform component (§5.7)
+examples/*/*/Dockerfile              # NEW: the two BFFs (§7.1)
+settings.gradle                      # + the three pulumi stack modules, the two
+                                     #   platform library modules (§4.10), and the
+                                     #   core/spring/configuration pair (§6.1)
 gradle.properties                    # + archipelago.aws.* (D16)
 ```
 
@@ -195,6 +298,8 @@ interface CloudProvider {
     String imageRef(Project p, String repo, String tag)
     String pluginName()                           // 'aws' (Pulumi provider plugin)
     String pluginVersion()                        // e.g. '7.6.0'
+    ConfigStore config()                          // runtime config store (§6.6)
+    SecretStore secrets()                         // runtime secret store (§6.6)
 }
 ```
 
@@ -440,67 +545,172 @@ inside that loader, and `setBean(bean)` sees the plugin's copy of
   different bean shape than the plugin injects.
 
 
+### 4.10 `archipelago.pulumi-platform` — the reusable platform library (D23)
+
+The account-level tier ships as a **library**, not as an example, so a consumer
+repository can compose its own platform without copying a Pulumi program. Module
+layout mirrors `core/spring/authentication` (contract in the parent, provider as
+a sibling):
+
+```
+core/pulumi/platform/                  (archipelago.pulumi-lib)
+  PlatformSpec.java       # record: region, azCount, atolls → cidr, domain, ssmRoot
+  NetworkOutputs.java     # vpcId, public/private subnet ids, azs
+  SecretStoreSpec.java    # kms aliases, ssm root, per-owner policy template
+  PlatformOutputs.java    # network + clusterName + keyArns + zoneId + certArn
+  Platform.java           # SPI: PlatformOutputs provision(Context ctx, PlatformSpec s)
+  PlatformFactory.java    # SPI: String id(); Platform create(Project p)  (ServiceLoader)
+core/pulumi/platform/aws/              (archipelago.pulumi-lib)
+  AwsPlatform.java        # implements Platform as a ComponentResource
+  AwsPlatformFactory.java # id() = 'aws'
+  META-INF/services/com.archipelago.core.pulumi.platform.PlatformFactory
+examples/platform/pulumi/              (archipelago.pulumi-stack)
+  PlatformStack.java      # ~10 lines: read spec, resolve factory by bean.cloud(), export
+```
+
+Why a `ServiceLoader` factory rather than `new AwsPlatform(spec)` in the program:
+the program then carries **no cloud token** — the same rule §4.2 enforces for the
+extension — and a GCP implementation is one new module plus one
+`META-INF/services` line, with no change to any example. `PlatformSpec` is a
+record (data, not code) so `Pulumi.<stack>.yaml` remains the only environment
+shape (D13).
+
+The spec keys are the platform's whole public surface:
+
+| `PlatformSpec` field | `Pulumi.<stack>.yaml` key | dev value |
+|---|---|---|
+| `region` | `aws:region` (via `stackConfig`) | `us-east-1` |
+| `azCount` | `network.azCount` | `2` |
+| `atolls` (id → cidr) | `network.atolls.<atoll-id>.cidr` | `pacific-atoll: 10.42.0.0/20` |
+| `ssmRoot` | `configuration.root` | `/archipelago` |
+| `domain` / `hostedZoneName` | `domain`, `hostedZoneName` | as §5.7.3 |
+
+Consumers declare two dependencies and nothing else:
+
+```groovy
+// examples/pacific-atoll/pulumi/build.gradle
+dependencies {
+    implementation project(':core:pulumi')
+    implementation project(':core:pulumi:platform:aws')   // or :gcp, :azure later
+}
+```
+
+`core/pulumi/platform/aws` keeps the AWS provider as `implementation`, so the
+atoll and island programs never compile against AWS types — they read a
+`StackReference` of the platform stack and re-export (D22, §5.1).
+
+
 ## 5. AWS target architecture (us-east-1, Option A)
 
-### 5.1 Stack decomposition (D14)
+### 5.1 Stack decomposition (D22, supersedes D14)
 
-Two Pulumi projects, two stacks each (`dev`, later `prod`). **The atoll stack is
-the platform layer** — there is no separate `platform` stack. The atoll may
-assume it is the only atoll in the account, so it owns every shared element;
-islands attach to it and own only their own resources plus their own data.
+Three Pulumi projects, each with its own stacks (`dev`, later `prod`):
+
+- **platform** (`archipelago-platform`) — the account+region tier: VPC, shared
+  NAT, ECS cluster, the two KMS keys, the hosted zone + wildcard certificate and
+  the SSM root. Changes rarely; every atoll in the account reads it (§5.7).
+- **atoll** (`pacific-atoll`) — one atoll deployment: ALB, edge, SPA bucket, atoll
+  BFF, plus a **re-export** of the platform values its islands need.
+- **island** (`seashell-island`) — unchanged by D22: still one `StackReference`
+  (the atoll), still owns its own data.
 
 ```
-pacific-atoll project (stack: dev)          seashell-island project (stack: dev)
-├── Route53 + ACM                           ├── StackReference("pacific-atoll/dev")
-├── VPC (2 AZ: public + private, 1 NAT)     ├── Target group  (port 8080, /seashell/actuator/health)
-├── ECS Fargate cluster                     ├── Listener rule (priority 100: /seashell/api/*)
-├── ALB  (HTTPS:443, CloudFront-only SG)    ├── ECS task def + service (private subnets)
-├── S3: atoll SPA, seashell SPA             ├── RDS PostgreSQL (db.t4g.micro, single AZ)
-├── CloudFront (all behaviors)              ├── Secrets Manager: DB creds
-├── CloudFront Function (SPA fallback)      ├── S3 objects for seashell dist-spa → atoll bucket
-├── Atoll BFF ECS service + TG (port 8090)  └── CloudWatch log group
-└── CloudWatch log groups
+archipelago-platform (stack: dev)        pacific-atoll (stack: dev)          seashell-island (stack: dev)
+├── VPC 2 AZ + 1 shared NAT              ├── StackReference(platform/dev)    ├── StackReference(atoll/dev)
+├── Subnets for each atoll slice         ├── ALB (HTTPS, CF-only SG)         ├── TG 8080 + listener rule
+├── ECS Fargate cluster                  ├── S3: ONE spa bucket (atoll root) ├── ECS task def + service
+├── KMS: config + secrets CMKs           ├── CloudFront + function           ├── RDS PostgreSQL (private)
+├── Route53 zone lookup + wildcard ACM   ├── Route53 record app.<domain>     ├── Secrets Manager: DB creds
+├── SSM root /archipelago                ├── Atoll BFF service + TG          ├── S3 objects under seashell/
+└── (no atoll-level resources)           └── CloudWatch log groups           └── CloudWatch log group
 ```
 
-Ownership rule that keeps it acyclic: **the atoll creates the bucket, the island
-writes objects into it**. The island's stack reads the bucket name from the
-`StackReference`, so there is one direction of dependency and no cross-stack
-chicken-and-egg.
+The reference direction is a **chain, never a cycle**: island → atoll → platform.
+Three rules keep it that way and keep the lifecycles independent (D17):
 
-Stack exports from `pacific-atoll` (consumed by `StackReference`):
+1. **Re-export, never skip a tier.** The atoll exports the platform values its
+   islands need (`vpcId`, subnet lists, `clusterName`, certificate ARN, key ARNs),
+   so an island has exactly one `StackReference` and no island program ever names
+   a platform stack or its outputs. Swapping the platform for a different
+   provider's therefore touches atoll stacks only.
+2. **One owner per concern.** Platform: network, cluster, keys, certificate.
+   Atoll: edge, bucket, atoll service. Island: TG, rule, service, data. Nothing
+   is created twice and no tier reads "sideways" from a peer.
+3. **Single-resource resources stay with the atoll** — the SPA bucket (islands
+   write into their own `<pathPrefix>/` key prefix) and the CloudFront
+   distribution (islands contribute a target group + listener rule only). §5.6
+   turns these into the deploy/destroy matrix and states the consequences.
 
-`vpcId`, `privateSubnetIds`, `publicSubnetIds`, `clusterName`, `httpsListenerArn`,
-`albSecurityGroupId`, `atollSpaBucket`, `spaBucketForIsland` (a map keyed by
-island id, e.g. `seashellIsland`), `distributionDomain`, `hostedZoneId`.
+#### 5.1.1 Exports and the reference graph
 
-Not exported: the island's target group, listener rule, service, and database —
-the island creates those itself. The atoll exports only what an island cannot
-safely create (network, edge, shared buckets).
+Platform exports (`archipelago-platform/dev`):
+
+`vpcId`, `privateSubnetIds`, `publicSubnetIds`, `clusterName`, `kmsConfigKeyArn`,
+`kmsSecretsKeyArn`, `hostedZoneId`, `hostedZoneName`, `wildcardCertArn`,
+`ssmRoot`.
+
+Atoll exports (`pacific-atoll/dev`) — the islands' entire view of the world. The
+first six are **pass-throughs** of the values above; the rest are atoll-owned:
+
+`vpcId`, `privateSubnetIds`, `clusterName`, `certificateArn`, `kmsConfigKeyArn`,
+`kmsSecretsKeyArn` (pass-through) · `httpsListenerArn`, `albSecurityGroupId`,
+`spaBucket`, `distributionDomain`, `hostedZoneId` (atoll-owned).
+
+Not exported by anything: an island's target group, listener rule, service,
+database and secret — the island creates those itself. Each tier exports only
+what the tier below cannot safely create.
 
 ```java
+// examples/pacific-atoll/pulumi/src/main/java/.../PacificAtollStack.java
+var platform = new StackReference("archipelago-platform/dev");
+var vpcId    = platform.requireOutput("vpcId").applyValue(String.class::cast);
+var subnets  = platform.requireOutput("privateSubnetIds").applyValue(List.class::cast);
+var cluster  = platform.requireOutput("clusterName").applyValue(String.class::cast);
+var certArn  = platform.requireOutput("wildcardCertArn").applyValue(String.class::cast);
+// … then export the pass-throughs the islands need:
+
 // examples/seashell-island/pulumi/src/main/java/.../SeashellIslandStack.java
-var atoll = new StackReference("pacific-atoll/dev");
+var atoll = new StackReference("pacific-atoll/dev");   // exactly one reference
 var subnets = atoll.requireOutput("privateSubnetIds").applyValue(List.class::cast);
 var cluster = atoll.requireOutput("clusterName").applyValue(String.class::cast);
 var listenerArn = atoll.requireOutput("httpsListenerArn").applyValue(String.class::cast);
 ```
 
-### 5.2 Resource inventory (atoll stack)
+The platform stack name is config, not a literal: `archipelago.platform.stack`
+(§7.3) so a second account or a shared platform deployment needs no code change.
+
+### 5.2 Resource inventory
+
+#### 5.2.1 Platform stack (`archipelago-platform`)
 
 | Resource | Setting (dev) | Notes |
 |----------|---------------|-------|
-| VPC | `10.42.0.0/16` | 2 AZs (`us-east-1a/1b`), 2 private + 2 public subnets |
-| NAT | **one**, in `us-east-1a` | dev cost; prod = one per AZ |
+| VPC | `10.42.0.0/16`, 2 AZs (`us-east-1a/1b`) | one per platform stack, not per atoll (D22) |
+| Subnets | carved per atoll slice from `network.atolls.<id>.cidr` | a `/20` slice → 2 private + 2 public `/22`s, tagged `archipelago:atoll=<id>`; `network.azCount` decides the count |
+| NAT | **one per AZ pair**, shared by all atolls | dev could be one total (OQ8); a shared NAT is why per-atoll stacks stop paying for egress twice |
+| ECS cluster | `archipelago-platform-<stack>` | Container Insights off (dev); atolls and islands both schedule into it |
+| KMS | `alias/archipelago/<platform-stack>-config` (SSM SecureString) + `-secrets` (Secrets Manager) | key policy delegates via `kms:ViaService` for `ssm`/`secretsmanager` in this account, so a **new** atoll's task role can decrypt without editing the key (R16) |
+| Route53 | existing hosted zone lookup by name (`hostedZoneName`) | exported so atolls create their own records |
+| ACM | `*.<domain>` + `<domain>`, DNS-validated in this zone | one certificate for every atoll and island hostname; must live in `us-east-1` for CloudFront (D3) |
+| SSM root | `/archipelago` (+ `/archipelago/<atoll-id>` per atoll) | the namespace root from §6.2; the platform owns the root, each tier writes only its own subtree |
+| CloudWatch | `/archipelago/platform` log group | platform-level Flow Logs off in dev |
+
+No atoll-level resource lives here: no ALB, no CloudFront, no bucket, no service.
+
+#### 5.2.2 Atoll stack (`pacific-atoll`)
+
+| Resource | Setting (dev) | Notes |
+|----------|---------------|-------|
 | ALB | internet-facing, HTTPS only | SG ingress 443 **only from the CloudFront origin-facing managed prefix list**; plus a mandatory custom header check (`X-Archipelago-Origin`) in the listener rules' conditions |
-| ACM | `app.<domain>` (+ `*.<domain>` if islands get subdomains later) | must live in `us-east-1` for CloudFront (D3) |
-| Route53 | existing hosted zone lookup by name | `app.<domain>` A/AAAA alias → CloudFront |
-| CloudFront | one distribution, default + six ordered behaviors (§5.3) | `redirect-to-https`, IPv6, HTTP/2+3, access logging to a dedicated log bucket |
-| S3 | `atoll-spa-<account>-<region>`, `seashell-spa-<account>-<region>` | private, BPA on, SSE-S3, no public access; CloudFront OAC only |
+| ACM | none — uses the platform's `wildcardCertArn` | one cert, N atolls; a per-atoll cert is OQ8 |
+| Route53 | `app.<domain>` (or `<atoll-id>.<domain>`) A/AAAA alias → CloudFront | record only; the zone belongs to the platform |
+| CloudFront | one distribution; default behavior + per-island behaviors generated from the `islands` map (D18) — six for seashell (§5.3) | `redirect-to-https`, IPv6, HTTP/2+3, access logging to a dedicated log bucket |
+| S3 | one bucket `spa-<account>-<atoll-id>-<stack>` | private, BPA on, SSE-S3, no public access; CloudFront OAC only. Atoll objects at the root, island objects under `<pathPrefix>/` (D17) |
 | CloudFront Function | `spa-router` | viewer-request, §5.4 |
-| ECS cluster | `pacific-atoll-<stack>` | Container Insights off (dev) |
-| Atoll BFF service | 0.25 vCPU / 0.5 GB, 1 task, port 8090 | health check `GET /api/auth/me` → expect 401 (proves the app is up without a token) |
+| ECS service (atoll BFF) | 0.25 vCPU / 0.5 GB, 1 task, port 8090, on the **platform** cluster | health check `GET /api/auth/me` → expect 401 (proves the app is up without a token) |
 | RDS (island stack) | `db.t4g.micro`, 20 GB gp3, single-AZ, `postgres 16` | deletion protection **off** in dev, `dev` skip-final-snapshot; prod flips both |
-| Secrets | `pacific-atoll/<stack>/google-client-id` (plain, non-secret), `seashell-island/<stack>/db` (managed) | DB URL assembled in the island stack from the RDS endpoint |
+| SSM parameters | `/archipelago/<atoll-id>/<stack>/…` | the runtime config namespace from §6.2; atoll writes its own keys, each island writes its own subtree, task roles can only read their own prefix |
+| Secrets Manager | `seashell-island/<stack>/db` (managed, island stack) | DB URL assembled in the island stack from the RDS endpoint; consumed via the task definition `secrets` block (D21), not the SPI |
 
 ### 5.3 CloudFront behaviors — a 1:1 map of `nginx.conf`
 
@@ -514,6 +724,12 @@ var listenerArn = atoll.requireOutput("httpsListenerArn").applyValue(String.clas
 | `/seashell/assets/*` | immutable, real 404 | Same origin, no rewrite, immutable caching |
 | `/seashell/api/*` | `proxy_pass :8080`, **no rewrite** (BFF owns `context-path: /seashell`) | Origin: seashell ALB + island TG 8080; path forwarded unchanged |
 
+The seashell rows are the **template**, not hardcoded: the atoll stack generates
+the `/seashell`, `/seashell/`, `/seashell/assets/*`, `/seashell/api/*` behaviors
+from the `islands` entry (D18, §5.6.3), so island two produces
+`/lagoon/api/*` from the same four-row pattern. The three atoll rows
+(`/`, `/assets/*`, `/api/*`) are the fixed default-behavior set.
+
 Two details that must not be lost in translation:
 
 1. **Ordering.** CloudFront evaluates behaviors longest-pattern-first, matching
@@ -522,7 +738,7 @@ Two details that must not be lost in translation:
 2. **`/api/*` is the atoll; `/seashell/api/*` is the island.** Getting these
    backwards silently 404s every island request, because the island BFF's
    controller paths are `/api/**` *inside* the `/seashell` context path. The
-   verification step in M4 curls both.
+   verification step in M5 curls both.
 
 
 ### 5.4 SPA hosting: S3 + OAC + a CloudFront Function
@@ -599,9 +815,480 @@ out in OQ3 rather than pretend a `BucketObject` walk is a sync.
   the atoll stack provisions **no** database.
 
 
-## 6. Build wiring
+### 5.6 Independent deployability (D17, D18, D22)
 
-### 6.1 Container images vs static hosting (D4 clarification)
+#### 5.6.1 Ownership and the command matrix
+
+Independence is a property of the **state** and the **reference direction**, not
+of the resource count. Each project has its own `Pulumi.<stack>.yaml`, its own
+stack name, and its own state:
+
+| Project | Owns | Reads | Destroyable alone |
+|---|---|---|---|
+| `archipelago-platform` | VPC, the subnet slice of every atoll, NAT, ECS cluster, KMS config + secrets CMKs, hosted zone + wildcard cert, SSM root, platform log group | — | only after every atoll (so every island) is destroyed |
+| `pacific-atoll` | ALB + its SGs, listeners, CloudFront + function, Route53 record, SPA bucket, atoll TG + service + task role, log groups, atoll SSM subtree | platform: `vpcId`, subnets, `clusterName`, `wildcardCertArn`, key ARNs, `hostedZoneId` | only after every island is destroyed |
+| each island | TG, listener rule, ECS task def + service, SG ingress rule, RDS + SG, secret, log group, SPA objects under `<pathPrefix>/`, its SSM subtree | **only** the atoll (`StackReference`), which re-exports the platform values | always |
+
+That direction is the design: each tier **reads upward and writes downward** — an
+island reads atoll outputs and writes resources that hang off them (a listener
+rule, an S3 prefix, an SG rule); an atoll reads platform outputs and writes the
+edge. Nothing reads a lower tier's output, so there is no cycle and first-time
+creation has one order (platform, atoll, islands). The atoll re-export is what
+keeps the island tier ignorant of the platform tier (§5.1).
+
+| Scenario | Command | Notes |
+|---|---|---|
+| first deploy | aggregator (§5.6.2), or platform → atoll → island | each tier must exist first, by construction |
+| update the platform | `:examples:platform:pulumi:pulumiUp -Pstack=dev` | atolls and islands untouched unless the change is destructive (R15) |
+| add an atoll | platform `pulumiUp` (new CIDR slice, additive) then that atoll's `pulumiUp` | the slice is the only platform change (§5.7.2) |
+| update an island | `:examples:seashell-island:pulumi:pulumiUp -Pstack=dev` | atoll and platform untouched |
+| update the atoll | `:examples:pacific-atoll:pulumi:pulumiUp -Pstack=dev` | islands untouched; new behaviors are additive |
+| destroy an island | `:examples:seashell-island:pulumi:pulumiDestroy` | TG, rule, RDS, objects removed; siblings, atoll and platform unaffected |
+| destroy everything | aggregator destroy | islands → atolls → platform (`mustRunAfter`) |
+| another account | any row above with a different profile (§5.6.4) | no literals to edit |
+
+#### 5.6.2 The aggregator task
+
+Because the examples are subprojects of one Gradle build (§3), a root task can
+order other projects' tasks directly — none of §4.9's composite-build
+restrictions apply:
+
+```groovy
+// build.gradle (root)
+def platform = ':examples:platform:pulumi'
+def atolls   = [':examples:pacific-atoll:pulumi']      // grow per atoll / version
+def islands  = [':examples:seashell-island:pulumi']   // grow per island
+
+tasks.register('pulumiUpAll') {
+    group = 'deployment'
+    dependsOn "${platform}:pulumiUp"
+    dependsOn atolls.collect { "${it}:pulumiUp" }
+    dependsOn islands.collect { "${it}:pulumiUp" }
+    // dependsOn gives no ordering; mustRunAfter does.
+    atolls.each { a ->
+        project(a).tasks.named('pulumiUp') { t -> t.mustRunAfter "${platform}:pulumiUp" }
+    }
+    islands.each { isl ->
+        project(isl).tasks.named('pulumiUp') { t -> t.mustRunAfter atolls.collect { "${it}:pulumiUp" } }
+    }
+}
+
+tasks.register('pulumiDestroyAll') {
+    group = 'deployment'
+    dependsOn "${platform}:pulumiDestroy"
+    dependsOn atolls.collect { "${it}:pulumiDestroy" }
+    dependsOn islands.collect { "${it}:pulumiDestroy" }
+    atolls.each { a ->
+        project(a).tasks.named('pulumiDestroy') { t ->
+            islands.each { isl -> t.mustRunAfter "${isl}:pulumiDestroy" }
+        }
+    }
+    project(platform).tasks.named('pulumiDestroy') { t ->
+        atolls.each { a -> t.mustRunAfter "${a}:pulumiDestroy" }
+    }
+}
+```
+
+`atolls` and `islands` are the two lists a human maintains. `islands` is the same
+list the atoll stack reads from `Pulumi.<stack>.yaml` (to generate behaviors) and
+the same list the atoll BFF needs in `atoll.islands`; `atolls` must agree with the
+platform's `network.atolls` keys. M9 asserts all four agree, and fails the build
+on a mismatch.
+
+#### 5.6.3 The two residual couplings — and why they are acceptable
+
+There are exactly two, one per tier boundary, and both are *additive* deploys
+rather than hidden dependencies:
+
+1. **A new island needs an atoll `pulumiUp`**, because a CloudFront distribution
+   is one resource and CloudFront path patterns have no mid-path wildcard
+   (`/*/api/*` is invalid), so a per-island API behavior cannot be expressed
+   generically.
+2. **A new atoll needs a platform `pulumiUp`**, because its CIDR slice (and
+   therefore its subnets) is declared in the platform stack (§5.7.2). Without
+   that, an atoll would have to invent a VPC range that might collide with a
+   sibling's — the failure mode is worse than the deploy.
+
+Both keep their cost honest for the same three reasons:
+
+- additive only — new behaviors / new subnets, no replace, no downtime — and
+  generated from one config map (`islands`, `network.atolls`) instead of being
+  hand-edited in three places (`nginx.conf`, `application.yml`,
+  `docker-compose.yaml`) as it is today;
+- **updating** an existing island, or an existing atoll, the overwhelmingly
+  common operations, needs no deploy of the tier above it;
+- each is one command in the aggregator, and R15 records the platform one.
+
+Recorded, not planned, in case that ever bites: (a) serve island SPAs from the
+default behavior, since object keys already mirror URL paths
+(`/seashell/assets/x.js` → key `seashell/assets/x.js`), leaving only per-island
+API behaviors; (b) one distribution + subdomain per island
+(`seashell.app.<domain>`), fully independent at the edge but it changes the
+iframe `baseUrl` contract and the OAuth JS-origin story. Both are OQ6.
+
+#### 5.6.4 Account portability
+
+No account-specific value is a literal: account id and region come from
+`archipelago.aws.*` (D16), the domain from `Pulumi.<stack>.yaml`, and every ARN is
+derived. A second-account deployment is stack config only:
+
+```
+AWS_PROFILE=<account-b> ./gradlew pulumiUpAll -Pstack=dev \
+    -Parchipelago.aws.account-id=<b> -Parchipelago.aws.profile=<account-b>
+```
+
+Watch three things (M9): the Route53 hosted zone must already exist in that
+account (M0's check) and be discoverable by `hostedZoneName`; the new platform
+stack becomes the atoll's `archipelago.platform.stack` value (`platform/dev` →
+`platform-b/dev`, or the same name in another account); and Google OAuth
+origins/redirect URIs change with the domain (M6's checklist).
+
+### 5.7 The platform stack (D22, §4.10)
+
+#### 5.7.1 Why it is its own tier
+
+An account has services that outlive any atoll and that an atoll must not own:
+the VPC, the NAT, the ECS cluster, the keys, and the certificate for the domain.
+Splitting them out buys four things that matter more than the extra stack:
+
+- **one account holds many atolls and many versions of one atoll** (D24) without
+  duplicating a VPC, a NAT, a cluster or a certificate per atoll;
+- **blast-radius separation**: `pulumiDestroy` on an atoll can no longer take the
+  network down, and a platform change is deliberately the rarest, most-reviewed
+  operation in the repo (R15);
+- **provider swappability at the right boundary**: the per-cloud code is
+  `core/pulumi/platform/<provider>`; atoll and island programs never import AWS
+  types, so a GCP platform is a new module, not a rewrite of §5.3–§5.6;
+- **cost**: NAT and the cluster are amortized across atolls, which is what makes
+  "deploy a second version to try something" affordable at all.
+
+The platform tier still contains **no atoll-level resource** (§5.2.1) — the
+moment something is per-atoll it belongs in the atoll stack.
+
+#### 5.7.2 Per-atoll network slices
+
+The platform owns the VPC and carves one slice per atoll, because that is the
+only place where a cross-atoll collision can be detected before deploy:
+
+| Config key | dev value | Derived |
+|---|---|---|
+| `network.atolls.pacific-atoll.cidr` | `10.42.0.0/20` | 2 private + 2 public `/22` (one pair per AZ), NAT-routed |
+| `network.atolls.laguna-atoll.cidr` | `10.42.16.0/20` | same shape |
+| `network.azCount` | `2` | `us-east-1a`, `us-east-1b` |
+
+Slices are keyed by **atoll id**, not by stack: two *versions* of pacific-atoll
+(`dev`, `v2`) share one slice and are isolated from each other by security groups,
+while a genuinely separate atoll (`laguna-atoll`) gets its own. That keeps the
+platform's atoll list as short as the number of atolls, not the number of
+deploys.
+
+Rules the implementation enforces (fail the preview, not the deploy):
+
+- slices must not overlap and must sit inside `network.vpcCidr` (`10.42.0.0/16`
+  gives 16 slices — enough for this plan and asserted in M3);
+- every subnet is tagged `archipelago:platform=<stack>` and
+  `archipelago:atoll=<atoll-id>`; the atoll reads *its* subnet ids from the
+  platform outputs, never "the first two subnets";
+- the atoll exports those ids unchanged to islands (§5.1.1), so an island's
+  view is identical to what it would have seen if the atoll owned the VPC.
+
+#### 5.7.3 Zone, certificate, keys, config root
+
+| Export | What it is | Who uses it |
+|---|---|---|
+| `hostedZoneId` / `hostedZoneName` | lookup of the existing zone by name (never created here, M0 confirms it exists) | atoll: `app.<domain>` A/AAAA alias |
+| `wildcardCertArn` | one `*.<domain>` + `<domain>` ACM cert, DNS-validated in that zone, `us-east-1` (D3) | atoll: attaches to its ALB listener |
+| `kmsConfigKeyArn` | CMK for SSM SecureString | atoll/island task roles (`kms:Decrypt`), §6.5 policy |
+| `kmsSecretsKeyArn` | CMK for Secrets Manager | island stack's DB secret (§5.5) |
+| `ssmRoot` | `/archipelago` | every tier's `ARCHIPELAGO_CONFIGURATION_SSM_PREFIX` (§6.2) |
+
+One certificate for every atoll and island hostname is the deliberate choice:
+`*.<domain>` already covers `app.<domain>`, `laguna.<domain>` and
+`seashell.app.<domain>`, so adding an atoll costs no ACM validation round-trip.
+A per-atoll certificate (better least-privilege, worse operational count) is
+OQ8.
+
+Both key policies delegate rather than enumerate: the `ViaService` conditions let
+`ssm.us-east-1.amazonaws.com` and `secretsmanager.us-east-1.amazonaws.com` use
+the key for this account, so a task role created **later** by a new atoll or
+island can decrypt its own subtree without a platform key-policy edit — that is
+what makes additive atoll deploys actually additive (R16).
+
+#### 5.7.4 Several atolls, several versions, one platform
+
+Atoll **identity** (`archipelago.atoll.id`) drives names; the atoll **stack** is
+the instance. Two atolls and two versions of one atoll, all in one account:
+
+| atoll id | stack | hostname | SSM prefix | SPA bucket |
+|---|---|---|---|---|
+| `pacific-atoll` | `dev` | `app.<domain>` | `/archipelago/pacific-atoll/dev` | `spa-<acct>-pacific-atoll-dev` |
+| `pacific-atoll` | `v2` | `app-v2.<domain>` | `/archipelago/pacific-atoll/v2` | `spa-<acct>-pacific-atoll-v2` |
+| `laguna-atoll` | `dev` | `laguna.<domain>` | `/archipelago/laguna-atoll/dev` | `spa-<acct>-laguna-atoll-dev` |
+
+All three reference the same `archipelago-platform/dev`; the difference is
+entirely `Pulumi.<stack>.yaml` plus `-Pstack`, which is what makes a blue/green
+atoll upgrade (two stacks side by side, one platform) a config exercise rather
+than a second deployment project. Shared: VPC, NAT, cluster, keys, zone, cert.
+Not shared: ALB, distribution, bucket, task definitions, SGs, and — for
+islands — databases and secrets. §5.7.2's slice entry is the only platform change
+a new atoll requires, and M9 rehearses exactly that row.
+
+## 6. Cross-provider configuration and secrets (D19–D21)
+
+The IaC layer already has a provider seam (`CloudProvider`, §4.2): one
+provider-agnostic extension + bean, per-cloud adapters behind it. Configuration
+and secrets need the same treatment on the **runtime** side, because that is
+where a BFF would otherwise import `software.amazon.awssdk:ssm` directly and
+couple itself to AWS permanently.
+
+Two halves, one convention:
+
+| Half | Lives in | Owns |
+|---|---|---|
+| Write | `archipelago.pulumi-stack` via `CloudProvider.config()` / `.secrets()` | creating the SSM parameters / secrets, and the task role's read policy |
+| Read | `core/spring/configuration` + `core/spring/configuration/<provider>` | turning those values into Spring properties without the app knowing which cloud it runs on |
+| Namespace | documented once in `core/spring/configuration/README.md` | `/archipelago/<atoll-id>/<stack>/<island-id>/<spring.property.key>` (D20) |
+
+### 6.1 Module layout and dependency rules
+
+```
+core/spring/configuration/          aggregator — SPI + Spring attach point
+  spi/ConfigurationSource.java      non-secret, property-shaped values
+  spi/SecretSource.java             single secret value, fetched on demand
+  exception/ConfigurationSourceException.java
+  ConfigurationSourceEnvironmentPostProcessor.java
+core/spring/configuration/aws/      SSM Parameter Store + Secrets Manager
+core/spring/configuration/gcp/      future: Secret Manager + Parameter Manager
+core/spring/configuration/azure/    future: App Configuration + Key Vault
+```
+
+Rules copied from the `core/spring/authentication` → `.../google` precedent,
+which is the framework's canonical aggregator + provider-sibling shape:
+
+- **The aggregator is a leaf.** `archipelago.spring-lib` only (Lombok +
+  `spring-boot-starter` arrive from the parent `core/spring/build.gradle`
+  `allprojects` block; never re-declared). No cloud SDK, no `spring-web`, no
+  JPA, and no dependency on `core/spring/authentication` / `atoll` / `web` —
+  which is why it defines its own `ConfigurationSourceException` instead of
+  reusing the auth module's `ConfigurationException`. Horizontals do not import
+  each other.
+- **A provider sibling declares the aggregator `api`** (the SPI types are the
+  contract it consumes) and **the cloud SDK `implementation`** — consumers must
+  never compile against `software.amazon.awssdk.*`; that is the entire point of
+  the seam.
+- Both register through `META-INF/spring/org.springframework.boot.autoconfigure.AutoConfiguration.imports`
+  (matching `core/spring/jpa`, `atoll`, `authentication`). The aggregator *also*
+  ships a `META-INF/spring.factories` entry for its
+  `EnvironmentPostProcessor` — see §6.4.
+- Consumer-isolation holds: no `core/` file may name a path under `examples/`
+  (acceptance: `grep -r 'examples/' core/` is empty).
+
+### 6.2 The namespace convention (D20)
+
+One parameter path per property, with `/` mapped to `.` so the value lands on a
+real Spring key and **no application code changes**:
+
+| SSM / secret path | Spring property it becomes |
+|---|---|
+| `/archipelago/pacific-atoll/dev/pacific-atoll/archipelago/security/google/client-id` | `archipelago.security.google.client-id` |
+| `/archipelago/pacific-atoll/dev/pacific-atoll/atoll/islands/0/base-url` | `atoll.islands[0].base-url` |
+| `/archipelago/pacific-atoll/dev/seashell-island/spring/datasource/url` | `spring.datasource.url` |
+
+Shape: `/archipelago/<atoll-id>/<stack>/<owner>/<dotted.property.path>`, where
+`<owner>` is the deploying project's island id (`pacific-atoll` for the atoll).
+Consequences worth stating:
+
+- each owner can only write **and read** its own subtree, so the task role policy
+  is one prefix (`/archipelago/pacific-atoll/dev/seashell-island/*`) and islands
+  cannot read each other's config by accident;
+- `<stack>` in the path is what makes two stacks (and two accounts) coexist in
+  one account's SSM without name collisions;
+- the leading `/archipelago/<atoll-id>/<stack>/` prefix is the **only** bootstrap
+  value the container needs, passed as a plain env var
+  (`ARCHIPELAGO_CONFIGURATION_SSM_PREFIX`), because it cannot come from SSM
+  itself. Region comes from the AWS default provider chain
+  (`AWS_REGION`, set by the stack).
+- the root `/archipelago` (and each `/archipelago/<atoll-id>` level) is owned by
+  the **platform** stack (§5.7.3), so every tier of the namespace tree has
+  exactly one owner; the env var still carries only the leaf
+  `<atoll-id>/<stack>/<owner>`.
+
+Precedence, stated once: the SPI's property source is inserted **above**
+`application.yml` but **below** `systemEnvironment`, so deploy-time SSM values
+beat the committed dev defaults in the apps' YAML while a one-off
+`-e FOO=bar`-style environment override still wins. Anything else (a
+`PropertySource` above `systemEnvironment`) would make the container
+un-debuggable; anything below `application.yml` would make the committed
+`${POSTGRES_URL:…localhost…}` defaults shadow production forever.
+
+### 6.3 The SPI
+
+Two interfaces, deliberately small. Neither knows about HTTP, AWS, or Spring
+Web:
+
+```java
+package com.archipelago.core.configuration.spi;
+
+/** Non-secret, property-shaped values (client ids, base URLs, feature flags). */
+public interface ConfigurationSource {
+    String name();                 // "aws-ssm" — appears in logs, never in consumers
+    int order();                   // lower first; 0 for a provider default
+    Map<String, String> load();    // Spring property key -> value
+    default boolean enabled() { return true; }
+}
+
+/** A single secret value, fetched only when a consumer asks for it. */
+public interface SecretSource {
+    String name();
+    Optional<String> fetch(String key);   // must never log the value
+}
+```
+
+Provider discovery mirrors how Spring's own `EnvironmentPostProcessor` extension
+point works — the aggregator hardcodes **no** provider name:
+
+```java
+// core/spring/configuration/src/main/resources/META-INF/spring.factories
+org.springframework.boot.env.EnvironmentPostProcessor=\
+com.archipelago.core.configuration.ConfigurationSourceEnvironmentPostProcessor
+
+// core/spring/configuration/aws/src/main/resources/META-INF/spring.factories
+com.archipelago.core.configuration.spi.ConfigurationSource=\
+com.archipelago.core.configuration.aws.AwsSsmConfigurationSource
+com.archipelago.core.configuration.spi.SecretSource=\
+com.archipelago.core.configuration.aws.AwsSecretsManagerSecretSource
+```
+
+The aggregator's post-processor does
+`SpringFactoriesLoader.loadFactories(ConfigurationSource.class, classLoader)`,
+filters by `enabled()`, sorts by `order()`, and merges the results (first source
+wins on duplicate keys) into one `MapPropertySource` named `archipelagoConfiguration`.
+`SecretSource` is exposed as a `@ConditionalOnMissingBean` bean from the
+aggregator's auto-configuration so tests can stub it and a consumer can replace
+it — the same guard pattern `AtollRemotesAutoConfiguration` already uses.
+
+Failure policy: `load()` throwing wraps into `ConfigurationSourceException` and
+fails startup, because a half-configured BFF serving 500s is worse than a task
+that never becomes healthy and gets rolled back by ECS. Escape hatch:
+`archipelago.configuration.fail-on-error=false` for local runs.
+
+### 6.4 Where it attaches to Spring (and why not an `@AutoConfiguration`)
+
+`@AutoConfiguration` runs **after** the `Environment` is built, which is too late
+for anything the container reads during configuration: `spring.datasource.*`
+(bound while `DataSourceAutoConfiguration` builds the pool), `logging.level.*`,
+`management.endpoints.*`, and profile-specific overrides. So the property source
+has to be installed by an `EnvironmentPostProcessor`:
+
+- order it `Ordered.HIGHEST_PRECEDENCE + 20` so it runs **after**
+  `ConfigDataEnvironmentPostProcessor` (`HIGHEST_PRECEDENCE + 10`), which is what
+  loads `application.yml` — otherwise we would not know what we are overriding;
+- insert with
+  `environment.getPropertySources().addAfter(StandardEnvironment.SYSTEM_ENVIRONMENT_PROPERTY_SOURCE_NAME, source)`,
+  which yields exactly the precedence §6.2 states (above YAML, below env vars);
+  fall back to `addLast` when that source is absent (unit tests).
+
+The `SecretSource` bean is a plain `@AutoConfiguration`, since it is only pulled
+by application beans. Secrets are **not** projected into the property source:
+that would put them in `/actuator/env` and in any `configprops` dump. Consumers
+that need one (a signing key, a future provider's client secret) inject
+`SecretSource` and call `fetch` where the value is used. Belt and braces: the
+aggregator registers a `SanitizingFunction` for keys under
+`archipelagoConfiguration` so accidental exposure through actuator is masked
+even for values that do not contain the word `secret`.
+
+### 6.5 The AWS implementation (`core/spring/configuration/aws`)
+
+```groovy
+// core/spring/configuration/aws/build.gradle
+plugins { id 'archipelago.spring-lib' }
+description = 'core-spring-configuration-aws — SSM Parameter Store + Secrets Manager sources'
+
+dependencies {
+    api project(':core:spring:configuration')            // the SPI is the contract
+    implementation "software.amazon.awssdk:ssm"          // implementation: consumers
+    implementation "software.amazon.awssdk:secretsmanager" //  must not see the SDK
+}
+```
+
+Verbs and their AWS calls:
+
+| Path | Call | Notes |
+|---|---|---|
+| `ConfigurationSource.load()` | `ssm:GetParametersByPath` on `<prefix>/<owner>`, `recursive(true)`, `withDecryption(true)` | paginate (SSM returns ≤10 parameters/page); strip prefix, map `/`→`.`, drop empty values |
+| `SecretSource.fetch(key)` | `secretsmanager:GetSecretValue` | key is the secret name from `archipelago.configuration.aws.secrets.*`; if the payload is JSON, `key#field` selects a field |
+
+Limits to respect (they are why the convention uses one parameter per property,
+not one JSON blob): **4 KB per parameter value**, **10 KB per response**, and no
+`#`/`:`/`?` in a parameter name. Credentials come from the AWS default provider
+chain — ECS task role in the cloud, `aws sso login` + `AWS_PROFILE` locally.
+There is no static-key code path to misuse. Least-privilege policy, emitted by
+the stack (§6.6) and mirrored in this module's README:
+
+```json
+{ "Effect": "Allow",
+  "Action": ["ssm:GetParametersByPath", "ssm:GetParameters"],
+  "Resource": "arn:aws:ssm:us-east-1:<account>:parameter/archipelago/pacific-atoll/dev/<owner>" },
+{ "Effect": "Allow",
+  "Action": ["ssm:GetParametersByPath", "ssm:GetParameters"],
+  "Resource": "arn:aws:ssm:us-east-1:<account>:parameter/archipelago/pacific-atoll/dev/<owner>/*" },
+{ "Effect": "Allow", "Action": ["secretsmanager:GetSecretValue"],
+  "Resource": "arn:aws:secretsmanager:us-east-1:<account>:secret:<owner>/*" }
+```
+
+(plus `kms:Decrypt` on the platform's `kmsConfigKeyArn`, which the stack reads as
+a pass-through export rather than hardcoding a key id — §5.7.3). The key policy is
+deliberately **not** enumerated per task role: its `kms:ViaService` condition
+already admits `ssm` for the whole account, so this policy is the only thing a new
+atoll or island has to add.
+
+### 6.6 The IaC half: `CloudProvider.config()` / `.secrets()`
+
+The provider-agnostic extension from §4.2 grows two accessors, so a stack never
+names an AWS resource type — the same reason `alb(...)`/`ecrRepo(...)` are on the
+provider and not in the stack program:
+
+| SPI operation | AWS realization (`AwsProvider`) |
+|---|---|
+| `config().put(name, value)` | `aws:ssm/Parameter` (String, standard tier, encrypted with the platform's `kmsConfigKeyArn`) |
+| `config().policyForOwner()` | the IAM policy document in §6.5, scoped to the caller's own prefix |
+| `secrets().define(name, json)` | `aws:secretsmanager/Secret` + `SecretVersion`, `recoveryWindowInDays` from config |
+| `secrets().arnOf(name)` | reference for the task definition's `secrets` block |
+
+Each stack calls `config().put` for its own `<owner>` subtree only, and attaches
+`config().policyForOwner()` to its own task role. That single convention is what
+keeps the "each island reads only its own prefix" property true without the
+atoll's help — and therefore keeps islands independently deployable (§5.6).
+
+The provider's KMS key ARN is **not** SPI state: the stack program holds the
+platform `StackReference` and passes the ARN into `config().policyForOwner(keyArn)`,
+so `CloudProvider` stays platform-agnostic, the key id never becomes a config
+literal, and the same provider code works against any platform stack (§5.7.3).
+
+### 6.7 What actually moves (D21)
+
+| Value today | Today | After M7 |
+|---|---|---|
+| Google client id (atoll) | committed literal in `application.yml` | SSM `…/pacific-atoll/archipelago/security/google/client-id`, still with the committed value as the dev fallback |
+| Island `baseUrl` (atoll registry) | `atoll.islands[].baseUrl` in `application.yml` | SSM `…/pacific-atoll/atoll/islands/0/base-url` — the property-source precedence in §6.2 makes it win, with **no change to `core/spring/atoll`** and no change to `AtollRemotesProperties`. List binding is index-based, so this overrides an existing entry rather than adding one (dynamic add/remove is OQ7) |
+| DB URL / user / password (island) | `${POSTGRES_URL:…}` env placeholders | **unchanged** — stays in the task definition `secrets` block. Container-level secrets should not round-trip through Spring at all (D21) |
+| Everything else | — | stays env/config until there is a reason; the SPI is a seam, not a mandate to move every property |
+
+### 6.8 What a second provider costs
+
+`core/spring/configuration/gcp` = two SPI implementations, one
+`spring.factories` file, a `build.gradle` with the aggregator on `api` and the
+GCP SDK on `implementation`, one README documenting its namespace mapping and its
+IAM-equivalent. Nothing in the aggregator changes; no consumer changes; the IaC
+side adds a `GcpProvider` implementing the same `CloudProvider` (§4.2) and
+`ConfigStore`/`SecretStore`. That is the whole portability claim, and it is worth
+stating plainly: the *contract* is the namespace convention in §6.2, not the
+Java API — a GCP store keyed by the same paths is drop-in compatible even if its
+call shape differs.
+
+## 7. Build wiring
+
+### 7.1 Container images vs static hosting (D4 clarification)
 
 Four deployables, two artefacts kinds:
 
@@ -644,7 +1331,7 @@ contract. The alternative (multi-stage, `buildContext = rootProject.projectDir`,
 repo into the context with no `.dockerignore` in place today; M2 keeps it as the
 fallback if the host-built jar proves fragile in CI.
 
-### 6.2 SPA base paths
+### 7.2 SPA base paths
 
 - atoll: default Vite `base: '/'` → served at `/`, assets at `/assets/*`. ✔
   matches the default behavior; objects sit at the bucket root.
@@ -658,30 +1345,39 @@ The prefix the island uses is its own `pathPrefix` from the atoll's registry
 (`atoll.islands[0].pathPrefix: /seashell` in
 `examples/pacific-atoll/atoll-spring-service/src/main/resources/application.yml`).
 Two sources of truth for one string is a footgun, so the island stack reads
-`pathPrefix` from `Pulumi.<stack>.yaml` and M4 asserts the two agree.
+`pathPrefix` from `Pulumi.<stack>.yaml` and M5 asserts the two agree.
 
-### 6.3 Configuration matrix
+### 7.3 Configuration matrix
 
 | Where | Key | Value in dev | Source |
 |---|---|---|---|
 | `gradle.properties` | `archipelago.aws.account-id` / `.region` / `.profile` | `1234…` / `us-east-1` / SSO profile | D16 |
-| `Pulumi.dev.yaml` (atoll) | `domain`, `hostedZoneName`, `googleClientId` | `archipelago-architecture.com` etc. | stack config (D13) |
+| `Pulumi.dev.yaml` (platform) | `network.vpcCidr`, `network.azCount`, `network.atolls.*.cidr` | `10.42.0.0/16`, `2`, one slice per atoll | §5.7.2 |
+| `Pulumi.dev.yaml` (platform) | `domain`, `hostedZoneName`, `configuration.root` | `archipelago-architecture.com`, `/archipelago` | §5.7.3 |
+| `Pulumi.dev.yaml` (atoll/island) | `archipelago.platform.stack` | `archipelago-platform/dev` | the only atoll→platform input |
+| `Pulumi.dev.yaml` (atoll) | `archipelago.atoll.id`, `domain`, `googleClientId` | `pacific-atoll`, apex domain, client id | identity + stack config (D13, D24) |
 | `Pulumi.dev.yaml` (atoll) | `atollBff.desiredCount`, `cpu`, `memory` | `1`, `256`, `512` | stack config |
 | `Pulumi.dev.yaml` (island) | `rds.instanceClass`, `rds.allocatedStorage` | `db.t4g.micro`, `20` | stack config |
 | ECS task env (atoll BFF) | `ATOLL_ISLANDS_0_BASEURL` | `https://app.<domain>/seashell/` | island registry; must be the **public** URL or the iframe `src` and `allowedOrigins` are wrong |
 | ECS task env (atoll BFF) | `ARCHIPELAGO_SECURITY_GOOGLE_CLIENTID` | same client id as stack config | relaxed binding for `archipelago.security.google.client-id` |
 | ECS task secret (island) | `POSTGRES_URL`, `POSTGRES_USER`, `POSTGRES_PASSWORD` | from Secrets Manager | §5.5 |
-| Google console (manual) | Authorized JS origin + redirect URI | `https://app.<domain>` | outside Pulumi — M5 checklist item |
+| ECS task env (both BFFs) | `ARCHIPELAGO_CONFIGURATION_SSM_PREFIX` | `/archipelago/pacific-atoll/dev/<owner>` | **from M7** — the only config bootstrap value (§6.2) |
+| Google console (manual) | Authorized JS origin + redirect URI | `https://app.<domain>` | outside Pulumi — M6 checklist item |
+
+M7 changes **where** two of these are read from, not what they contain: the atoll
+`ATOLL_ISLANDS_0_BASEURL` / `ARCHIPELAGO_SECURITY_GOOGLE_CLIENTID` env vars
+become SSM parameters under the atoll's own prefix (§6.7), while the island's
+`POSTGRES_*` secrets stay in the task definition's `secrets` block (D21).
 
 The atoll's `atoll.islands[0].baseUrl` lives in the **island's** public URL,
 which creates a small ordering wrinkle: the atoll BFF needs the final domain
 before the island exists. Because the domain is deterministic
 (`app.<domain>` + `/seashell/`), the atoll stack can be deployed first with that
 value and the island second — no circular dependency, just an ordering note in
-M3/M4.
+M4/M5.
 
 
-## 7. Milestones and verification
+## 8. Milestones and verification
 
 Each milestone is independently verifiable and independently revertible. Stop
 for review after each (per `AGENTS.md` §5 "acting on steps defined in a markdown
@@ -727,10 +1423,34 @@ pacific-atoll/atoll-spring-service --query 'imageDetails[0].imageTags'`;
 `curl -s -o /dev/null -w '%{http_code}' localhost:8090/api/auth/me` → `401`
 (app up, gate working).
 
-### M3 — Atoll stack: network, edge, both SPAs, atoll BFF
+### M3 — Platform stack (§4.10, §5.7)
 
-Deliver §5.1 (atoll side), §5.2, §5.3, §5.4, and the seashell SPA upload path
-(bucket + objects only; the island stack lands in M4).
+Deliver `core/pulumi/platform`, `core/pulumi/platform/aws`, and the thin
+`examples/platform/pulumi` program, with the *smallest* useful platform: VPC + one
+atoll slice, cluster, both KMS keys, zone lookup + wildcard cert, SSM root. No
+atoll resources; this milestone is the one that proves `ComponentResource` reuse
+(§3) before M4 depends on it.
+
+**Verify:**
+```
+./gradlew :examples:platform:pulumi:pulumiUp -Pstack=dev
+aws ec2 describe-vpcs --filters Name=tag:archipelago:platform,Values=archipelago-platform-dev
+aws ec2 describe-subnets --filters Name=tag:archipelago:atoll,Values=pacific-atoll
+aws ecs list-clusters | grep archipelago-platform-dev
+aws kms describe-key --key-id alias/archipelago/archipelago-platform-dev-config
+aws acm list-certificates --query "CertificateSummaryList[?DomainName=='*.<domain>']"
+aws ssm get-parameter --name /archipelago
+```
+Also: `pulumiDestroy` on it succeeds from clean, `pulumiPreview` with an
+overlapping `network.atolls.*.cidr` **fails before** the deploy (§5.7.2), and a
+service-less `kms:ViaService` decrypt is impossible from outside the account
+(sanity check of the key policy).
+
+### M4 — Atoll stack: edge, both SPAs, atoll BFF
+
+Deliver §5.1 (atoll side), §5.2.2, §5.3, §5.4, and the seashell SPA upload path
+(bucket + objects only; the island stack lands in M5). The atoll reads the
+platform outputs of M3 and re-exports the pass-throughs of §5.1.1.
 
 **Verify:**
 ```
@@ -743,7 +1463,7 @@ curl -sI https://app.<domain>/seashell/assets/nope.js # 404, NOT html
 ```
 
 
-### M4 — Seashell-island stack
+### M5 — Seashell-island stack
 
 Deliver `examples/seashell-island/pulumi` (§5.1 island side, §5.5): StackReference,
 TG 8080, listener rule priority 100 on `/seashell/api/*`, ECS service, RDS,
@@ -758,12 +1478,14 @@ curl -sI https://app.<domain>/seashell/api/nope    # 404 JSON from the BFF, not 
 aws ecs execute-command ... --command "psql \$POSTGRES_URL -c '\dt'"  # beach/sea_shell tables
 ```
 
-### M5 — Authentication and the atoll registry
+### M6 — Authentication and the atoll registry
 
 - Google Cloud Console: add `https://app.<domain>` as an authorized JavaScript
   origin and redirect URI (manual, cannot be done from Pulumi).
 - Atoll BFF task env: `ARCHIPELAGO_SECURITY_GOOGLE_CLIENTID`,
-  `ATOLL_ISLANDS_0_BASEURL=https://app.<domain>/seashell/`.
+  `ATOLL_ISLANDS_0_BASEURL=https://app.<domain>/seashell/`. Env vars are the v1
+  mechanism because they are the fastest to verify; M7 moves the registry entry
+  to SSM (§6.7) without changing these verification steps.
 
 **Verify:** `curl -H "Authorization: Bearer $TOKEN"
 https://app.<domain>/api/atoll/remotes` → the manifest with the seashell
@@ -772,14 +1494,73 @@ completes (the same end state as
 `dev-log/authentication/atoll-integration-session-g-act1-seashell-bff-authentication-wiring.md`,
 but over HTTPS at a real domain).
 
-### M6 — Hardening pass
+### M7 — Configuration and secrets SPI (§6)
+
+New modules + the plugin's `config()`/`secrets()`, in this order:
+
+1. `core/spring/configuration` — SPI, `EnvironmentPostProcessor`, `SecretSource`
+   auto-config (§6.3, §6.4). Test first: an isolated `Environment` with a stub
+   `ConfigurationSource` (registered through a test `spring.factories`) proves
+   `foo.bar` lands above `application.yml` and below a system property/env var.
+2. `core/spring/configuration/aws` — SSM Parameter Store + Secrets Manager
+   sources (§6.5), plus the two `settings.gradle` `include` lines and a short
+   README carrying the namespace table and the IAM policy.
+3. `archipelago.pulumi-stack`: extend `CloudProvider` with `config()` /
+   `secrets()`; implement both in `AwsProvider` (§6.6). The atoll and island
+   stacks write their own subtree and attach `policyForOwner()` to their own task
+   role.
+4. Move exactly one value end-to-end: the atoll's island `baseUrl` (§6.7). The
+   Google client id keeps its committed default in v1.
+
+**Verify:** `aws ssm get-parameters-by-path --path
+/archipelago/pacific-atoll/dev/pacific-atoll --recursive` lists the params;
+`curl https://app.<domain>/api/atoll/remotes` still returns the seashell entry,
+now sourced from SSM rather than YAML; locally,
+`ARCHIPELAGO_CONFIGURATION_SSM_PREFIX=/archipelago/pacific-atoll/dev/pacific-atoll
+AWS_PROFILE=<p> ./gradlew :examples:pacific-atoll:atoll-spring-service:bootRun`
+starts, logs `Configuration source aws-ssm loaded N properties` and logs **no**
+values. Negative test: delete the parameter → boot fails with
+`ConfigurationSourceException` only when `archipelago.configuration.fail-on-error=true`.
+
+### M8 — Hardening pass
 
 SG lockdown re-checked, no secret literals in task definitions, log retention
 14 days, ECS deployment circuit breaker + rollback, CloudFront access logging,
 AWS Budget alarm, `./gradlew :examples:pacific-atoll:pulumi:pulumiRefresh`
 reports no drift, and one `destroy`/`up` cycle from empty.
 
-### M7 — Docs and ADR
+### M9 — Whole-account orchestration and portability (§5.6)
+
+Deliver the root `pulumiUpAll` / `pulumiDestroyAll` aggregator tasks, the single
+`islands` list in `Pulumi.<stack>.yaml`, the `atolls` list checked against the
+platform's `network.atolls`, and behavior generation from it (D18) so the atoll
+stack stops hardcoding seashell.
+
+**Verify:**
+```
+1. ./gradlew pulumiUpAll -Pstack=dev                  # from empty: all three tiers, one run
+2. ./gradlew :examples:seashell-island:pulumi:pulumiDestroy
+   curl -sI https://app.<domain>/                     # still 200 — atoll untouched
+3. ./gradlew pulumiUpAll -Pstack=dev                  # island restored, atoll no-op
+4. ./gradlew :examples:pacific-atoll:pulumi:pulumiDestroy
+   aws ec2 describe-vpcs --filters Name=tag:archipelago:platform,Values=archipelago-platform-dev
+                                                      # still there — platform untouched
+5. ./gradlew pulumiUpAll -Pstack=dev                  # atoll + island back, platform no-op
+6. # a second atoll on the same platform (§5.7.4): add Pulumi.laguna.yaml
+   #   (archipelago.atoll.id=laguna-atoll, its own hostname) + its CIDR slice, then
+   ./gradlew :examples:platform:pulumi:pulumiUp -Pstack=dev
+   ./gradlew :examples:pacific-atoll:pulumi:pulumiUp -Pstack=laguna   # its own bucket/SSM prefix
+7. ./gradlew pulumiDestroyAll                         # aws ecs list-clusters / rds
+                                                      # describe-db-instances / s3 ls all empty
+8. AWS_PROFILE=<b> ./gradlew pulumiUpAll -Pstack=dev \
+       -Parchipelago.aws.account-id=<b> -Parchipelago.aws.profile=<b>
+   # same end state, zero edits; then pulumiDestroyAll in account b
+```
+
+Step 4 is the one D22 exists for: an atoll destroy that leaves the network, the
+cluster, the keys and the certificate alone.
+
+### M10 — Docs and ADR
 
 - `examples/README.md`: replace "Examples are **not** deployed anywhere" with the
   IaC-is-part-of-the-example statement (D5) — AWS first, GCP/Azure planned.
@@ -789,32 +1570,49 @@ reports no drift, and one `destroy`/`up` cycle from empty.
   §3.
 - `core/pulumi/README.md`: new (the module has none today) — module purpose,
   bean/interface contract, "additive-only" binary-compat rule from §4.9.
+- `core/pulumi/platform/README.md` + `.../aws/README.md`: new — the `PlatformSpec`
+  surface, the slice rules (§5.7.2), the export contract (§5.1.1), and the
+  checklist for adding a provider (one module + one `META-INF/services` line).
+- `examples/README.md`: also mention `examples/platform` as the thin program that
+  consumes the library rather than a place where platform code lives (D23).
+- `core/spring/configuration/README.md` + `.../aws/README.md`: new — namespace
+  convention (§6.2), SPI contract, IAM policy, precedence rules.
+- `core/spring/README.md`: add the `configuration` family to the aggregator's
+  "what lives where" list (it enumerates every spring subproject, and the
+  read-before-edit gate makes a stale list expensive).
 - `examples/pacific-atoll/dev-proxy/README.md`: one line that nginx.conf mirrors
   the AWS behavior table in §5.3.
 - `dev-log/iac/README.md`: append this session to the chronology.
 
-## 8. Risks
+## 9. Risks
 
 | # | Risk | Mitigation |
 |---|------|------------|
 | R1 | **Composite-build type sharing** (§4.9): `build-plugin` can only see `core/pulumi` as a published artifact | `publishToMavenLocal` dev loop; `implementation` (not `compileOnly`) so parent-first delegation holds; additive-only bean changes |
 | R2 | Pulumi + AWS CLIs are absent on this machine | M0, before any code |
-| R3 | Google OAuth rejects the new origin / redirect URI | M5 checklist; the local flow already proved the shape via mkcert at `dev.archipelago-architecture.com` |
-| R4 | `BASEURL`-driven `allowedOrigins` derived from `/api/atoll/remotes`: a wrong (internal ALB) URL silently breaks the postMessage handshake | Always the **public** CloudFront URL; M5 asserts it |
+| R3 | Google OAuth rejects the new origin / redirect URI | M6 checklist; the local flow already proved the shape via mkcert at `dev.archipelago-architecture.com` |
+| R4 | `BASEURL`-driven `allowedOrigins` derived from `/api/atoll/remotes`: a wrong (internal ALB) URL silently breaks the postMessage handshake | Always the **public** CloudFront URL; M6 asserts it |
 | R5 | CloudFront cannot do per-behavior HTML fallbacks via error responses | CloudFront Function (§5.4) attached to SPA behaviors only |
-| R6 | `/api/*` vs `/seashell/api/*` mix-up | Both curled in M3/M4; path table in §5.3 copied from nginx.conf |
+| R6 | `/api/*` vs `/seashell/api/*` mix-up | Both curled in M4/M5; path table in §5.3 copied from nginx.conf |
 | R7 | Stale hashed assets accumulate in S3 | Accepted for v1; OQ3 |
-| R8 | `pulumi-aws` v7 API drift vs. the v6 examples read from omega | Pin exactly; M1 smoke stack validates the SDK surface before M3 |
-| R9 | Cost surprise (NAT, RDS, CloudFront egress) | Single NAT, `db.t4g.micro` single-AZ, 14-day log retention, budget alarm at M6 |
-| R10 | The atoll stack owns shared resources, so `pulumiDestroy` on it takes the whole edge down | Documented ordering: destroy islands first, then the atoll; `prod` gets deletion protection on RDS + the buckets |
+| R8 | `pulumi-aws` v7 API drift vs. the v6 examples read from omega | Pin exactly; M1 smoke stack validates the SDK surface before M4 |
+| R9 | Cost surprise (NAT, RDS, CloudFront egress) | Single NAT, `db.t4g.micro` single-AZ, 14-day log retention, budget alarm at M8 |
+| R10 | The atoll stack owns the edge, so `pulumiDestroy` on it takes that atoll's whole edge down for its islands | Documented ordering: destroy islands first, then the atoll; `prod` gets deletion protection on RDS + the buckets; `pulumiDestroyAll` encodes it (§5.6.2). The network, cluster, keys and cert survive, because they are the platform's (§5.7.1) |
+| R11 | A config SPI implemented as `@AutoConfiguration` silently misses early-bound properties (`spring.datasource.*`, `logging.*`) | `EnvironmentPostProcessor` is mandatory, ordered after `ConfigDataEnvironmentPostProcessor` (§6.4); M7's test asserts an `application.yml` value is beaten |
+| R12 | An island deployed before the atoll knows about it → `404` on `/seashell/api/*` and a missing SPA behavior | Order is atoll-then-island (§5.6.1); `pulumiUpAll`'s `mustRunAfter` makes it structural, and M9 step 1 proves it from empty |
+| R13 | Wrong destroy order leaves orphaned island resources or a half-torn edge | `pulumiDestroyAll` reverse-orders with `mustRunAfter`; the manual path is documented (§5.6.1) |
+| R14 | SSM/Secrets sprawl (4 KB per parameter, one parameter per property, cost per API call) | Only Spring-shaped config moves (§6.7); env vars and the task-def `secrets` block stay the default for everything else |
+| R15 | The platform is a shared blast radius — a bad platform change affects every atoll in the account | Platform changes are preview-reviewed, rare by design (§5.7.1); `pulumiDestroyAll` destroys atolls before the platform; the platform holds no `<owner>`-scoped config, so a typo cannot silently hit one atoll only |
+| R16 | A new atoll's task role cannot decrypt its own parameters because the key policy enumerates principals | Keys delegate through `kms:ViaService` conditions (§5.7.3) instead of principal lists; M3 asserts a role created *after* the key can still decrypt |
+| R17 | CIDR overlap or exhaustion when a second atoll is added | Slices are declared centrally in `network.atolls` and validated at `pulumiPreview` (§5.7.2); M3's negative test proves it fails pre-deploy; a `/16` yields 16 slices |
 
 
-## 9. Open questions (need your call before M1)
+## 10. Open questions (need your call before M1)
 
 - **OQ1 — Plugin id naming.** Two docs already claim the ids: source says
   `archipelago.pulumi` = library, `patterns.md` says `archipelago.pulumi` =
   lifecycle. Proposal: `pulumi-lib` (library) + `pulumi-stack` (lifecycle) +
-  `pulumi` kept as a deprecated alias until M7. Alternative: keep `pulumi` for
+  `pulumi` kept as a deprecated alias until M10. Alternative: keep `pulumi` for
   the library and add `pulumi-stack` only. Either way one doc must be edited.
 - **OQ2 — State backend default.** Proposal: default to Pulumi Cloud (zero setup,
   free tier, secret encryption included, no passphrase); `stateBackend` opt-in
@@ -823,29 +1621,61 @@ reports no drift, and one `destroy`/`up` cycle from empty.
 - **OQ3 — Stale asset cleanup.** v1 uploads without deleting. Want `--delete`
   semantics (tracked-object manifest in the program, or a `aws s3 sync`
   post-step in a `pulumiAfterUp` task) in v1 or v2?
-- **OQ4 — Island SPA bucket ownership.** §5.1 says the atoll creates the bucket
-  (`spaBucketForIsland`) and the island writes objects into it. Confirm that
-  split (vs. each island creating its own bucket and the atoll resolving it
-  through a `StackReference` in the other direction, which needs the island
-  deployed first).
-- **OQ5 — `prod` stack shape.** §5.2 is dev-shaped (single NAT, single-AZ RDS,
-  deletion protection off, 1 task). Prod values are a data-only diff in
-  `Pulumi.prod.yaml`; confirm that is enough for now, or whether prod should get
-  its own milestone.
+- **OQ4 — SPA bucket ownership.** §5.1 has the atoll create **one** SPA bucket and
+  each island write objects into its own `<pathPrefix>/` key prefix of it.
+  Confirm that (vs. one bucket per island, which re-introduces a
+  `StackReference` in the other direction and therefore an island-first deploy
+  order for the atoll — i.e. it breaks G2's "atoll alone" row).
+- **OQ5 — `prod` stack shape.** §5.2.1/§5.2.2 are dev-shaped (shared NAT,
+  single-AZ RDS, deletion protection off, 1 task). Prod values are a data-only
+  diff in `Pulumi.prod.yaml`; confirm that is enough for now, or whether prod
+  should get its own milestone.
+- **OQ6 — The edge-independence ceiling.** Adding a *new* island needs one
+  additive atoll `pulumiUp` (§5.6.3), because CloudFront path patterns cannot
+  express a per-island API behavior generically. Accept that (proposal: yes — it
+  is additive, generated from one `islands` map, and never needed to *update* an
+  island), or invest early in (a) island SPAs served by the default behavior
+  using URL-mirrored object keys, or (b) one distribution + subdomain per island
+  (which changes the iframe `baseUrl` contract)?
+- **OQ7 — Registry autonomy.** v1 lets SSM override `atoll.islands[n]` by index
+  (§6.7), which cannot add or remove an island without a YAML entry. Add an
+  `IslandDescriptorSource` SPI to `core/spring/atoll` (the seam its
+  `atollIslands` bean already hints at) so a registry can be dynamic, or defer
+  until a second island exists?
+- **OQ8 — How much does the platform share?** §5.7 shares one VPC (sliced per
+  atoll), one NAT per AZ pair, and one wildcard certificate for every atoll and
+  island hostname. The alternatives, per knob: a NAT per atoll (isolation, more
+  cost — dev could keep one total instead of one per AZ); a per-atoll certificate
+  (tighter blast radius, an ACM validation per atoll); a VPC per atoll (strongest
+  isolation, and NAT is then per atoll). Proposal: keep all three shared, and
+  revisit only if a consumer needs a network boundary between atolls. Which knob,
+  if any, should prod flip?
+- **OQ9 — Standalone platform vs embedded.** §4.10 builds a `ComponentResource`,
+  so a single-atoll account *could* instantiate the platform inside the atoll
+  stack (one `pulumiUp`, no `StackReference`, no slice config). v1 does not:
+  embedded mode hides the tier boundary that makes multi-atoll hosting cheap and
+  makes destroy ordering ambiguous. Proposal: standalone only, documented as the
+  supported shape; revisit if someone wants a one-command bootstrap.
 
-## 10. Recommended next steps
+## 11. Recommended next steps
 
-1. Answer OQ1–OQ5 (or accept the proposals as written).
+1. Answer OQ1–OQ9 (or accept the proposals as written). OQ6–OQ9 come from goals
+   G2–G4; OQ8/OQ9 are the two opened by the platform tier (D22–D24).
 2. Start M0 (CLI install + backend decision) — nothing else can be verified
    without it.
 3. Then M1 (plugin port + smoke stack) in a new Act-mode session, with the
-   dev-log appended between milestones as usual.
+   dev-log appended between milestones as usual. M2 publishes images, **M3 builds
+   the platform tier**, M4–M6 build the deployment G2 describes, M7 adds the
+   configuration/secrets half of G3, M9 proves G2's matrix end-to-end (including a
+   second atoll and a second account), M10 lands the docs edits.
 
 ## Change log
 
 | File | Date/Time (EDT) | Description |
 |------|-----------------|-------------|
 | `dev-log/iac/aws-atoll-deployment-plan.md` | 2026-12-02 | New. Full AWS deployment + plugin-port plan (decisions D1–D16, §4 port design, §5 AWS architecture, §6 build wiring, §7 milestones M0–M7, §8 risks, §9 open questions). Planning only — no code, build, or config changes. |
+| `dev-log/iac/aws-atoll-deployment-plan.md` | 2026-12-02 | Rev 2 — added **Goal 2 (independent deployability)** and **Goal 3 (cross-provider configuration & secrets)** to §1; decisions D17–D21; three verified-facts bullets in §3; bucket unified to one atoll-owned bucket with per-island prefixes in §5.1/§5.2; new **§5.6 Independent deployability** (ownership/destroy matrix, `pulumiUpAll`/`pulumiDestroyAll`, residual edge coupling, account portability); new **§6 Cross-provider configuration and secrets** (`core/spring/configuration` aggregator + `/aws`, namespace convention, SPI, `EnvironmentPostProcessor` attach point, `CloudProvider.config()/secrets()`); §6–§10 renumbered to §7–§11; milestones renumbered and extended (**M6** config SPI, **M8** orchestration/account rehearsal, docs → **M9**); risks R11–R14; open questions OQ4 rewritten, OQ6–OQ7 added. |
 | `dev-log/iac/README.md` | 2026-12-02 | New subfolder index + chronology. |
-| `dev-log/README.md` | 2026-12-02 | Added the `iac/` bullet to §Subfolders. |
+| `dev-log/README.md` | 2026-12-02 | Added the `iac/` bullet to §Subfolders; rev 2 widened that bullet to cover independent deployability and the config/secrets SPI. |
+| `dev-log/iac/aws-atoll-deployment-plan.md` | 2026-12-02 | Rev 3 — added a **platform tier**: Goal 4 + a platform row in Goal 2's matrix (§1); D22–D24, D14 marked superseded (§2); verified-facts bullets on the IaC-tier library shape and `ComponentResource` reuse (§3); new **§4.10 `archipelago.pulumi-platform`** library layout (`PlatformSpec`/`Platform`/`PlatformFactory` + `ServiceLoader`, `core/pulumi/platform/<provider>`); §5.1 rewritten as a three-tier decomposition with a **re-export** rule so islands still read only the atoll; new §5.1.1 export graph; §5.2 split into platform (§5.2.1) and atoll (§5.2.2) inventories; **§5.6** rewritten for three tiers (ownership + command matrices, `pulumiUpAll`/`pulumiDestroyAll` with platform ordering, the second residual coupling, per-account platform stack); new **§5.7 The platform stack** (why, per-atoll CIDR slices, zone/cert/KMS/SSM-root exports, several atolls and versions on one platform); §6.2/§6.5/§6.6 tie the config namespace and `policyForOwner` to the platform key; §7.3 platform config keys; milestones insert **M3 = platform** (M3–M9 → M4–M10) and M9 rehearses an atoll destroy plus a second atoll; risks R15–R17, R10 updated; OQ8–OQ9 added, OQ5 updated; §1 non-goals clarified. |
 
