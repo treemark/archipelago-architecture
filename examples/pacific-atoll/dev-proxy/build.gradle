@@ -34,6 +34,11 @@ tasks.register('runDevProxy') {
     description = 'Builds (dockerBuildImage) and starts the dev-proxy container via `docker compose up -d`. ' +
         'NOOPs with a lifecycle log when -Parchipelago.docker.skip=true.'
     dependsOn 'dockerBuildImage'
+    // nginx serves the SPAs' static `dist-spa/` bundles (bind-mounted
+    // by docker-compose.yaml), so build both SPAs first. Each
+    // `assemble` → buildReact → pnpmBuild → `pnpm run build`.
+    dependsOn ':examples:pacific-atoll:atoll-react-ui:assemble',
+              ':examples:seashell-island:react-ui:assemble'
     doLast {
         if (project.findProperty('archipelago.docker.skip')?.toString() == 'true') {
             logger.lifecycle("runDevProxy: skipped (archipelago.docker.skip=true). " +

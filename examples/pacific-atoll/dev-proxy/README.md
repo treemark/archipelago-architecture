@@ -49,29 +49,30 @@ and Google's edge accepts HTTPS origins on real domains.
 
 ## Per-session bring-up
 
-The atoll + BFF + (when running) seashell + seashell-BFF
-start on their **unchanged** ports (`:5174` / `:8090`;
-seashell `:5173` / `:8080`). Only nginx is new:
+nginx serves both SPAs as **static Vite bundles** (`dist-spa/`) —
+no Vite dev server — and proxies the two BFFs, mirroring the cloud
+shape. Start the BFFs on their unchanged ports (atoll `:8090`,
+seashell `:8080`), then:
 
 ```bash
-# Sanity check first
-nginx -t -c "$(pwd)/examples/pacific-atoll/dev-proxy/nginx.conf"
-
-# Start
-nginx -c "$(pwd)/examples/pacific-atoll/dev-proxy/nginx.conf"
-
-# Stop
-nginx -c "$(pwd)/examples/pacific-atoll/dev-proxy/nginx.conf" -s stop
+# Builds both SPAs (assemble → pnpm run build → vite build), builds
+# the image, and starts the container.
+./gradlew :examples:pacific-atoll:dev-proxy:runDevProxy
+./gradlew :examples:pacific-atoll:dev-proxy:stopDevProxy
 ```
+
+The `dist-spa/` dirs are bind-mounted read-only; after an SPA change
+run `./gradlew :examples:pacific-atoll:atoll-react-ui:assemble` (or
+the seashell equivalent) — no nginx restart needed.
 
 ## URLs after nginx is up
 
 | URL | Origin | Upstream |
 |---|---|---|
-| `https://dev.archipelago-architecture.com:8443/` | Pacific-atoll SPA | `http://localhost:5174` (Vite) |
-| `https://dev.archipelago-architecture.com:8443/api/*` | Pacific-atoll BFF | `http://localhost:8090` (Spring) |
-| `https://dev.archipelago-architecture.com:8443/seashell/*` | Seashell SPA (same-origin iframe mount) | `http://localhost:5173` (Vite; `base: '/seashell/'` in `examples/seashell-island/react-ui/vite.config.ts`) |
-| `https://dev.archipelago-architecture.com:8443/seashell/api/*` | Seashell BFF (URI-rewrite strips `/seashell/api/` → upstream `/api/...`) | `http://localhost:8080` (Spring; controllers at `/api/hello`, `/api/seashell`, `/api/auth/...` per `SeashellSecurityConfig`) |
+| `https://dev.archipelago-architecture.com:8443/` | Pacific-atoll SPA | static `atoll-react-ui/dist-spa` (SPA fallback to `index.html`) |
+| `https://dev.archipelago-architecture.com:8443/api/*` | Pacific-atoll BFF | `localhost:8090` (Spring) |
+| `https://dev.archipelago-architecture.com:8443/seashell/*` | Seashell SPA (same-origin iframe mount) | static `seashell-island/react-ui/dist-spa` (`base: '/seashell/'`) |
+| `https://dev.archipelago-architecture.com:8443/seashell/api/*` | Seashell BFF (no rewrite; BFF `server.servlet.context-path: /seashell`) | `localhost:8080` (Spring) |
 
 The atoll SPA's `<IslandMount>` iframe src is now
 `https://dev.archipelago-architecture.com:8443/seashell/`
@@ -99,7 +100,7 @@ is needed — same-origin `/seashell/` inherits the atoll's.
 ## Cleanup
 
 ```bash
-nginx -c "$(pwd)/examples/pacific-atoll/dev-proxy/nginx.conf" -s stop
+./gradlew :examples:pacific-atoll:dev-proxy:stopDevProxy
 mkcert -uninstall
 rm -f cert.pem cert-key.pem paths.local
 ```

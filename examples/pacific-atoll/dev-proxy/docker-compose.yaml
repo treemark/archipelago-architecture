@@ -44,6 +44,13 @@ services:
       # paths.local, whose host-absolute paths are invalid here.
       - ./cert.pem:/etc/nginx/cert.pem:ro
       - ./cert-key.pem:/etc/nginx/cert-key.pem:ro
+      # Static SPA bundles (Vite `dist-spa/`), produced by
+      # `./gradlew assemble` on each react-ui. Bind-mounted so an
+      # SPA rebuild needs no image rebuild or nginx reload.
+      # The seashell mount point's `seashell/` segment mirrors the
+      # URL prefix (nginx `root` + try_files; see nginx.conf).
+      - ../atoll-react-ui/dist-spa:/srv/atoll:ro
+      - ../../seashell-island/react-ui/dist-spa:/srv/seashell-root/seashell:ro
     # No auto-restart across daemon reboots; explicit
     # runDevProxy / stopDevProxy are the lever.
     restart: "no"

@@ -48,6 +48,7 @@ import {
 } from 'archipelago-architecture-core-react-authentication';
 import { HomePage } from './HomePage';
 import { isStandalone } from './auth/useStandaloneDetector';
+import { apiPath } from './api/apiBase';
 import './styles.css';
 
 const queryClient = new QueryClient();
@@ -63,7 +64,7 @@ const queryClient = new QueryClient();
  * allow-list checks accept it.
  */
 const APEX_ORIGIN = 'https://dev.archipelago-architecture.com:8443';
-const CONFIG_PATH = '/api/auth/google/config';
+const CONFIG_PATH = apiPath('/api/auth/google/config');
 
 const mountNode = document.getElementById('root');
 if (!mountNode) {

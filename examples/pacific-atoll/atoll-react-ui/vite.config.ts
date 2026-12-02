@@ -97,6 +97,9 @@ export default defineConfig({
     },
     build: {
         target: 'es2022',
+        // Static bundle served by dev-proxy nginx (bind-mounted).
+        // `./gradlew assemble` → pnpmBuild → `pnpm run build`.
+        outDir: 'dist-spa',
     },
     // Pre-bundle is bounded to the host's first-party
     // deps (see header Session-G paragraph for the

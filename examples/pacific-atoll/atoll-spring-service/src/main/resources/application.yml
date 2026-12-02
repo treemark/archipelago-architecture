@@ -1,3 +1,7 @@
+server:
+  port: 8090
+  servlet:
+    context-path: /
 spring:
   application:
     name: pacific-atoll-example

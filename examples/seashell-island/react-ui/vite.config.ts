@@ -110,7 +110,9 @@ export default defineConfig({
             // Change the BFF URL here if you start it on
             // a different port (e.g. via
             // `./gradlew :examples:seashell-island:spring-service:bootRun --args='--server.port=9090'`).
-            '/api': {
+            // The BFF owns `/seashell/api` (context-path), so the
+            // prefix is forwarded as-is — no rewrite.
+            '/seashell/api': {
                 target: 'http://localhost:8080',
                 changeOrigin: true,
             },
@@ -122,5 +124,9 @@ export default defineConfig({
     },
     build: {
         target: 'es2022',
+        // Static bundle served by dev-proxy nginx under /seashell/
+        // (bind-mounted). `./gradlew assemble` → pnpmBuild →
+        // `pnpm run build`.
+        outDir: 'dist-spa',
     },
 });

@@ -30,7 +30,10 @@ spring:
 server:
   port: 8080
   servlet:
-    context-path: /
+    # Production mount path: the island BFF owns `/seashell/api/**`
+    # (controllers stay `/api/**`; Tomcat strips this prefix), so
+    # nginx / a cloud gateway forwards without rewriting.
+    context-path: /seashell
 
 management:
   endpoints:

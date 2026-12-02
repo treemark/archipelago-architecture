@@ -6,8 +6,7 @@
   "main": "./src/main.tsx",
   "types": "./src/main.tsx",
   "scripts": {
-    "build": "tsc",
-    "build-vite": "vite build",
+    "build": "tsc --noEmit && vite build",
     "dev": "vite",
     "preview": "vite preview",
     "test": "vitest run",
