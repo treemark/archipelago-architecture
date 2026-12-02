@@ -1,0 +1,3 @@
+description: 'archipelago.pulumi-stack: :examples:pulumi-smoke'
+name: pulumi-smoke
+runtime: java

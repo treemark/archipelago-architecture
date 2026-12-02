@@ -61,6 +61,11 @@ include("examples:seashell-island:spring-service")
 include("examples:hello")
 include("examples:hello:spring-service")
 
+// examples:pulumi-smoke — the M1 smoke stack for the archipelago.pulumi-*
+// tier. Not an island: no react-ui, no spring-service. It proves in-process
+// bean injection, the event formatter and the task graph (dev-log/iac/).
+include("examples:pulumi-smoke")
+
 // Concrete atoll — pacific-atoll. The reference atoll that
 // hosts islands (initially: seashell-island). Session 1
 // (skeleton) ships the build wiring + the two empty

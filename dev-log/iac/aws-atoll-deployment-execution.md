@@ -48,15 +48,59 @@ split, so no §4 rewrite is needed; `documentation/architecture/patterns.md` and
 as aspirational) are corrected at M10, and `core/pulumi` +
 `atoll/atoll-pulumi-lib` stay green through the alias. This unblocks M1.
 
+## M1 progress (plugin port + smoke stack)
+
+**Landed:** plugin ids per D29 (`archipelago.pulumi-lib`, `archipelago.pulumi-stack`,
+`archipelago.pulumi` alias); new `build-plugin` classes `PulumiRunner`,
+`PulumiCliCommand`, `PulumiBeanFactory`, `PulumiEventFormatter`, `PulumiStackPlugin`,
+`PulumiStackExtension`, `ArchipelagoExtension`, `cloud/aws/{AwsProvider,AwsIdentity}`;
+`core/pulumi` gains `PulumiProject` + `PulumiGradleBean`; `examples/pulumi-smoke` added.
+`PulumiCliCommand` reaches `LocalPulumiCommand` parity: version-gated event transport
+(CLI ≥ 3.205 → in-process gRPC `EventsServer` on an ephemeral port + `--event-log
+tcp://127.0.0.1:<port>`; older → JSONL file + drain thread), `--non-interactive`,
+`PULUMI_AUTOMATION_API`/`PULUMI_DEBUG_COMMANDS`, stdout/stderr consumers, and
+`createExceptionFromResult` mapping `no stack named` / `already exists` onto
+`StackNotFoundException` / `StackAlreadyExistsException`. Stall monitor ported into
+`PulumiRunner` (90-min SDK timeout, 90-min `waitFor`, 5 s poll; interrupts watcher
+threads, kills a stuck CLI).
+
+**Verified green (local backend workaround):** `:examples:pulumi-smoke:pulumiPreview
+-Pstack=dev -Parchipelago.pulumi.state-backend=file:///tmp/archipelago-pulumi-smoke-state`
+with `AWS_PROFILE=ArchipelagoAdmin` + `PULUMI_CONFIG_PASSPHRASE=smoke-test` →
+BUILD SUCCESSFUL: event tree, bean facts (account `273397486240`, `us-east-2`, tag
+`feature-IaC-48bfc451`), outputs, "2 create", `[pulumi] preview: 2 create`.
+`pulumiStackList` green on the same backend; `-Parchipelago.aws.account-id=000000000000`
+fails fast with the D30 message; the acceptance command *without* the env fails in
+1 s with the SSO/account-id hint (no hang, no `NoSummaryEventException`).
+
+**Bugs fixed this session (do not regress):**
+
+1. `containerProjects()` returned the `TreeSet` from `subprojects.findAll`; the
+   `List<Project>` cast threw in `beanFacts` → `.toList()`.
+2. A sibling project resolves to its **stale jar** in `runtimeClasspath`
+   (`:core:pulumi`'s jar predated `PulumiGradleBean`), so the program's
+   `URLClassLoader` threw `ClassNotFoundException` → the pulumi tasks now depend on
+   `project.configurations.runtimeClasspath` in `prerequisites()`.
+3. `executor.submit(closure)` bound to `submit(Runnable)`, so `Future.get()` was
+   null → `Cannot invoke method changeSummary() on null object`; fixed with an
+   explicit anonymous `Callable<T>`.
+4. JDK resolves child executables against the **parent JVM's PATH** (the child env
+   is ignored), so a custom `PulumiCommand` is the only in-process pin; and CLI
+   3.278 accepts `--event-log <file>` but writes nothing, so gRPC is mandatory.
+
 ## Recommended next steps
 
-- MP6: export `PULUMI_CONFIG_PASSPHRASE` (store it in the password manager),
-  then `pulumi login s3://…?region=us-east-2&profile=ArchipelagoAdmin`; M0 closes
-  there.
-- M1 (unblocked by D29): create the real plugin ids `archipelago.pulumi-lib` /
-  `archipelago.pulumi-stack` with `archipelago.pulumi` delegating to the former,
-  port §4.1–§4.4, and add `examples/pulumi-smoke`, verified by
-  `:examples:pulumi-smoke:pulumiPreview -Pstack=dev`.
+- MP6 (blocks real-backend verification): export `PULUMI_CONFIG_PASSPHRASE`, then
+  `pulumi login "s3://archipelago-pulumi-state-273397486240?region=us-east-2&profile=ArchipelagoAdmin"`;
+  re-run the acceptance command against the S3 backend.
+- Re-run `./gradlew --stop` after changing env: the daemon keeps the env of the
+  process that started it, so a later `AWS_PROFILE` is invisible
+  (`-Parchipelago.aws.profile=ArchipelagoAdmin` works around it).
+- M1 close-out (needs operator approval — creates a real S3 bucket): `pulumiUp` →
+  `aws s3 ls | grep smoke-dev` → `pulumiDestroy` → confirm no
+  `InaccessibleObjectException`.
+- Decide whether `refresh`/`destroy` should use the CLI file-log path (omega does)
+  while `preview`/`up` keep gRPC.
 - M3 bootstrap: zone → MP9 delegation → `delegated=true` → both certificates.
 
 ## Change log
@@ -72,3 +116,10 @@ as aspirational) are corrected at M10, and `core/pulumi` +
 | `dev-log/iac/aws-atoll-deployment-plan.md` | 2026-12-02 11:15 | Rev 4 continued: D29 added (plugin ids — OQ1 answered), §3 naming note updated, M0 item 3 marked done, §11 notes M1 is unblocked. |
 | `dev-log/iac/aws-manual-prerequisites.md` | 2026-12-02 11:15 | MP5 flipped to done with the operator's bucket output plus the three read-only verification commands; status line and change log updated. |
 | `dev-log/iac/README.md` | 2026-12-02 11:15 | Chronology: execution-log bullet now records M0 step 3 done, MP6 open, and the OQ1/OQ2 answers. |
+| `build-plugin/src/main/groovy/com/archipelago/plugins/pulumi/PulumiCliCommand.groovy` | 2026-12-02 21:15 | New. `LocalPulumiCommand` parity: gRPC/file event transport (version-gated), `--non-interactive`, automation env, output consumers, `createExceptionFromResult`. |
+| `build-plugin/src/main/groovy/com/archipelago/plugins/pulumi/PulumiRunner.groovy` | 2026-12-02 21:40 | Stall monitor ported (90-min timeout/waitFor, 5 s poll, watcher interrupt, CLI kill); `explainFailure` → `Throwable`; `submit(Callable)` wrapper so the future carries the result. |
+| `build-plugin/src/main/groovy/com/archipelago/plugins/pulumi/PulumiStackPlugin.groovy` | 2026-12-02 21:55 | Bean facts + classloader resolved on the task thread; `containerProjects()` → `.toList()`; tasks depend on `configurations.runtimeClasspath` so sibling jars are rebuilt. |
+| `build-plugin/src/main/groovy/com/archipelago/plugins/shell/ShellUtils.groovy` | 2026-12-02 20:20 | `builder.environment().putAll(...)` instead of `ProcessBuilder.environment(map)`. |
+| `build-plugin/build.gradle` | 2026-12-02 20:05 | `io.grpc:grpc-api:1.57.2` as `implementation` (Pulumi scopes gRPC runtime-only). |
+| `dev-log/iac/aws-atoll-deployment-execution.md` | 2026-12-02 22:05 | New M1 progress section (landed classes, green preview/stack-list runs, four fixed bugs), rewritten next steps (MP6, daemon env, M1 close-out, refresh/destroy transport choice). |
+| `dev-log/iac/README.md` | 2026-12-02 22:05 | Chronology: execution-log bullet extended with M1 preview-green + MP6 still open. |

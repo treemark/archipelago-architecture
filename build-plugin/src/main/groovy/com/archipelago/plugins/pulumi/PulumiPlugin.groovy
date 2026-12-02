@@ -1,44 +1,29 @@
 package com.archipelago.plugins.pulumi
 
-import com.archipelago.plugins.publish.PublishUtils
-import com.archipelago.plugins.publish.github.MavenGithubPackagesPublishPlugin
 import org.gradle.api.Plugin
 import org.gradle.api.Project
 
 /**
- * Plugin for Pulumi infrastructure modules.
- * Standardizes shared Pulumi patterns, VPC definitions, and messaging configurations.
+ * Deprecated alias for {@link PulumiLibPlugin} (D29).
  *
- * Library publishing to GitHub Packages' Maven registry is wired in via
- * {@link MavenGithubPackagesPublishPlugin}.
+ * <p>Kept so existing consumer build files keep working; delete at M10 once
+ * `documentation/architecture/patterns.md` has been updated. New code applies
+ * {@code archipelago.pulumi-lib} (libraries) or {@code archipelago.pulumi-stack}
+ * (stack lifecycle).
+ *
+ * @deprecated use {@code archipelago.pulumi-lib}
  */
+@Deprecated
 class PulumiPlugin implements Plugin<Project> {
 
+    static final String PLUGIN_ID = 'archipelago.pulumi'
+
+    @Override
     void apply(Project project) {
-        project.plugins.apply('java-library')
-
-        // Version from PublishUtils
-        project.version = PublishUtils.determineVersion(project)
-
-        // Library publishing to GitHub Packages' Maven registry.
-        project.plugins.apply(MavenGithubPackagesPublishPlugin.PLUGIN_ID)
-
-        // Standard directory structure
-        project.sourceSets {
-            main {
-                java {
-                    srcDir 'src/main/java'
-                }
-                resources {
-                    srcDir 'src/main/resources'
-                }
-            }
-        }
-
-        // Pulumi dependencies
-        project.dependencies {
-            // Pulumi SDK
-            // Cloud provider SDKs
-        }
+        project.logger.warn(
+                "[archipelago.pulumi] is deprecated; apply '${PulumiLibPlugin.PLUGIN_ID}' " +
+                        "(libraries) or '${PulumiStackPlugin.PLUGIN_ID}' (stacks) instead — see D29.")
+        project.plugins.apply(PulumiLibPlugin.PLUGIN_ID)
     }
 }
+

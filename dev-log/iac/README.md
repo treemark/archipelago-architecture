@@ -56,7 +56,11 @@ AWS first; GCP/Azure are extension points only.
   (versioning on, public access blocked, `us-east-2`). M0 step 4 open
   (`pulumi login`). OQ1 answered as D29 (`pulumi-lib` + `pulumi-stack`), OQ2 as
   D27 (S3), so M1 is unblocked. Account has no hosted zone and the domain is
-  parked at GoDaddy.
+  parked at GoDaddy. **M1 update (2026-12-02 22:05):** the plugin port and
+  `examples/pulumi-smoke` exist and `pulumiPreview` is green against a local
+  `file://` backend (gRPC event transport, bean facts, stall monitor); MP6 is the
+  only remaining blocker for the real S3 backend, `pulumiUp`/`pulumiDestroy` are
+  unverified, and the refresh/destroy transport choice is still open.
 - `aws-manual-prerequisites.md` — **runbook** (2026-12-02). MP1–MP12 checklist
   for everything Pulumi cannot own: account/root hygiene, Identity Center, SSO
   alias, CLIs, S3 state bucket, Pulumi login + passphrase, domain, hosted zone,

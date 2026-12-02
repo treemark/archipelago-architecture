@@ -35,6 +35,11 @@ dependencies {
     testCompileOnly "org.projectlombok:lombok:${lombokVersion}"
 
     api 'com.pulumi:pulumi:1.17.0'
+    // Compile-time visibility for `PulumiCliCommand`'s gRPC event transport
+    // (ServerBuilder/Server). The pulumi POM declares gRPC as runtime-scope, so
+    // the jars reach the plugin's runtime classpath but not its compile
+    // classpath; pin the same version the SDK resolves.
+    implementation 'io.grpc:grpc-api:1.57.2'
 //    api project(":infrastructure:infrastructure-lib")
 
     implementation localGroovy()
@@ -161,6 +166,17 @@ gradlePlugin {
         pulumiPlugin {
             id = "archipelago.pulumi"
             implementationClass = "com.archipelago.plugins.pulumi.PulumiPlugin"
+        }
+        // Pulumi tier (D29): a library half (bean + interface consumers compile
+        // against) and a lifecycle half (extension, tasks, runner). The ids above
+        // stay as a deprecated alias to `pulumi-lib` until M10.
+        pulumiLibPlugin {
+            id = "archipelago.pulumi-lib"
+            implementationClass = "com.archipelago.plugins.pulumi.PulumiLibPlugin"
+        }
+        pulumiStackPlugin {
+            id = "archipelago.pulumi-stack"
+            implementationClass = "com.archipelago.plugins.pulumi.PulumiStackPlugin"
         }
         islandPlugin {
             id = "archipelago.island"

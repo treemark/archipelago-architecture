@@ -70,11 +70,12 @@ class ShellUtils {
             Map<String, String> combinedEnv = new HashMap<String, String>(System.getenv());
             if (env != null)
                 combinedEnv.putAll(env);
-            def process = new ProcessBuilder(command)
+            ProcessBuilder builder = new ProcessBuilder(command)
                     .directory(directory)
-                    .environment(combinedEnv)
                     .redirectErrorStream(true)
-                    .start()
+            // ProcessBuilder has no environment(Map): the map must be edited in place.
+            builder.environment().putAll(combinedEnv)
+            def process = builder.start()
             if (stdIn != null) {
                 process.outputStream.write(stdIn.bytes)
                 process.outputStream.flush()

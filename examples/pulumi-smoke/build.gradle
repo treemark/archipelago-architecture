@@ -1,0 +1,34 @@
+// M1 smoke stack — a throwaway module that proves the Pulumi tier end to end
+// (in-process bean injection, the event formatter, the task graph). It is
+// deliberately NOT production code; the real stacks arrive with M3/M4/M5.
+plugins {
+    id 'archipelago.pulumi-stack'
+}
+
+java {
+    // Mirrors build-plugin: compile at the daemon's JDK level, no toolchain
+    // download. Bump when the framework moves past 21 (D15).
+    sourceCompatibility = JavaVersion.VERSION_21
+    targetCompatibility = JavaVersion.VERSION_21
+}
+
+dependencies {
+    // The bean + PulumiProject contract. Brings the Pulumi SDK transitively
+    // (`api` from archipelago.pulumi-lib).
+    implementation project(':core:pulumi')
+    // Provider SDK, pinned to the 7.x line (D12). Override the *plugin* version
+    // with -Parchipelago.pulumi.aws.version if the two must move together.
+    implementation 'com.pulumi:aws:7.55.0'
+}
+
+pulumi {
+    className   = 'com.archipelago.examples.pulumismoke.SmokeStack'
+    projectName = 'pulumi-smoke'
+    // -Pstack overrides; nothing account-shaped is configured here (D30).
+    stack       = 'dev'
+    cloud       = 'aws'
+    // No `images` / `artifactDirs`: the smoke stack only proves the mechanism,
+    // so `pulumiUp` depends on `classes` and nothing else.
+}
+
+description = 'examples-pulumi-smoke — M1 smoke stack for the archipelago.pulumi-* tier'

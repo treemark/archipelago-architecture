@@ -1,7 +1,11 @@
 plugins {
-    id 'archipelago.pulumi'
+    // Library half of the Pulumi tier (D29): java-library + GitHub Packages
+    // publish + the Pulumi SDK as an `api` dependency, so stack modules get
+    // `com.pulumi.Context` (and the automation API) on their compile classpath.
+    id 'archipelago.pulumi-lib'
 }
 
 dependencies {
-    // Pulumi dependencies (Pulumi SDK, etc.)
+    // The Pulumi SDK arrives from the plugin. Provider SDKs (com.pulumi:aws:*)
+    // belong to the provider modules (core/pulumi/platform/<provider>), not here.
 }

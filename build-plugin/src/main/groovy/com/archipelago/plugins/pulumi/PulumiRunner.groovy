@@ -1,0 +1,515 @@
+package com.archipelago.plugins.pulumi
+
+import com.archipelago.plugins.pulumi.cloud.CloudProvider
+import com.archipelago.plugins.shell.ShellUtils
+import com.pulumi.Context
+import com.pulumi.automation.AutomationException
+import com.pulumi.automation.ConfigValue
+import com.pulumi.automation.DestroyOptions
+import com.pulumi.automation.LocalWorkspace
+import com.pulumi.automation.LocalWorkspaceOptions
+import com.pulumi.automation.OutputValue
+import com.pulumi.automation.PluginInstallOptions
+import com.pulumi.automation.PreviewOptions
+import com.pulumi.automation.ProjectRuntimeName
+import com.pulumi.automation.ProjectSettings
+import com.pulumi.automation.RefreshOptions
+import com.pulumi.automation.StackSummary
+import com.pulumi.automation.UpOptions
+import com.pulumi.automation.Workspace
+import com.pulumi.automation.WorkspaceStack
+import org.gradle.api.GradleException
+import org.gradle.api.Project
+import org.yaml.snakeyaml.Yaml
+
+import java.util.concurrent.Callable
+import java.util.concurrent.ExecutionException
+import java.util.concurrent.ExecutorService
+import java.util.concurrent.Executors
+import java.util.concurrent.Future
+import java.util.concurrent.ThreadFactory
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.TimeoutException
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicLong
+import java.util.function.Consumer
+
+/**
+ * Trimmed port of omega's `PulumiRunner` (§4.4): the Automation API path only —
+ * never a raw CLI call, because `up` must run the inline program over the SDK's
+ * `auto.inline` exec kind.
+ *
+ * <p>Dropped on purpose: DB-migration orchestration, ECS discovery, ECR
+ * pre-validation (moves to `archipelago.publish-container-ecr`), recursive-execution
+ * guards and `PulumiResourceDiscovery`.
+ *
+ * <p>Everything here is provider-neutral; {@link CloudProvider} supplies the
+ * stack config and the optional backend URL.
+ */
+class PulumiRunner {
+
+    /** Hard safety net; the monitor normally intervenes first. */
+    private static final long SDK_OPERATION_TIMEOUT_MINUTES = 90
+    /** How often the monitor inspects the SDK thread. */
+    private static final long MONITOR_CHECK_INTERVAL_MS = 5_000
+    /**
+     * How long the CLI may sit in `Process.waitFor()` before it counts as stuck.
+     * Long provisioning is legitimately in `waitFor()` (Aurora takes 15–20 min),
+     * so this stays in the tens of minutes.
+     */
+    private static final long PROCESS_WAIT_STALL_MINUTES = 90
+
+    private final Project project
+    private final CloudProvider provider
+    private final String projectName
+    private final String stackName
+    private final Consumer<Context> program
+    private final File workDir
+    private final String stateBackend
+    private final Map<String, String> extraEnv
+    private String pulumiExecutable
+
+    PulumiRunner(Project project, CloudProvider provider, String projectName, String stackName,
+                 Consumer<Context> program, File workDir, String stateBackend,
+                 Map<String, String> extraEnv) {
+        this.project = project
+        this.provider = provider
+        this.projectName = projectName
+        this.stackName = stackName
+        this.program = program
+        this.workDir = workDir
+        this.stateBackend = stateBackend
+        this.extraEnv = extraEnv ?: [:]
+    }
+
+    /** Creates or selects the stack, applies config, returns the handle. */
+    WorkspaceStack init() {
+        return init(false)
+    }
+
+    /**
+     * @param refresh apply the config without a refresh cycle (kept for parity
+     *                with omega; both paths use the same Automation API calls)
+     */
+    WorkspaceStack init(boolean refresh) {
+        validateTooling()
+        try {
+            return initStack(refresh)
+        } catch (AutomationException e) {
+            throw explainFailure(e)
+        }
+    }
+
+    private WorkspaceStack initStack(boolean refresh) {
+        Map<String, String> environment = new LinkedHashMap<>(System.getenv())
+        environment.putAll(extraEnv)
+        if (stateBackend) {
+            // Per-run backend override; the CLI reads PULUMI_BACKEND_URL.
+            environment.put('PULUMI_BACKEND_URL', stateBackend)
+        }
+
+        ProjectSettings settings = ProjectSettings.builder(projectName, ProjectRuntimeName.JAVA)
+                .description("archipelago.pulumi-stack: ${project.path}")
+                .build()
+
+        LocalWorkspaceOptions options = LocalWorkspaceOptions.builder()
+                .workDir(workDir.toPath())
+                .projectSettings(settings)
+                .program(program)
+                .environmentVariables(environment)
+                .pulumiCommand(new PulumiCliCommand(pulumiExecutable))
+                .build()
+
+        Workspace workspace = LocalWorkspace.create(options)
+        installProviderPlugin(workspace)
+        WorkspaceStack stack = WorkspaceStack.createOrSelect(stackName, workspace)
+        applyStackConfig(stack)
+        if (refresh) {
+            runWithStallMonitor('refresh') {
+                stack.refresh(updateOptions(RefreshOptions.builder(), new PulumiEventFormatter()).build())
+            }
+        }
+        project.logger.lifecycle("[pulumi] ${projectName}/${stackName} ready (backend: ${stateBackend ?: 'logged-in'})")
+        return stack
+    }
+
+    /** `Pulumi.<stack>.yaml` (or `Pulumi.TEMPLATE.yaml`) + provider stack config. */
+    void applyStackConfig(WorkspaceStack stack) {
+        Map<String, ConfigValue> config = new LinkedHashMap<>()
+        File perStack = new File(workDir, "Pulumi.${stackName}.yaml")
+        File template = new File(workDir, 'Pulumi.TEMPLATE.yaml')
+        File source = perStack.exists() ? perStack : (template.exists() ? template : null)
+        if (source != null) {
+            def document = new Yaml().load(source.text)
+            def declared = document instanceof Map ? document.get('config') : null
+            if (declared instanceof Map) {
+                declared.each { key, value ->
+                    config.put(key.toString(), toConfigValue(value))
+                }
+            }
+        }
+        provider.stackConfig(project).each { key, value ->
+            config.put(key.toString(), new ConfigValue(value == null ? '' : value.toString(), false))
+        }
+        if (!config.isEmpty()) {
+            stack.setAllConfig(config)
+        }
+    }
+
+    void preview() {
+        PulumiEventFormatter formatter = new PulumiEventFormatter()
+        WorkspaceStack stack = init()
+        def result = runWithStallMonitor('preview') {
+            stack.preview(updateOptions(PreviewOptions.builder(), formatter).build())
+        }
+        printChangeSummary(result.changeSummary())
+    }
+
+    void up() {
+        PulumiEventFormatter formatter = new PulumiEventFormatter()
+        WorkspaceStack stack = init()
+        def result = runWithStallMonitor('up') {
+            stack.up(updateOptions(UpOptions.builder(), formatter).build())
+        }
+        printOutputs(result.outputs())
+    }
+
+    void destroy() {
+        PulumiEventFormatter formatter = new PulumiEventFormatter()
+        WorkspaceStack stack = init()
+        runWithStallMonitor('destroy') {
+            stack.destroy(updateOptions(DestroyOptions.builder(), formatter).build())
+            return null
+        }
+        project.logger.lifecycle("[pulumi] ${projectName}/${stackName} destroyed (state until pulumiStackRm)")
+    }
+
+    void refresh() {
+        PulumiEventFormatter formatter = new PulumiEventFormatter()
+        WorkspaceStack stack = init()
+        runWithStallMonitor('refresh') {
+            stack.refresh(updateOptions(RefreshOptions.builder(), formatter).build())
+            return null
+        }
+    }
+
+    void cancel() {
+        WorkspaceStack stack = init()
+        stack.cancel()
+        project.logger.lifecycle("[pulumi] cancel requested for ${projectName}/${stackName}")
+    }
+
+    void stackList() {
+        Workspace workspace = workspace()
+        List<StackSummary> stacks = workspace.listStacks()
+        if (stacks.isEmpty()) {
+            project.logger.lifecycle('[pulumi] no stacks in this project yet')
+            return
+        }
+        stacks.each { StackSummary summary ->
+            project.logger.lifecycle("  ${summary.isCurrent() ? '*' : ' '} ${summary.name()}" +
+                    "  resources=${summary.resourceCount() ?: 0}  lastUpdate=${summary.lastUpdate() ?: 'never'}")
+        }
+    }
+
+    void stackRm() {
+        workspace().removeStack(stackName)
+        project.logger.lifecycle("[pulumi] removed stack ${projectName}/${stackName}")
+    }
+
+    // ------------------------------------------------------------ hang monitor
+
+    /**
+     * Runs one Automation API call under the stall monitor ported from omega
+     * (§4.4). Two SDK stalls are known: (1) the file-backed `EventLogWatcher`
+     * never terminates, so its `close()` blocks on `join()`; (2) with the gRPC
+     * event stream the CLI finishes its work but never exits, leaving the SDK in
+     * `Process.waitFor()`. (1) is defused by interrupting the watcher thread,
+     * (2) by killing the stuck CLI once it has stalled for
+     * {@link #PROCESS_WAIT_STALL_MINUTES}.
+     */
+    private <T> T runWithStallMonitor(String operationName, Callable<T> sdkCall) {
+        Set<Long> threadsBefore = Thread.getAllStackTraces().keySet().collect { Thread t -> t.id } as Set<Long>
+        String sdkThreadName = "pulumi-sdk-${operationName}".toString()
+        ExecutorService executor = Executors.newSingleThreadExecutor({ Runnable runnable ->
+            Thread thread = new Thread(runnable, sdkThreadName)
+            thread.setDaemon(true)
+            return thread
+        } as ThreadFactory)
+        // Explicit Callable wrapper: `submit(Closure)` binds to the Runnable overload,
+        // whose Future yields null (observed 2026-12-02: preview returned null).
+        Future<T> future = executor.submit(new Callable<T>() {
+            @Override
+            T call() throws Exception {
+                return sdkCall.call()
+            }
+        })
+        AtomicBoolean monitoring = new AtomicBoolean(true)
+        AtomicLong stallSince = new AtomicLong(0L)
+
+        Thread monitor = new Thread({
+            while (monitoring.get()) {
+                try {
+                    Thread.sleep(MONITOR_CHECK_INTERVAL_MS)
+                } catch (InterruptedException ignored) {
+                    return
+                }
+                if (!monitoring.get()) {
+                    return
+                }
+                String frames = stackTraceOf(sdkThreadName)
+                if (frames == null) {
+                    return // the SDK call already returned
+                }
+                if (frames.contains('EventLogWatcher') && frames.contains('join')) {
+                    int interrupted = interruptWatcherThreads(threadsBefore)
+                    project.logger.warn("[pulumi] ${operationName}: EventLogWatcher stall, " +
+                            "interrupted ${interrupted} watcher thread(s)")
+                    if (interrupted > 0) {
+                        return
+                    }
+                }
+                boolean waitingOnProcess = frames.contains('waitFor')
+                        && (frames.contains('PulumiCliCommand') || frames.contains('LocalPulumiCommand')
+                        || frames.contains('runInternal'))
+                if (!waitingOnProcess) {
+                    stallSince.set(0L)
+                    continue
+                }
+                long since = stallSince.get()
+                if (since == 0L) {
+                    stallSince.set(System.currentTimeMillis())
+                    continue
+                }
+                if ((System.currentTimeMillis() - since) / 60_000L >= PROCESS_WAIT_STALL_MINUTES) {
+                    int killed = killStuckPulumiProcesses()
+                    project.logger.warn("[pulumi] ${operationName}: CLI stalled " +
+                            "${PROCESS_WAIT_STALL_MINUTES} minutes, destroyed ${killed} process(es)")
+                    if (killed > 0) {
+                        return
+                    }
+                }
+            }
+        }, "pulumi-hang-monitor-${operationName}".toString())
+        monitor.setDaemon(true)
+        monitor.start()
+
+        try {
+            return future.get(SDK_OPERATION_TIMEOUT_MINUTES, TimeUnit.MINUTES)
+        } catch (TimeoutException e) {
+            interruptWatcherThreads(threadsBefore)
+            killStuckPulumiProcesses()
+            future.cancel(true)
+            throw new GradleException("pulumi ${operationName} did not finish within " +
+                    "${SDK_OPERATION_TIMEOUT_MINUTES} minutes; the CLI was killed. Check " +
+                    "`pulumi stack ls` and the cloud console before re-running.", e)
+        } catch (ExecutionException e) {
+            Throwable cause = e.cause
+            if (cause instanceof AutomationException) {
+                throw explainFailure((AutomationException) cause)
+            }
+            if (cause instanceof RuntimeException) {
+                throw (RuntimeException) cause
+            }
+            throw new GradleException("pulumi ${operationName} failed: ${cause?.message}", cause)
+        } finally {
+            monitoring.set(false)
+            monitor.interrupt()
+            interruptWatcherThreads(threadsBefore)
+            executor.shutdownNow()
+        }
+    }
+
+    /**
+     * Interrupts threads created after the snapshot whose stack traces mention the
+     * SDK's event log plumbing. Returns how many were hit; the monitor thread and
+     * the CLI process threads created by this runner are not matched.
+     */
+    private int interruptWatcherThreads(Set<Long> threadsBefore) {
+        int interrupted = 0
+        Thread.getAllStackTraces().each { Thread thread, StackTraceElement[] frames ->
+            if (threadsBefore.contains(thread.id)) {
+                return
+            }
+            String trace = frames.collect { StackTraceElement frame -> frame.toString() }.join('\n')
+            if (trace.contains('EventLogWatcher') || trace.contains('eventlog')) {
+                project.logger.warn("[pulumi] interrupting stalled thread ${thread.name} [${thread.state}]")
+                thread.interrupt()
+                interrupted++
+            }
+        }
+        return interrupted
+    }
+
+    /** Stack trace of a live thread by name, or null when it has finished. */
+    private static String stackTraceOf(String threadName) {
+        Map<Thread, StackTraceElement[]> traces = Thread.getAllStackTraces()
+        Thread thread = traces.keySet().find { Thread candidate -> candidate.name == threadName }
+        return thread == null ? null
+                : traces.get(thread).collect { StackTraceElement frame -> frame.toString() }.join('\n')
+    }
+
+    /**
+     * Destroys CLI processes the SDK left behind in `auto.inline` mode — the
+     * signature of a gRPC event-stream run whose work finished but whose process
+     * never exited.
+     */
+    private int killStuckPulumiProcesses() {
+        int destroyed = 0
+        Iterator<ProcessHandle> handles = ProcessHandle.allProcesses().iterator()
+        while (handles.hasNext()) {
+            ProcessHandle handle = handles.next()
+            try {
+                if (!handle.isAlive()) {
+                    continue
+                }
+                String commandLine = handle.info().commandLine().orElse('')
+                if (commandLine.contains('pulumi') && commandLine.contains('--exec-kind auto.inline')) {
+                    project.logger.warn("[pulumi] destroying stuck CLI pid ${handle.pid()}: " +
+                            truncateCommand(commandLine))
+                    handle.destroyForcibly()
+                    destroyed++
+                }
+            } catch (Exception ignored) {
+                // process vanished, or it is not ours to inspect
+            }
+        }
+        return destroyed
+    }
+
+    private static String truncateCommand(String commandLine) {
+        return commandLine.length() <= 120 ? commandLine : commandLine.substring(0, 120) + '...'
+    }
+
+    // ---------------------------------------------------------------- helpers
+
+    private static def updateOptions(def builder, PulumiEventFormatter formatter) {
+        return builder
+                .onEvent(formatter)
+                .onStandardOutput({ String line -> formatter.standardOutput(line) } as Consumer<String>)
+    }
+
+    private Workspace workspace() {
+        validateTooling()
+        try {
+            return LocalWorkspace.create(LocalWorkspaceOptions.builder()
+                    .workDir(workDir.toPath())
+                    .environmentVariables(environment())
+                    .pulumiCommand(new PulumiCliCommand(pulumiExecutable))
+                    .build())
+        } catch (AutomationException e) {
+            throw explainFailure(e)
+        }
+    }
+
+    /**
+     * Translates the CLI's terse login failures into the runbook step (MP6),
+     * because "this command requires logging in" arrives without the command
+     * that fixes it. Everything else propagates untouched — engine errors are
+     * the developer's, not ours to rewrite.
+     */
+    private Throwable explainFailure(AutomationException e) {
+        String text = String.valueOf(e.message)
+        String lower = text.toLowerCase(Locale.ROOT)
+        boolean loginProblem = lower.contains('logging in') || lower.contains('requires login')
+                || lower.contains('pulumi_access_token') || lower.contains('no credentials')
+                || lower.contains('unauthorized')
+        if (loginProblem) {
+            return new GradleException(
+                    "The Pulumi CLI has no usable backend session (runbook MP6). Log in once per shell:\n" +
+                            "  export PULUMI_CONFIG_PASSPHRASE=<passphrase>     # D15: env only, never committed\n" +
+                            "  pulumi login \"${stateBackend ?: 's3://<state-bucket>?region=<region>&profile=<profile>'}\"\n" +
+                            "then re-run this task. Original error: ${text}".toString(), e)
+        }
+        return e
+    }
+
+    private Map<String, String> environment() {
+        Map<String, String> environment = new LinkedHashMap<>(System.getenv())
+        environment.putAll(extraEnv)
+        if (stateBackend) {
+            environment.put('PULUMI_BACKEND_URL', stateBackend)
+        }
+        return environment
+    }
+
+    private void installProviderPlugin(Workspace workspace) {
+        try {
+            workspace.installPlugin(provider.pluginName(), provider.pluginVersion(),
+                    PluginInstallOptions.builder().build())
+        } catch (Exception e) {
+            project.logger.warn("[pulumi] could not pre-install provider plugin " +
+                    "${provider.pluginName()}@${provider.pluginVersion()} (${e.message}); " +
+                    "the CLI resolves it on demand.")
+        }
+    }
+
+    /**
+     * Fail fast, in the developer's language, before the CLI emits a wall of
+     * engine errors (runbook MP4/MP6). D15: a self-managed backend needs the
+     * passphrase from the environment — never reflection
+     * (`ProcessEnvironment` is closed on Java 21), never Secrets Manager in v1.
+     */
+    private void validateTooling() {
+        if (pulumiExecutable == null) {
+            // D31/tooling note: the daemon's PATH may not match the operator's
+            // shell, so resolve the CLI ourselves and hand the Automation API an
+            // absolute path (PulumiCliCommand) instead of the bare name.
+            File resolved = ShellUtils.getExecutableOnPath('pulumi')
+            if (resolved == null) {
+                throw new GradleException(
+                        "The 'pulumi' CLI is not on PATH (runbook MP4). The Automation API drives the CLI, so " +
+                                "the binary must be installed even though the stack program runs in-process. " +
+                                "Searched PATH=${System.getenv('PATH')}")
+            }
+            pulumiExecutable = resolved.absolutePath
+        }
+        if (stateBackend && !isPulumiCloud(stateBackend)
+                && System.getenv('PULUMI_CONFIG_PASSPHRASE') == null) {
+            throw new GradleException(
+                    "Backend ${stateBackend} is self-managed and needs PULUMI_CONFIG_PASSPHRASE. Export it " +
+                            "in your shell (runbook MP6) before deploying; it is never read from source " +
+                            "control (D15), and unset means the state cannot be encrypted.")
+        }
+    }
+
+    private static boolean isPulumiCloud(String url) {
+        return url == null || url.isEmpty() || url.startsWith('https://api.pulumi.com')
+    }
+
+    private static ConfigValue toConfigValue(Object value) {
+        if (value instanceof Map) {
+            Map map = (Map) value
+            Object raw = map.containsKey('secure') ? map.get('secure') : map.get('value')
+            return new ConfigValue(raw == null ? '' : raw.toString(), map.containsKey('secure'))
+        }
+        return new ConfigValue(value == null ? '' : value.toString(), false)
+    }
+
+    private void printOutputs(Map<String, OutputValue> outputs) {
+        if (outputs == null || outputs.isEmpty()) {
+            return
+        }
+        project.logger.lifecycle('')
+        project.logger.lifecycle('Outputs:')
+        outputs.keySet().sort().each { String key ->
+            OutputValue value = outputs.get(key)
+            String shown = value.isSecret() ? '[secret]' : String.valueOf(value.value())
+            project.logger.lifecycle("    ${key}: ${shown}")
+        }
+    }
+
+    private void printChangeSummary(Map<com.pulumi.automation.OperationType, Integer> changes) {
+        if (changes == null || changes.isEmpty()) {
+            project.logger.lifecycle('[pulumi] preview: no changes')
+            return
+        }
+        List<String> parts = []
+        changes.each { op, count ->
+            if (count != null && count > 0) {
+                parts << "${count} ${op.toString().toLowerCase(Locale.ROOT).replace('_', ' ')}"
+            }
+        }
+        project.logger.lifecycle("[pulumi] preview: ${parts.join(', ')}")
+    }
+}

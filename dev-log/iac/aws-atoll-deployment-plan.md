@@ -90,7 +90,7 @@ every AZ".
 | D4 | Images | Real ECR images; no docker-compose shortcut. SPAs are served from S3 + CloudFront OAC, not containers (§7.1) |
 | D5 | Example docs | `examples/README.md` amended so IaC is part of the example (multiple clouds eventually, AWS first) — M10 |
 | D6 | Sketches | Concrete Java/Pulumi code sketches appear in this document |
-| D7 | Type ownership | `PulumiGradleBean` + `PulumiProject` live in `core/pulumi`; `build-plugin` consumes that artifact (§4.9) |
+| D7 | Type ownership | `PulumiGradleBean` + `PulumiProject` live in `core/pulumi`; `build-plugin` links to them **reflectively** (no published-artifact dependency — fresh-clone safe, D31) (§4.9) |
 | D8 | Image map keys | Gradle project paths (`:examples:pacific-atoll:atoll-spring-service`) — unique across islands |
 | D9 | Image discovery | Every project applying `archipelago.docker-image` (not omega's `oPublishDocker`) |
 | D10 | Runner scope | Trimmed MVP: no DB migrations, no ECS task discovery |
@@ -99,7 +99,7 @@ every AZ".
 | D13 | Bean vs stack config | Bean = build facts; stack YAML = environment shape; no `requiredParams` in v1 |
 | D14 | Stack decomposition | ~~The **atoll stack owns the shared AWS elements**; island stacks reference it. No separate `platform` stack~~ — **superseded by D22** (rev 3: the account-level tier gets its own stack) |
 | D15 | Java 21 hazards | Replace the `ProcessEnvironment` reflection hack; `getDeclaredConstructor().newInstance()` |
-| D16 | AWS property names | `archipelago.aws.account-id`, `archipelago.aws.region`, `archipelago.aws.profile` |
+| D16 | AWS property names | `archipelago.aws.profile`, `archipelago.aws.region` — both **optional** (env-first); `archipelago.aws.account-id` is an **optional assertion**, never a source of truth (D30) |
 | D17 | Independent deployability | Atoll and each island deploy/destroy independently; whole-account via a root aggregator task. Per-project Pulumi state; islands only ever `read` atoll outputs (§5.6) |
 | D18 | Edge wiring ownership | The atoll stack generates every CloudFront behavior from its `islands` config map. Adding an island = one additive atoll `pulumiUp`; updating an island = no atoll deploy |
 | D19 | Runtime config SPI | `core/spring/configuration` (aggregator: SPI + Spring attach) + `core/spring/configuration/<provider>` impls; AWS first (SSM Parameter Store + Secrets Manager) (§6) |
@@ -113,6 +113,8 @@ every AZ".
 | D27 | State backend | Self-managed S3: `s3://archipelago-pulumi-state-<account>?region=us-east-2&profile=ArchipelagoAdmin`, `passphrase` secrets provider, **no locking** → single writer (R19). Bootstrap is manual (runbook MP5–MP6) |
 | D28 | AWS profile | `ArchipelagoAdmin`, an alias over the existing `archipelago-admin` SSO session (account `273397486240`, `AdministratorAccess`, `us-east-2`). The root `aws login` session is never used |
 | D29 | Plugin ids (OQ1) | `archipelago.pulumi-lib` (library: `core/pulumi`, `core/pulumi/platform`, `…/<provider>`) + `archipelago.pulumi-stack` (lifecycle: `examples/<tier>/pulumi`), with `archipelago.pulumi` kept as a deprecated alias to `pulumi-lib` until M10. This is what §4 already assumes; the doc edits (`documentation/architecture/patterns.md`, `fundamentals.md`) land at M10 |
+| D30 | No committed identity | **Nothing account- or credential-shaped is checked in.** Account id, region and profile are *derived* inside the task action from the ambient toolchain (`aws sts get-caller-identity` → `aws configure get`), never at configuration time. `archipelago.aws.account-id` survives only as an **optional assertion**; a mismatch fails the build. Any task that touches AWS refuses a `:root`/`login_session` caller. Rationale: a second operator must clone and deploy without editing a file or guessing a value (§4.2, §7.3) |
+| D31 | Plugin↔contract linkage | `build-plugin` builds `PulumiGradleBean` **reflectively** inside the program's `URLClassLoader` instead of depending on the published `core/pulumi` artifact. Supersedes the rev-4 publish-to-`mavenLocal` dev loop: a fresh clone builds with no prior publish step (§4.9) |
 
 ## 3. Verified current state (what the plan must build on)
 
@@ -243,8 +245,12 @@ build-plugin/src/main/groovy/com/archipelago/plugins/pulumi/
   PulumiStackExtension.groovy   # NEW: className/stack/cloud/stateBackend/images
   PulumiRunner.groovy           # NEW: trimmed port of omega's PulumiRunner
   PulumiEventFormatter.groovy   # straight port (provider-agnostic)
+  PulumiBeanFactory.groovy      # NEW: reflective bridge to core/pulumi (D31)
   cloud/CloudProvider.groovy    # SPI (§4.2)
+  cloud/CloudProviders.groovy   # NEW: id -> provider factory ('aws' implemented)
   cloud/aws/AwsProvider.groovy  # only implemented provider in v1
+  cloud/aws/AwsIdentity.groovy  # NEW: D30 derivation (sts → configure get) + :root guard
+  cloud/aws/AwsExtension.groovy # NEW: archipelago { aws { … } }
   cloud/gcp/GcpProvider.groovy  # throws "planned"
   cloud/azure/AzureProvider.groovy
 build-plugin/src/main/groovy/com/archipelago/plugins/containerpublish/
@@ -313,9 +319,21 @@ interface CloudProvider {
 }
 ```
 
-`AwsProvider` reads `archipelago.aws.account-id`, `.region`, `.profile` (D16)
-and fails fast with a `GradleException` naming the missing property and the
-`gradle.properties` line to add. `GcpProvider`/`AzureProvider` exist so the DSL,
+`AwsProvider` **derives** the account id, region and profile from the ambient
+toolchain (D30); no account or credential value is committed. Resolution runs
+inside the task action (never at configuration time) in this order:
+
+| Value | 1st | 2nd | 3rd | Never |
+|---|---|---|---|---|
+| account id | `-Parchipelago.aws.account-id` → **assertion only**, cross-checked and failed on mismatch | `aws sts get-caller-identity --query Account` (authoritative, also works for CI/OIDC roles) | `aws configure get sso_account_id --profile <p>` (offline fallback for an expired SSO session) | a committed literal |
+| region | `-Parchipelago.aws.region` | `AWS_REGION` / `AWS_DEFAULT_REGION` | `aws configure get region --profile <p>` | a committed literal |
+| profile | `-Parchipelago.aws.profile` | `AWS_PROFILE` | the CLI's default chain | a committed literal |
+
+Every AWS-touching task additionally refuses to run when the resolved caller ARN
+is the account root (`…:root`) — that exact failure is recorded in the execution
+log. A failed resolution raises a `GradleException` that names the fix
+(`aws sso login --profile <p>`, or set `AWS_PROFILE`), never a guessed value.
+`GcpProvider`/`AzureProvider` exist so the DSL,
 the bean, and the task names are already provider-neutral; each throws
 `UnsupportedOperationException("archipelago.pulumi-stack: provider 'gcp' is
 planned; only 'aws' is implemented")` from `apply()`. Adding GCP later = one
@@ -417,8 +435,10 @@ project in `pulumi.images` + `<artifact>:assemble` for every project whose
 `dist-spa/` the bean exposes. That single dependency edge is what makes
 "one command deploys the example" true.
 
-Passphrase policy (D15): if `pulumi.stateBackend` is **unset** (Pulumi Cloud,
-default secrets provider) no passphrase is needed. If it **is** set, require
+Passphrase policy (D15): if `pulumi.stateBackend` is **unset** the runner uses
+whatever backend `pulumi login` established (MP6) and no passphrase is needed —
+the state URL is never checked in, because it embeds the account id (D30). If a
+backend **is** passed explicitly, require
 `PULUMI_CONFIG_PASSPHRASE` from the environment and fail with an actionable
 message; do **not** fetch it from Secrets Manager in v1, and do **not** reflect
 into `java.lang.ProcessEnvironment` (unopened on JDK 16+, so it silently no-ops
@@ -526,33 +546,36 @@ so `build-plugin` is an **independent build**. A plugin build cannot depend on a
 project of the build that includes it (that would be a cycle), therefore
 `build-plugin` cannot `implementation project(':core:pulumi')`.
 
-Resolution: `build-plugin` consumes the **published** artifact.
+Resolution (rev 5 — **D31**): `build-plugin` never depends on the artifact at
+all. `PulumiStackPlugin` builds the bean **reflectively, inside the program's own
+classloader** — no `mavenLocal` dependency, no publish step:
 
-```groovy
-// build-plugin/build.gradle
-repositories { mavenLocal(); /* + GitHub Packages as today */ }
-dependencies {
-    implementation "com.archipelago:archipelago-architecture-core-pulumi:${corePulumiVersion}"
-}
+```
+loader   = URLClassLoader(programRuntimeClasspath, pluginClassLoader)
+beanType = loader.loadClass('com.archipelago.core.pulumi.PulumiGradleBean')
+bean     = beanType.getMethod('of', 5 x String, 4 x Map)
+                    .invoke(null, cloud, stack, environment, gitBranch, gitSha,
+                            containerImages, artifactDirs, params, cloudConfig)
+program  = loader.loadClass(className).getDeclaredConstructor().newInstance()
+program.getClass().getMethod('setBean', beanType).invoke(program, bean)
+program.accept(ctx)                    // Groovy dynamic dispatch -> Consumer<Context>
 ```
 
-Development loop: `./gradlew :core:pulumi:publishToMavenLocal` then rebuild the
-plugin build (this is the workflow `build-plugin/README.md` §Development
-already prescribes, just in the other direction).
+Why this beats the published-artifact route:
 
-Why the types still line up at runtime: `getEntryPoint` builds
-`new URLClassLoader(urls, this.class.classLoader)` — **parent-first**. The stack
-module's own `implementation project(':core:pulumi')` copy is therefore shadowed
-inside that loader, and `setBean(bean)` sees the plugin's copy of
-`PulumiGradleBean`. Consequences to document in the plugin javadoc:
+- **A fresh clone builds.** No `publishToMavenLocal` before the first build, so
+  "clone and stand it up" needs no undocumented step.
+- **No binary-contract pin.** There is no `corePulumiVersion` to keep in step;
+  the program's own copy of the bean (from `implementation project(':core:pulumi')`)
+  is the one injected.
+- **Parent-first delegation stops mattering.** `com.pulumi:pulumi` still resolves
+  exactly once — it is `api` in `build-plugin/build.gradle` *and* added by
+  `pulumi-stack` to the program — so both sides see one `com.pulumi.Context`.
 
-- the bean must be on the **plugin** classpath (`implementation`, not
-  `compileOnly`), otherwise `setBean` fails with a `NoClassDefFoundError`;
-- the bean's public shape is a **binary contract between the plugin version and
-  the stack module**: keep changes additive (add fields/methods, never remove or
-  reorder `Builder` methods) and pin `corePulumiVersion` in
-  `build-plugin/gradle.properties` so a stack cannot silently compile against a
-  different bean shape than the plugin injects.
+The cost is that the linkage is by **name**: `PulumiGradleBean.of(...)`'s
+parameter list and `PulumiProject.setBean` are a *source-level* contract held by
+`PulumiBeanFactory`. Keep changes additive, and land a signature change in the
+same commit as the plugin edit (major bump of `archipelago.pulumi-stack`).
 
 
 ### 4.10 `archipelago.pulumi-platform` — the reusable platform library (D23)
@@ -938,13 +961,15 @@ iframe `baseUrl` contract and the OAuth JS-origin story. Both are OQ6.
 
 #### 5.6.4 Account portability
 
-No account-specific value is a literal: account id and region come from
-`archipelago.aws.*` (D16), the domain from `Pulumi.<stack>.yaml`, and every ARN is
-derived. A second-account deployment is stack config only:
+No account-specific value is a literal: account id, region and profile are
+**derived** from the ambient toolchain (D30), the domain comes from
+`Pulumi.<stack>.yaml`, and every ARN is derived. A second-account deployment is
+therefore one environment variable:
 
 ```
-AWS_PROFILE=<account-b> ./gradlew pulumiUpAll -Pstack=dev \
-    -Parchipelago.aws.account-id=<b> -Parchipelago.aws.profile=<account-b>
+AWS_PROFILE=<account-b> ./gradlew pulumiUpAll -Pstack=dev
+# optional belt-and-braces: -Parchipelago.aws.account-id=<b>
+# (fails loudly if the profile resolves elsewhere; omitting it changes nothing)
 ```
 
 Watch three things (M9): the Route53 hosted zone must already exist in that
@@ -1366,8 +1391,10 @@ Two sources of truth for one string is a footgun, so the island stack reads
 
 | Where | Key | Value in dev | Source |
 |---|---|---|---|
-| `gradle.properties` | `archipelago.aws.account-id` / `.region` / `.profile` | `1234…` / `us-east-2` / `ArchipelagoAdmin` | D16, D28 |
-| `gradle.properties` | `archipelago.pulumi.state-backend` | `s3://archipelago-pulumi-state-<account>?region=us-east-2&profile=ArchipelagoAdmin` | D27 |
+| (derived) | account id | `aws sts get-caller-identity --query Account` (authoritative) | D30 — no literal, no file to edit |
+| (derived) | region / profile | `AWS_REGION` or `aws configure get region` / `AWS_PROFILE` or the CLI default chain | D30; `-Parchipelago.aws.region\|.profile` override |
+| `gradle.properties` | `archipelago.aws.account-id` | **omit** — set only to *assert* the account (e.g. a shared CI runner) | D16/D30; a mismatch fails the build |
+| `gradle.properties` | `archipelago.pulumi.state-backend` | **omit** — MP6's `pulumi login` selects the backend; `${accountId}` substitution is available if CI must be explicit | D27/D30 |
 | `Pulumi.dev.yaml` (platform) | `network.vpcCidr`, `network.azCount`, `network.atolls.*.cidr` | `10.42.0.0/16`, `2`, one slice per atoll | §5.7.2 |
 | `Pulumi.dev.yaml` (platform) | `domain`, `hostedZoneName`, `configuration.root` | `archipelago-architecture.com`, `/archipelago` | §5.7.3 |
 | `Pulumi.dev.yaml` (atoll/island) | `archipelago.platform.stack` | `archipelago-platform/dev` | the only atoll→platform input |
@@ -1431,9 +1458,16 @@ is deliberately **not** production code; it proves in-process bean injection, th
 event formatter, and the task graph before any AWS resource exists.
 
 **Verify:** `./gradlew :examples:pulumi-smoke:pulumiPreview -Pstack=dev` prints
-the formatted tree and "1 to create"; `pulumiUp` then `aws s3 ls | grep
-smoke-dev`; `pulumiDestroy`; `pulumiStackList`; no
-`InaccessibleObjectException` and no `--add-opens` needed on Java 21.0.9.
+the formatted tree and "1 to create" **with no account id anywhere in the
+invocation**; `pulumiUp` then `aws s3 ls | grep smoke-dev`; `pulumiDestroy`;
+`pulumiStackList`; no `InaccessibleObjectException` and no `--add-opens` needed
+on Java 21.0.9.
+
+**Negative checks (D30):** `-Parchipelago.aws.account-id=<other>` fails with a
+mismatch error; an expired SSO session falls back to
+`aws configure get sso_account_id` when only the account is needed and otherwise
+fails with an `aws sso login --profile …` hint; a caller ARN ending in `:root`
+is refused.
 
 ### M2 — ECR publish path
 
@@ -1619,7 +1653,7 @@ cluster, the keys and the certificate alone.
 
 | # | Risk | Mitigation |
 |---|------|------------|
-| R1 | **Composite-build type sharing** (§4.9): `build-plugin` can only see `core/pulumi` as a published artifact | `publishToMavenLocal` dev loop; `implementation` (not `compileOnly`) so parent-first delegation holds; additive-only bean changes |
+| R1 | **Composite-build type sharing** (§4.9): `build-plugin` cannot see `core/pulumi` as a project dependency | D31: reflective linkage inside the program's `URLClassLoader` — no artifact dependency, so a fresh clone builds; `PulumiBeanFactory` holds the names, `PulumiGradleBean.of(...)`/`setBean` stay additive |
 | R2 | Pulumi + AWS CLIs are absent on this machine | M0, before any code |
 | R3 | Google OAuth rejects the new origin / redirect URI | M6 checklist; the local flow already proved the shape via mkcert at `dev.archipelago-architecture.com` |
 | R4 | `BASEURL`-driven `allowedOrigins` derived from `/api/atoll/remotes`: a wrong (internal ALB) URL silently breaks the postMessage handshake | Always the **public** CloudFront URL; M6 asserts it |
@@ -1638,6 +1672,7 @@ cluster, the keys and the certificate alone.
 | R17 | CIDR overlap or exhaustion when a second atoll is added | Slices are declared centrally in `network.atolls` and validated at `pulumiPreview` (§5.7.2); M3's negative test proves it fails pre-deploy; a `/16` yields 16 slices |
 | R18 | Certificate sprawl: a deployment in a region other than `us-east-2` needs a third cert, and a listener wired to the wrong one fails only at deploy time | The region is fixed by D26 and validated in config; the ALB listener takes `regionalCertArn`, CloudFront takes `wildcardCertArn` — M3/M4 verification asserts both |
 | R19 | The S3 backend has **no locking**, so two concurrent `pulumiUp` runs can corrupt state | Single-writer rule (runbook MP5): CI never deploys while an operator does; bucket versioning is the recovery path; `PULUMI_CONFIG_PASSPHRASE` lives in the password manager |
+| R21 | **Derived identity is ambient** (D30): a stale or misconfigured shell can deploy into the wrong account, and a derived value is invisible in the build file | `-Parchipelago.aws.account-id` is an assertion that fails on mismatch; every AWS task logs the resolved caller ARN and account; `:root`/`login_session` callers are refused; `AWS_PROFILE` is the only per-account switch, so a second account is one env var |
 | R20 | ACM DNS validation cannot succeed before the registrar delegates, so a first up that includes certs blocks and then fails | The `hostedZone.delegated` gate (D25) makes cert creation opt-in: up → MP9 → up (M3). The zone is `protect: true`, so a bad `pulumiDestroy` cannot orphan the delegation |
 
 
@@ -1719,3 +1754,5 @@ cluster, the keys and the certificate alone.
 | `dev-log/iac/aws-atoll-deployment-plan.md` | 2026-12-02 | Rev 3 — added a **platform tier**: Goal 4 + a platform row in Goal 2's matrix (§1); D22–D24, D14 marked superseded (§2); verified-facts bullets on the IaC-tier library shape and `ComponentResource` reuse (§3); new **§4.10 `archipelago.pulumi-platform`** library layout (`PlatformSpec`/`Platform`/`PlatformFactory` + `ServiceLoader`, `core/pulumi/platform/<provider>`); §5.1 rewritten as a three-tier decomposition with a **re-export** rule so islands still read only the atoll; new §5.1.1 export graph; §5.2 split into platform (§5.2.1) and atoll (§5.2.2) inventories; **§5.6** rewritten for three tiers (ownership + command matrices, `pulumiUpAll`/`pulumiDestroyAll` with platform ordering, the second residual coupling, per-account platform stack); new **§5.7 The platform stack** (why, per-atoll CIDR slices, zone/cert/KMS/SSM-root exports, several atolls and versions on one platform); §6.2/§6.5/§6.6 tie the config namespace and `policyForOwner` to the platform key; §7.3 platform config keys; milestones insert **M3 = platform** (M3–M9 → M4–M10) and M9 rehearses an atoll destroy plus a second atoll; risks R15–R17, R10 updated; OQ8–OQ9 added, OQ5 updated; §1 non-goals clarified. |
 | `dev-log/iac/aws-atoll-deployment-plan.md` | 2026-12-02 | Rev 4 — M0 findings folded in. D3 amended (region `us-east-2`); D25 (zone lifecycle: lookup-or-create + `delegated` gate + `protect`), D26 (two certs: `us-east-1` CloudFront + `us-east-2` ALB, one provider alias), D27 (S3 state backend + passphrase, no locking), D28 (profile `ArchipelagoAdmin`) added; §3 tooling/account facts refreshed; region sweep (`us-east-1` → `us-east-2`) in §4/§5/§6/§7 including AZ names, `kms:ViaService` and IAM ARNs; §5.7.3 gains `hostedZoneNameServers` + `regionalCertArn` and the cert-ordering note; **M0 rewritten as a pointer to the runbook with the Route53 half deferred to M3**; M3 gains the three-step bootstrap and region-scoped verification; Goal 2's platform row notes MP9; risks R18–R20; OQ2 answered; §11 next steps updated. Companion files: `aws-manual-prerequisites.md` (runbook), `aws-atoll-deployment-execution.md` (execution log). |
 | `dev-log/iac/aws-atoll-deployment-plan.md` | 2026-12-02 11:15 | Rev 4 continued after M0 step 3: **D29** added (plugin ids `archipelago.pulumi-lib` + `archipelago.pulumi-stack`, `pulumi` deprecated alias to `pulumi-lib` until M10 — OQ1 answered); §3 naming note points at D29; M0 item 3 marked done (state bucket verified); §11 records that M1 is unblocked. |
+| `dev-log/iac/aws-atoll-deployment-plan.md` | 2026-12-02 12:05 | Rev 5 — **D30** (no committed identity: account id/region/profile derived from `sts`/`configure get` inside the task action; `archipelago.aws.account-id` demoted to an optional assertion; `:root` callers refused) and **D31** (plugin builds the bean reflectively inside the program's `URLClassLoader`, superseding the rev-4 `publishToMavenLocal` loop). D7/D16 amended; §4.1 file list + new classes; §4.2 resolution table; §4.4 passphrase/back-end policy; §4.9 rewritten; §5.6.4 second-account command is one env var; §7.3 matrix drops every committed literal; M1 negative checks; R1 rewritten + R21 added. |
+| `dev-log/iac/aws-atoll-deployment-plan.md` | 2026-12-02 22:05 | M1 verification status recorded (no decision change): `pulumiPreview` green on a local `file://` backend, MP6 still blocking the S3 backend, `pulumiUp`/`pulumiDestroy` unverified, refresh/destroy transport question open. Details in `dev-log/iac/aws-atoll-deployment-execution.md`. |

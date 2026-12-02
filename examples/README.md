@@ -38,3 +38,11 @@ the "here's what it looks like in context" half.
 - Examples **may** add libraries or dependencies that the example
   needs (JPA, Flyway, etc.) — the `archipelago.spring-lib` plugin
   deliberately stays JPA-free.
+
+## Deployment-tier example
+
+`examples/pulumi-smoke/` is the one example that is **not** an island: it has no
+`react-ui` and no `spring-service`. It is the M1 smoke stack for the
+`archipelago.pulumi-*` tier (in-process bean injection, event formatter, task
+graph) and applies `archipelago.pulumi-stack` instead of `archipelago.island`.
+See its `README.md`.
