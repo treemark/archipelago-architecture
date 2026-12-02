@@ -12,6 +12,7 @@ Session progress files, grouped by feature.
 - `forms/` — forms end-to-end plan and the fieldtype-to-valuesource refactor.
 - `core/` — core island infrastructure: Spring/JPA skeleton, react-lib auto-provisioning, spring-lib Lombok wiring.
 - `docker-build-plugin/` — `archipelago.docker-image` Gradle plugin + pacific-atoll dev-proxy containerization (initial plan; implementation deferred to a future session).
+- `iac/` — infrastructure as code: the `archipelago.pulumi*` plugin family (ported from omega-build) and the AWS stack plan for deploying pacific-atoll with seashell-island mounted.
 - `library-publishing/` — Gradle publishing of island libraries to GitHub Packages.
 - `pnpm/` — pnpm workspace resolution and react-package issues (cross-cutting infra).
 - `misc/` — bug investigations and one-off session notes that don't belong to a feature.
