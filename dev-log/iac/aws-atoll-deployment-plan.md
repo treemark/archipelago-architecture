@@ -33,7 +33,7 @@ without editing code:
 
 | Operation | Command | Requires |
 |---|---|---|
-| platform only | `:examples:platform:pulumi:pulumiUp` | nothing |
+| platform only | `:examples:platform:pulumi:pulumiUp` | nothing (first run in a new account: NS delegation at the registrar, MP9) |
 | atoll only | `:examples:pacific-atoll:pulumi:pulumiUp` | the platform stack (reads its outputs) |
 | one island only | `:examples:seashell-island:pulumi:pulumiUp` | an already-deployed atoll stack (reads its outputs) |
 | whole account | one root aggregator task (§5.6) | nothing |
@@ -86,7 +86,7 @@ every AZ".
 |---|----------|-------|
 | D1 | Dev-log location | `dev-log/iac/` (this folder) |
 | D2 | AWS shape | Option A — ECS Fargate + ALB + CloudFront + RDS |
-| D3 | Region | `us-east-1` for everything, including the CloudFront ACM cert |
+| D3 | Region | ~~`us-east-1` for everything~~ — **amended rev 4 (D26):** deploy region `us-east-2`; only the CloudFront certificate lives in `us-east-1` |
 | D4 | Images | Real ECR images; no docker-compose shortcut. SPAs are served from S3 + CloudFront OAC, not containers (§7.1) |
 | D5 | Example docs | `examples/README.md` amended so IaC is part of the example (multiple clouds eventually, AWS first) — M10 |
 | D6 | Sketches | Concrete Java/Pulumi code sketches appear in this document |
@@ -108,6 +108,11 @@ every AZ".
 | D22 | Platform stack | Third tier: one **platform** stack per account+region owns VPC + shared NAT, ECS cluster, the KMS key pair, the hosted zone + wildcard cert, and the SSM root. Each atoll's CIDR slice is declared there; the atoll **re-exports** platform values so islands still read only the atoll (§5.1, §5.7) |
 | D23 | Platform as a core library | `core/pulumi/platform` (specs + `Platform`/`PlatformFactory` via `ServiceLoader`) + `core/pulumi/platform/<provider>`; `examples/platform/pulumi` is a thin program, not the implementation (§4.10) |
 | D24 | Multiple atolls per account | Atoll *identity* = `archipelago.atoll.id` (drives the SSM namespace and every AWS name); atoll *instance* = the stack name. N atolls or N versions share one platform stack and differ only in `Pulumi.<stack>.yaml` (§5.7.4) |
+| D25 | Zone lifecycle | The platform owns the zone **declaration**: look it up by name, create only when `hostedZone.create=true` (`protect: true`, exports `hostedZoneNameServers`), and issue certificates only once `hostedZone.delegated=true`. Registrar NS delegation stays manual (runbook MP9) |
+| D26 | Region + certificates | Deploy region `us-east-2`. CloudFront requires its certificate in `us-east-1`, and an ALB can only attach a certificate from its own region, so there are **two** wildcard certs — `wildcardCertArn` (`us-east-1`, CloudFront) and `regionalCertArn` (`us-east-2`, ALB listener) — created through one `us-east-1` provider alias. A deployment in any other region needs a third cert (R18) |
+| D27 | State backend | Self-managed S3: `s3://archipelago-pulumi-state-<account>?region=us-east-2&profile=ArchipelagoAdmin`, `passphrase` secrets provider, **no locking** → single writer (R19). Bootstrap is manual (runbook MP5–MP6) |
+| D28 | AWS profile | `ArchipelagoAdmin`, an alias over the existing `archipelago-admin` SSO session (account `273397486240`, `AdministratorAccess`, `us-east-2`). The root `aws login` session is never used |
+| D29 | Plugin ids (OQ1) | `archipelago.pulumi-lib` (library: `core/pulumi`, `core/pulumi/platform`, `…/<provider>`) + `archipelago.pulumi-stack` (lifecycle: `examples/<tier>/pulumi`), with `archipelago.pulumi` kept as a deprecated alias to `pulumi-lib` until M10. This is what §4 already assumes; the doc edits (`documentation/architecture/patterns.md`, `fundamentals.md`) land at M10 |
 
 ## 3. Verified current state (what the plan must build on)
 
@@ -121,7 +126,8 @@ every AZ".
   calls `archipelago.pulumi` the "Pulumi IaC stack lifecycle (deploy, destroy,
   update)"; the truth is the library shape above. `patterns.md:38` already
   reserves `archipelago.pulumi-lib` as the shared-library id ("aspirational").
-  §4.1 proposes the split that reconciles both; OQ1 asks you to confirm naming.
+  §4.1 proposes the split that reconciles both; **confirmed as D29** (`pulumi-lib`
+  library + `pulumi-stack` lifecycle, `pulumi` as a deprecated alias).
 - **`core/pulumi` contains one marker class** (`Pulumi.java`, javadoc only) and a
   `build.gradle` applying `archipelago.pulumi` with an empty `dependencies {}`.
   It has **no `README.md`** (checked — `core/` has none either;
@@ -153,9 +159,13 @@ every AZ".
   `POSTGRES_USER`, `POSTGRES_PASSWORD`; the atoll BFF's island registry is
   `atoll.islands[0].baseUrl` (Spring relaxed binding →
   `ATOLL_ISLANDS_0_BASEURL`) plus `archipelago.security.google.client-id`.
-- **Tooling on this machine**: Pulumi CLI **not installed**, AWS CLI **not
-  installed**, no `~/.aws`, no `~/.pulumi`. Docker 28.3.0, Java 21.0.9, Gradle
-  wrapper 8.14. M0 covers installing both CLIs.
+- **Tooling on this machine** (rev 4): Pulumi CLI **3.278.0** and AWS CLI
+  **2.43.1** installed via Homebrew (`/opt/homebrew/bin`). AWS access is
+  Identity Center SSO (profile `ArchipelagoAdmin`, account `273397486240`,
+  region `us-east-2`); no `~/.aws/credentials`, no Pulumi backend yet. The
+  account has **no Route53 hosted zone**, and `archipelago-architecture.com` is
+  registered and parked at GoDaddy (D25 defers zone creation to M3). Docker
+  28.3.0, Java 21.0.9, Gradle wrapper 8.14.
 - **No configuration or secrets abstraction exists at runtime.** No
   `core/spring/configuration` module, no cloud SDK on any `core/spring/*`
   classpath, and zero hits for `ssm`/`SecretsManager` in Java sources. The only
@@ -282,7 +292,7 @@ pulumi {
     cloud       = 'aws'                    // 'aws' | 'gcp' | 'azure'
     // unset => Pulumi Cloud backend (pulumi login / PULUMI_ACCESS_TOKEN).
     // set => self-managed backend, and PULUMI_CONFIG_PASSPHRASE becomes required.
-    // stateBackend = 's3://archipelago-pulumi-state?region=us-east-1'
+    // stateBackend = 's3://archipelago-pulumi-state-<account>?region=us-east-2&profile=ArchipelagoAdmin'
     // default: every project applying archipelago.docker-image under the root
     images = [ ':examples:pacific-atoll:atoll-spring-service' ]
 }
@@ -292,7 +302,7 @@ pulumi {
 // SPI — build-plugin/.../plugins/pulumi/cloud/CloudProvider.groovy
 interface CloudProvider {
     String id()                                   // 'aws'
-    Map<String, String> stackConfig(Project p)    // e.g. ['aws:region': 'us-east-1']
+    Map<String, String> stackConfig(Project p)    // e.g. ['aws:region': 'us-east-2']
     String stateBackend(Project p)                // default backend URL, or null
     String containerRegistry(Project p)           // '<acct>.dkr.ecr.<region>.amazonaws.com'
     String imageRef(Project p, String repo, String tag)
@@ -579,7 +589,7 @@ The spec keys are the platform's whole public surface:
 
 | `PlatformSpec` field | `Pulumi.<stack>.yaml` key | dev value |
 |---|---|---|
-| `region` | `aws:region` (via `stackConfig`) | `us-east-1` |
+| `region` | `aws:region` (via `stackConfig`) | `us-east-2` |
 | `azCount` | `network.azCount` | `2` |
 | `atolls` (id → cidr) | `network.atolls.<atoll-id>.cidr` | `pacific-atoll: 10.42.0.0/20` |
 | `ssmRoot` | `configuration.root` | `/archipelago` |
@@ -600,7 +610,7 @@ atoll and island programs never compile against AWS types — they read a
 `StackReference` of the platform stack and re-export (D22, §5.1).
 
 
-## 5. AWS target architecture (us-east-1, Option A)
+## 5. AWS target architecture (us-east-2, Option A)
 
 ### 5.1 Stack decomposition (D22, supersedes D14)
 
@@ -685,13 +695,13 @@ The platform stack name is config, not a literal: `archipelago.platform.stack`
 
 | Resource | Setting (dev) | Notes |
 |----------|---------------|-------|
-| VPC | `10.42.0.0/16`, 2 AZs (`us-east-1a/1b`) | one per platform stack, not per atoll (D22) |
+| VPC | `10.42.0.0/16`, 2 AZs (`us-east-2a/2b`) | one per platform stack, not per atoll (D22) |
 | Subnets | carved per atoll slice from `network.atolls.<id>.cidr` | a `/20` slice → 2 private + 2 public `/22`s, tagged `archipelago:atoll=<id>`; `network.azCount` decides the count |
 | NAT | **one per AZ pair**, shared by all atolls | dev could be one total (OQ8); a shared NAT is why per-atoll stacks stop paying for egress twice |
 | ECS cluster | `archipelago-platform-<stack>` | Container Insights off (dev); atolls and islands both schedule into it |
 | KMS | `alias/archipelago/<platform-stack>-config` (SSM SecureString) + `-secrets` (Secrets Manager) | key policy delegates via `kms:ViaService` for `ssm`/`secretsmanager` in this account, so a **new** atoll's task role can decrypt without editing the key (R16) |
 | Route53 | existing hosted zone lookup by name (`hostedZoneName`) | exported so atolls create their own records |
-| ACM | `*.<domain>` + `<domain>`, DNS-validated in this zone | one certificate for every atoll and island hostname; must live in `us-east-1` for CloudFront (D3) |
+| ACM | `*.<domain>` + `<domain>`, DNS-validated in this zone, **two** certs (`us-east-1` for CloudFront, `us-east-2` for the ALB) | one cert pair for every atoll and island hostname; the CloudFront cert cannot live outside `us-east-1` (D26, R18) |
 | SSM root | `/archipelago` (+ `/archipelago/<atoll-id>` per atoll) | the namespace root from §6.2; the platform owns the root, each tier writes only its own subtree |
 | CloudWatch | `/archipelago/platform` log group | platform-level Flow Logs off in dev |
 
@@ -974,7 +984,7 @@ only place where a cross-atoll collision can be detected before deploy:
 |---|---|---|
 | `network.atolls.pacific-atoll.cidr` | `10.42.0.0/20` | 2 private + 2 public `/22` (one pair per AZ), NAT-routed |
 | `network.atolls.laguna-atoll.cidr` | `10.42.16.0/20` | same shape |
-| `network.azCount` | `2` | `us-east-1a`, `us-east-1b` |
+| `network.azCount` | `2` | `us-east-2a`, `us-east-2b` |
 
 Slices are keyed by **atoll id**, not by stack: two *versions* of pacific-atoll
 (`dev`, `v2`) share one slice and are isolated from each other by security groups,
@@ -996,20 +1006,25 @@ Rules the implementation enforces (fail the preview, not the deploy):
 
 | Export | What it is | Who uses it |
 |---|---|---|
-| `hostedZoneId` / `hostedZoneName` | lookup of the existing zone by name (never created here, M0 confirms it exists) | atoll: `app.<domain>` A/AAAA alias |
-| `wildcardCertArn` | one `*.<domain>` + `<domain>` ACM cert, DNS-validated in that zone, `us-east-1` (D3) | atoll: attaches to its ALB listener |
+| `hostedZoneId` / `hostedZoneName` | the zone resolved by name; created here only when `hostedZone.create=true` (`protect: true`, D25) | atoll: `app.<domain>` A/AAAA alias |
+| `hostedZoneNameServers` | the zone's four NS records | operator: registrar delegation, once per account (runbook MP9) |
+| `wildcardCertArn` | `*.<domain>` + `<domain>` in **`us-east-1`** (D26), DNS-validated in that zone | atoll: CloudFront viewer certificate |
+| `regionalCertArn` | the same names in **`us-east-2`** (D26) | atoll: ALB HTTPS listener |
 | `kmsConfigKeyArn` | CMK for SSM SecureString | atoll/island task roles (`kms:Decrypt`), §6.5 policy |
 | `kmsSecretsKeyArn` | CMK for Secrets Manager | island stack's DB secret (§5.5) |
 | `ssmRoot` | `/archipelago` | every tier's `ARCHIPELAGO_CONFIGURATION_SSM_PREFIX` (§6.2) |
 
-One certificate for every atoll and island hostname is the deliberate choice:
-`*.<domain>` already covers `app.<domain>`, `laguna.<domain>` and
-`seashell.app.<domain>`, so adding an atoll costs no ACM validation round-trip.
-A per-atoll certificate (better least-privilege, worse operational count) is
-OQ8.
+One certificate *per region* for every atoll and island hostname is the
+deliberate choice: `*.<domain>` already covers `app.<domain>`, `laguna.<domain>`
+and `seashell.app.<domain>`, so adding an atoll costs no ACM validation
+round-trip. Two regions means two certs (D26); the `us-east-1` one is created
+through a pinned provider alias, and both are issued only after
+`hostedZone.delegated=true`, because DNS validation cannot succeed before the
+registrar delegates (R20). A per-atoll certificate (better least-privilege,
+worse operational count) is OQ8.
 
 Both key policies delegate rather than enumerate: the `ViaService` conditions let
-`ssm.us-east-1.amazonaws.com` and `secretsmanager.us-east-1.amazonaws.com` use
+`ssm.us-east-2.amazonaws.com` and `secretsmanager.us-east-2.amazonaws.com` use
 the key for this account, so a task role created **later** by a new atoll or
 island can decrypt its own subtree without a platform key-policy edit — that is
 what makes additive atoll deploys actually additive (R16).
@@ -1228,12 +1243,12 @@ the stack (§6.6) and mirrored in this module's README:
 ```json
 { "Effect": "Allow",
   "Action": ["ssm:GetParametersByPath", "ssm:GetParameters"],
-  "Resource": "arn:aws:ssm:us-east-1:<account>:parameter/archipelago/pacific-atoll/dev/<owner>" },
+  "Resource": "arn:aws:ssm:us-east-2:<account>:parameter/archipelago/pacific-atoll/dev/<owner>" },
 { "Effect": "Allow",
   "Action": ["ssm:GetParametersByPath", "ssm:GetParameters"],
-  "Resource": "arn:aws:ssm:us-east-1:<account>:parameter/archipelago/pacific-atoll/dev/<owner>/*" },
+  "Resource": "arn:aws:ssm:us-east-2:<account>:parameter/archipelago/pacific-atoll/dev/<owner>/*" },
 { "Effect": "Allow", "Action": ["secretsmanager:GetSecretValue"],
-  "Resource": "arn:aws:secretsmanager:us-east-1:<account>:secret:<owner>/*" }
+  "Resource": "arn:aws:secretsmanager:us-east-2:<account>:secret:<owner>/*" }
 ```
 
 (plus `kms:Decrypt` on the platform's `kmsConfigKeyArn`, which the stack reads as
@@ -1351,7 +1366,8 @@ Two sources of truth for one string is a footgun, so the island stack reads
 
 | Where | Key | Value in dev | Source |
 |---|---|---|---|
-| `gradle.properties` | `archipelago.aws.account-id` / `.region` / `.profile` | `1234…` / `us-east-1` / SSO profile | D16 |
+| `gradle.properties` | `archipelago.aws.account-id` / `.region` / `.profile` | `1234…` / `us-east-2` / `ArchipelagoAdmin` | D16, D28 |
+| `gradle.properties` | `archipelago.pulumi.state-backend` | `s3://archipelago-pulumi-state-<account>?region=us-east-2&profile=ArchipelagoAdmin` | D27 |
 | `Pulumi.dev.yaml` (platform) | `network.vpcCidr`, `network.azCount`, `network.atolls.*.cidr` | `10.42.0.0/16`, `2`, one slice per atoll | §5.7.2 |
 | `Pulumi.dev.yaml` (platform) | `domain`, `hostedZoneName`, `configuration.root` | `archipelago-architecture.com`, `/archipelago` | §5.7.3 |
 | `Pulumi.dev.yaml` (atoll/island) | `archipelago.platform.stack` | `archipelago-platform/dev` | the only atoll→platform input |
@@ -1385,18 +1401,26 @@ file").
 
 ### M0 — Prerequisites (no repo changes)
 
-1. Install the CLIs (neither is on this machine today): `brew install pulumi
-   awscli` (or the `curl -fsSL https://get.pulumi.com | sh` installer).
-2. Configure the AWS profile that `archipelago.aws.profile` will name, e.g.
-   `aws configure sso` → `aws sso login --profile <p>`.
-3. Decide the backend (OQ2): Pulumi Cloud (`pulumi login`) or self-managed
-   (`aws s3 mb s3://archipelago-pulumi-state && pulumi login
-   s3://archipelago-pulumi-state?region=us-east-1&profile=<p>`).
-4. Confirm a Route53 hosted zone exists for the apex domain.
+Run the checklist in `dev-log/iac/aws-manual-prerequisites.md`; M0 is MP1–MP6
+(MP7 is already done, MP8–MP10 belong to M3, MP11 to M6).
 
-**Verify:** `pulumi version` (≥ 3.100), `aws sts get-caller-identity --profile
-<p>` returns the intended account, `aws route53 list-hosted-zones --query
-"HostedZones[?Name=='<domain>.']"` returns one zone.
+1. MP4 — CLIs installed (done: `pulumi` 3.278.0, `awscli` 2.43.1).
+2. MP3 — SSO profile `ArchipelagoAdmin` over the `archipelago-admin` session
+   (done: account `273397486240`, `AdministratorAccess`, `us-east-2`).
+3. MP5 — state bucket `archipelago-pulumi-state-273397486240` in `us-east-2`,
+   versioned, public access blocked (done, D27; verified 2026-12-02).
+4. MP6 — `PULUMI_CONFIG_PASSPHRASE` exported and
+   `pulumi login "s3://archipelago-pulumi-state-273397486240?region=us-east-2&profile=ArchipelagoAdmin"`.
+5. Route53 is **not** part of M0 any more: the account has no hosted zone, and
+   D25 has the platform create it at the M3 bootstrap (`hostedZone.create=true`),
+   after which the operator delegates the NS records at the registrar (MP9) and
+   sets `hostedZone.delegated=true` for a second up that issues both certs.
+
+**Verify:** `pulumi version` (≥ 3.100), `pulumi whoami` shows the S3 backend,
+`aws sts get-caller-identity --profile ArchipelagoAdmin` returns
+`assumed-role/AWSReservedSSO_AdministratorAccess_*` in `273397486240`, and
+`aws s3api get-bucket-versioning --bucket archipelago-pulumi-state-273397486240`
+returns `Enabled`.
 
 ### M1 — Plugin port + a smoke stack
 
@@ -1427,19 +1451,26 @@ pacific-atoll/atoll-spring-service --query 'imageDetails[0].imageTags'`;
 
 Deliver `core/pulumi/platform`, `core/pulumi/platform/aws`, and the thin
 `examples/platform/pulumi` program, with the *smallest* useful platform: VPC + one
-atoll slice, cluster, both KMS keys, zone lookup + wildcard cert, SSM root. No
+atoll slice, cluster, both KMS keys, the zone (created only when
+`hostedZone.create=true`, D25) and both wildcard certs (D26), SSM root. No
 atoll resources; this milestone is the one that proves `ComponentResource` reuse
-(§3) before M4 depends on it.
+(§3) before M4 depends on it. Expect three steps: up with `create=true` /
+`delegated=false` → NS delegation at the registrar (MP9) → up again with
+`delegated=true` to issue the certs (R20).
 
 **Verify:**
 ```
-./gradlew :examples:platform:pulumi:pulumiUp -Pstack=dev
-aws ec2 describe-vpcs --filters Name=tag:archipelago:platform,Values=archipelago-platform-dev
-aws ec2 describe-subnets --filters Name=tag:archipelago:atoll,Values=pacific-atoll
-aws ecs list-clusters | grep archipelago-platform-dev
-aws kms describe-key --key-id alias/archipelago/archipelago-platform-dev-config
-aws acm list-certificates --query "CertificateSummaryList[?DomainName=='*.<domain>']"
-aws ssm get-parameter --name /archipelago
+./gradlew :examples:platform:pulumi:pulumiUp -Pstack=dev   # 1st up: zone only
+dig +short NS <domain>                                     # after MP9
+./gradlew :examples:platform:pulumi:pulumiUp -Pstack=dev   # 2nd up: certs
+aws ec2 describe-vpcs --region us-east-2 --filters Name=tag:archipelago:platform,Values=archipelago-platform-dev
+aws ec2 describe-subnets --region us-east-2 --filters Name=tag:archipelago:atoll,Values=pacific-atoll
+aws ecs list-clusters --region us-east-2 | grep archipelago-platform-dev
+aws kms describe-key --region us-east-2 --key-id alias/archipelago/archipelago-platform-dev-config
+aws acm list-certificates --region us-east-1 --query "CertificateSummaryList[?DomainName=='*.<domain>']"
+aws acm list-certificates --region us-east-2 --query "CertificateSummaryList[?DomainName=='*.<domain>']"
+aws route53 list-hosted-zones-by-name --dns-name <domain>  # exactly one zone
+aws ssm get-parameter --region us-east-2 --name /archipelago
 ```
 Also: `pulumiDestroy` on it succeeds from clean, `pulumiPreview` with an
 overlapping `network.atolls.*.cidr` **fails before** the deploy (§5.7.2), and a
@@ -1605,19 +1636,26 @@ cluster, the keys and the certificate alone.
 | R15 | The platform is a shared blast radius — a bad platform change affects every atoll in the account | Platform changes are preview-reviewed, rare by design (§5.7.1); `pulumiDestroyAll` destroys atolls before the platform; the platform holds no `<owner>`-scoped config, so a typo cannot silently hit one atoll only |
 | R16 | A new atoll's task role cannot decrypt its own parameters because the key policy enumerates principals | Keys delegate through `kms:ViaService` conditions (§5.7.3) instead of principal lists; M3 asserts a role created *after* the key can still decrypt |
 | R17 | CIDR overlap or exhaustion when a second atoll is added | Slices are declared centrally in `network.atolls` and validated at `pulumiPreview` (§5.7.2); M3's negative test proves it fails pre-deploy; a `/16` yields 16 slices |
+| R18 | Certificate sprawl: a deployment in a region other than `us-east-2` needs a third cert, and a listener wired to the wrong one fails only at deploy time | The region is fixed by D26 and validated in config; the ALB listener takes `regionalCertArn`, CloudFront takes `wildcardCertArn` — M3/M4 verification asserts both |
+| R19 | The S3 backend has **no locking**, so two concurrent `pulumiUp` runs can corrupt state | Single-writer rule (runbook MP5): CI never deploys while an operator does; bucket versioning is the recovery path; `PULUMI_CONFIG_PASSPHRASE` lives in the password manager |
+| R20 | ACM DNS validation cannot succeed before the registrar delegates, so a first up that includes certs blocks and then fails | The `hostedZone.delegated` gate (D25) makes cert creation opt-in: up → MP9 → up (M3). The zone is `protect: true`, so a bad `pulumiDestroy` cannot orphan the delegation |
 
 
 ## 10. Open questions (need your call before M1)
 
-- **OQ1 — Plugin id naming.** Two docs already claim the ids: source says
-  `archipelago.pulumi` = library, `patterns.md` says `archipelago.pulumi` =
-  lifecycle. Proposal: `pulumi-lib` (library) + `pulumi-stack` (lifecycle) +
-  `pulumi` kept as a deprecated alias until M10. Alternative: keep `pulumi` for
-  the library and add `pulumi-stack` only. Either way one doc must be edited.
-- **OQ2 — State backend default.** Proposal: default to Pulumi Cloud (zero setup,
-  free tier, secret encryption included, no passphrase); `stateBackend` opt-in
-  for self-managed. Confirm — self-managed S3 needs a bucket, a `profile=` in
-  the URL, and a passphrase policy (§4.4), which is the friction omega carried.
+- **OQ1 — Plugin id naming. ANSWERED (D29):** `archipelago.pulumi-lib` (library)
+  + `archipelago.pulumi-stack` (lifecycle), with `archipelago.pulumi` kept as a
+  deprecated alias to `pulumi-lib` until M10. §4 already uses exactly these ids,
+  so nothing in §4 changes; `patterns.md:39` and `fundamentals.md` (which still
+  describe `pulumi` as the library, and `pulumi-lib` as "aspirational") are
+  corrected at M10. `atoll/atoll-pulumi-lib/build.gradle` and
+  `core/pulumi/build.gradle` keep working through the alias, and M1 is what
+  makes the ids real.
+- **OQ2 — State backend default. ANSWERED (D27):** self-managed **S3**
+  (`s3://archipelago-pulumi-state-<account>?region=us-east-2&profile=ArchipelagoAdmin`)
+  with the `passphrase` secrets provider (runbook MP5–MP6) and no locking (R19).
+  `stateBackend` stays overridable per project for anyone who prefers Pulumi
+  Cloud.
 - **OQ3 — Stale asset cleanup.** v1 uploads without deleting. Want `--delete`
   semantics (tracked-object manifest in the program, or a `aws s3 sync`
   post-step in a `pulumiAfterUp` task) in v1 or v2?
@@ -1659,10 +1697,11 @@ cluster, the keys and the certificate alone.
 
 ## 11. Recommended next steps
 
-1. Answer OQ1–OQ9 (or accept the proposals as written). OQ6–OQ9 come from goals
-   G2–G4; OQ8/OQ9 are the two opened by the platform tier (D22–D24).
-2. Start M0 (CLI install + backend decision) — nothing else can be verified
-   without it.
+1. Still open: OQ3–OQ9. OQ1 is answered (`pulumi-lib` + `pulumi-stack`, D29) and
+   OQ2 is answered (S3, D27), so M1 is unblocked.
+2. Finish M0: MP6 only (`pulumi login` + passphrase) from
+   `dev-log/iac/aws-manual-prerequisites.md`; MP1–MP5 and MP7 are done and the
+   Route53 half now defers to M3 (D25).
 3. Then M1 (plugin port + smoke stack) in a new Act-mode session, with the
    dev-log appended between milestones as usual. M2 publishes images, **M3 builds
    the platform tier**, M4–M6 build the deployment G2 describes, M7 adds the
@@ -1678,4 +1717,5 @@ cluster, the keys and the certificate alone.
 | `dev-log/iac/README.md` | 2026-12-02 | New subfolder index + chronology. |
 | `dev-log/README.md` | 2026-12-02 | Added the `iac/` bullet to §Subfolders; rev 2 widened that bullet to cover independent deployability and the config/secrets SPI. |
 | `dev-log/iac/aws-atoll-deployment-plan.md` | 2026-12-02 | Rev 3 — added a **platform tier**: Goal 4 + a platform row in Goal 2's matrix (§1); D22–D24, D14 marked superseded (§2); verified-facts bullets on the IaC-tier library shape and `ComponentResource` reuse (§3); new **§4.10 `archipelago.pulumi-platform`** library layout (`PlatformSpec`/`Platform`/`PlatformFactory` + `ServiceLoader`, `core/pulumi/platform/<provider>`); §5.1 rewritten as a three-tier decomposition with a **re-export** rule so islands still read only the atoll; new §5.1.1 export graph; §5.2 split into platform (§5.2.1) and atoll (§5.2.2) inventories; **§5.6** rewritten for three tiers (ownership + command matrices, `pulumiUpAll`/`pulumiDestroyAll` with platform ordering, the second residual coupling, per-account platform stack); new **§5.7 The platform stack** (why, per-atoll CIDR slices, zone/cert/KMS/SSM-root exports, several atolls and versions on one platform); §6.2/§6.5/§6.6 tie the config namespace and `policyForOwner` to the platform key; §7.3 platform config keys; milestones insert **M3 = platform** (M3–M9 → M4–M10) and M9 rehearses an atoll destroy plus a second atoll; risks R15–R17, R10 updated; OQ8–OQ9 added, OQ5 updated; §1 non-goals clarified. |
-
+| `dev-log/iac/aws-atoll-deployment-plan.md` | 2026-12-02 | Rev 4 — M0 findings folded in. D3 amended (region `us-east-2`); D25 (zone lifecycle: lookup-or-create + `delegated` gate + `protect`), D26 (two certs: `us-east-1` CloudFront + `us-east-2` ALB, one provider alias), D27 (S3 state backend + passphrase, no locking), D28 (profile `ArchipelagoAdmin`) added; §3 tooling/account facts refreshed; region sweep (`us-east-1` → `us-east-2`) in §4/§5/§6/§7 including AZ names, `kms:ViaService` and IAM ARNs; §5.7.3 gains `hostedZoneNameServers` + `regionalCertArn` and the cert-ordering note; **M0 rewritten as a pointer to the runbook with the Route53 half deferred to M3**; M3 gains the three-step bootstrap and region-scoped verification; Goal 2's platform row notes MP9; risks R18–R20; OQ2 answered; §11 next steps updated. Companion files: `aws-manual-prerequisites.md` (runbook), `aws-atoll-deployment-execution.md` (execution log). |
+| `dev-log/iac/aws-atoll-deployment-plan.md` | 2026-12-02 11:15 | Rev 4 continued after M0 step 3: **D29** added (plugin ids `archipelago.pulumi-lib` + `archipelago.pulumi-stack`, `pulumi` deprecated alias to `pulumi-lib` until M10 — OQ1 answered); §3 naming note points at D29; M0 item 3 marked done (state bucket verified); §11 records that M1 is unblocked. |

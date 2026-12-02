@@ -41,3 +41,24 @@ AWS first; GCP/Azure are extension points only.
   atolls → platform; second residual coupling = a new atoll's CIDR slice), a new
   milestone **M3 = platform** (M3–M9 → M4–M10), risks R15–R17, open questions
   OQ8–OQ9 (OQ5 updated).
+- `aws-atoll-deployment-plan.md` — **rev 4**, execution session. M0 findings folded
+  in: D3 amended to `us-east-2` plus D25 (zone create/lookup + `delegated` gate +
+  `protect`), D26 (two certs — `us-east-1` CloudFront, `us-east-2` ALB — via one
+  provider alias), D27 (S3 state backend, passphrase, no locking), D28 (profile
+  `ArchipelagoAdmin`); region sweep through §4–§7; §5.7.3 gains
+  `hostedZoneNameServers` + `regionalCertArn`; **M0 replaced by a runbook
+  pointer** and its Route53 half deferred to M3; M3 gains the three-step bootstrap;
+  risks R18–R20; OQ2 answered.
+- `aws-atoll-deployment-execution.md` — **execution log** (2026-12-02). M0 steps
+  1–2 done: Homebrew `pulumi` 3.278.0 + `awscli` 2.43.1, Identity Center SSO
+  profile `ArchipelagoAdmin` (account `273397486240`, `us-east-2`). Step 3 done:
+  state bucket `archipelago-pulumi-state-273397486240` created and verified
+  (versioning on, public access blocked, `us-east-2`). M0 step 4 open
+  (`pulumi login`). OQ1 answered as D29 (`pulumi-lib` + `pulumi-stack`), OQ2 as
+  D27 (S3), so M1 is unblocked. Account has no hosted zone and the domain is
+  parked at GoDaddy.
+- `aws-manual-prerequisites.md` — **runbook** (2026-12-02). MP1–MP12 checklist
+  for everything Pulumi cannot own: account/root hygiene, Identity Center, SSO
+  alias, CLIs, S3 state bucket, Pulumi login + passphrase, domain, hosted zone,
+  registrar NS delegation (the one irreducible manual step), DNS/cert
+  verification, Google OAuth, second-account rehearsal.
