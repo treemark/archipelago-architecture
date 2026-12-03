@@ -100,3 +100,25 @@ AWS first; GCP/Azure are extension points only.
   `checkpoint.latest.secrets_providers` from the backend (new
   `cloud/StackSettings` + `StateBackendProvider.stackSecretsSettings`, 8 unit
   tests). Proven by deleting the file and re-running `pulumiPreview` (green).
+- **`pulumiUp` on stack `mark`, and stable bucket names** (2026-12-03). The up is
+  green on the real backend (`1 replaced, 1 unchanged`, D37 restored
+  `Pulumi.mark.yaml`, provider pinned at `default_7_55_0`), but the replacement
+  came from `smoke-<stack>-<gitSha>`: `bucket` is forceNew, so any commit replaced
+  the bucket and the stack could never report `no changes`. `SmokeStack` now uses
+  `smoke-<stack>-<8 hex of sha256(accountId:stack)>` with the sha kept on tags.
+  The `~*~*~ … was not shutdown properly!!!` blocks were traced to the Pulumi
+  Java SDK leaking its gRPC engine/monitor channels (reported one deployment
+  late, harmless, still present in pulumi-java 1.40.5); documented as known noise
+  and left for its own session. Verified end to end: the preview planned one
+  replace, `pulumiUp` did it (`1 replaced, 1 unchanged`) and the next `pulumiUp`
+  reported `2 unchanged` — idempotent at last.
+- **M1 closed** (2026-12-03 18:26). The operator ran the remaining tasks on
+  `mark`: `pulumiDestroy` (`2 delete`, bucket gone in 6 s) and `pulumiStackRm`
+  (`[pulumi] removed stack pulumi-smoke/mark`). Verified after: no `smoke-*`
+  buckets, `pulumiStackList -Penv=dev` → `dev resources=0`, and `dev.json` still
+  names the `awskms` provider, so M0–M1 are green end to end on the real account.
+  Destroy rendered through the gRPC event path like preview/up, which answers the
+  old "does destroy need the file-log path?" question (no; only pre-3.205 CLIs
+  do). Left in the account: the legacy `archipelago-pulumi-state-273397486240`
+  bucket and an orphan `mark.json.bak` in the dev state bucket. Next: M2 (ECR
+  publish) after a `pulumiRefresh` transport check.

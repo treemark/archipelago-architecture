@@ -20,6 +20,8 @@ no `spring-service`. It exists to exercise the *deployment* tier.
   derived per environment (D33) — `s3://archipelago-pulumi-state-<account>-<env>`
   with a KMS secrets provider (D32). The settings file that names that provider is
   generated per account and rebuilt from the stack checkpoint on demand (D37).
+- A second `pulumiUp` reports **`2 unchanged`**: the bucket name is pinned by
+  account + stack, so a new commit updates its tags instead of replacing it.
 
 ## Files
 
@@ -28,7 +30,7 @@ no `spring-service`. It exists to exercise the *deployment* tier.
 | `build.gradle` | Applies `archipelago.pulumi-stack`, pins `com.pulumi:aws` (7.x), sets `pulumi { className/stack/cloud }`. |
 | `Pulumi.dev.yaml` | Generated, **not committed** (D37): names the KMS secrets provider for this account. Restored automatically from the stack checkpoint when missing; `Pulumi.TEMPLATE.yaml` is the committed fallback for stack config. |
 | `Pulumi.TEMPLATE.yaml` | Committed fallback: stack config (`aws:region`) only, no identity. Read by `PulumiRunner.applyStackConfig` when the per-stack file is absent. |
-| `src/main/java/com/archipelago/examples/pulumismoke/SmokeStack.java` | The program: logs the bean's facts, creates one S3 bucket named `smoke-<stack>-<gitSha>`, exports its name. |
+| `src/main/java/com/archipelago/examples/pulumismoke/SmokeStack.java` | The program: logs the bean's facts, creates one S3 bucket named `smoke-<stack>-<suffix>` (`suffix` = first 8 hex of `sha256(accountId:stack)`, so the name survives a commit), exports its name. |
 
 ## Running it
 
@@ -56,3 +58,13 @@ from the stack checkpoint before the CLI runs (D37).
 Optional overrides (all of them assertions/overrides, never requirements):
 `-Parchipelago.aws.profile=<profile>`, `-Parchipelago.aws.region=<region>`,
 `-Parchipelago.aws.account-id=<account>` (a mismatch fails the build).
+
+## Known noise: "was not shutdown properly"
+
+`pulumiPreview`/`pulumiUp` can print a `~*~*~ … was not shutdown properly!!!`
+block with stack traces. It comes from the Pulumi Java SDK, not from this
+example: the inline program runtime leaks the gRPC engine/monitor channels of
+each run, and grpc-java's orphan wrapper logs them at `SEVERE` once the GC
+collects them — i.e. during the *next* update. Harmless (no live sockets, no
+state impact) and still present in `com.pulumi:pulumi:1.40.5`. Suppression is
+deferred; analysis in `dev-log/iac/aws-atoll-deployment-execution.md`.

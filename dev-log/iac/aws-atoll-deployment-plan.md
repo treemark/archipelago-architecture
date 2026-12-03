@@ -1510,7 +1510,9 @@ returns `Enabled`.
 ### M1 — Plugin port + a smoke stack
 
 Deliver §4.1–§4.4 plus a throwaway `examples/pulumi-smoke` module whose program
-creates one S3 bucket named `smoke-<stack>-<gitSha>` and logs
+creates one S3 bucket named `smoke-<stack>-<suffix>`, where the suffix is the
+first 8 hex chars of `sha256("<accountId>:<stack>")` — stable across commits, so
+a replacement on every commit cannot mask a `no changes` result — and logs
 `bean.gitBranch()`, `bean.stack()`, and `bean.image(...)` keys. The smoke stack
 is deliberately **not** production code; it proves in-process bean injection, the
 event formatter, and the task graph before any AWS resource exists.
@@ -1520,6 +1522,13 @@ the formatted tree and "1 to create" **with no account id anywhere in the
 invocation**; `pulumiUp` then `aws s3 ls | grep smoke-dev`; `pulumiDestroy`;
 `pulumiStackList`; no `InaccessibleObjectException` and no `--add-opens` needed
 on Java 21.0.9.
+
+**Done (2026-12-03)** on stack `mark` against the real S3 backend + KMS provider:
+preview, `pulumiUp` (`1 replaced, 1 unchanged`, then `2 unchanged` on the repeat),
+`pulumiDestroy` (`2 delete`, bucket gone) and `pulumiStackRm`; the tree is
+rendered by our formatter, no account id appears in any command line, and no
+`--add-opens` was needed. Details in
+`dev-log/iac/aws-atoll-deployment-execution.md`.
 
 **Negative checks (D30):** `-Parchipelago.aws.account-id=<other>` fails with a
 mismatch error; an expired SSO session falls back to
@@ -1836,5 +1845,6 @@ cluster, the keys and the certificate alone.
 | `dev-log/iac/aws-atoll-deployment-plan.md` | 2026-12-02 | Rev 7 — decisions D32–D35 recorded (no code change): `awskms` replaces `passphrase` (D32), state bucket + KMS alias per environment (D33), state key separate from runtime CMKs (D34), prod controls deferred (D35). D27 amended; §4.2 gains `secretsProvider()`; §4.4 rewritten to KMS; §5.7.3 state-key note; §7.3 row + §11 item 4 updated. |
 | `dev-log/iac/aws-atoll-deployment-plan.md` | 2026-12-02 | Rev 8 — D36 added (automated state-backend provisioning, option C: explicit `pulumiBootstrapState` + opt-in `-Parchipelago.pulumi.autoProvision`); D33 amended (env label `-Penv` > `pulumi { environment }` > `dev`); new §4.4.1; §7.3 gains the `autoProvision` row; §11 item 4 expanded to D32–D36. No code change. |
 | `dev-log/iac/aws-atoll-deployment-plan.md` | 2026-12-02 19:57 | Rev 9 — D32–D36 implemented in `build-plugin` (no decision change): §4.2 DSL comment + SPI block now show the landed env-aware signatures, `StateBackendProvider` and `cliEnv()`; M0 step 4 rewritten around `pulumiBootstrapState`; R19 and OQ2 re-stated without a passphrase; §11 item 4 marked implemented with the remaining verification list. |
-| `dev-log/iac/aws-atoll-deployment-plan.md` | 2026-12-03 15:54 | Rev 10 — D37 added (stack settings are generated per account, never committed; restored from the checkpoint); `StateBackendProvider` SPI listing gains `stackSecretsSettings`; §11 item 5. |
+| `dev-log/iac/aws-atoll-deployment-plan.md` | 2026-12-03 16:31 | Rev 11 — M1 bucket naming: the smoke bucket is `smoke-<stack>-<8 hex of sha256(accountId:stack)>` instead of embedding `gitSha`, because a forceNew name made every commit a replacement and hid the `no changes` idempotency proof. Companion notes in `aws-atoll-deployment-execution.md` (bucket replace + upstream gRPC channel noise). |
+| `dev-log/iac/aws-atoll-deployment-plan.md` | 2026-12-03 18:26 | Rev 12 — **M1 done**: real-backend verification (preview, up ×2, destroy, stack rm) recorded under the M1 verify block; no decision change. |
 

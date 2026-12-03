@@ -48,6 +48,15 @@ split, so no §4 rewrite is needed; `documentation/architecture/patterns.md` and
 as aspirational) are corrected at M10, and `core/pulumi` +
 `atoll/atoll-pulumi-lib` stay green through the alias. This unblocks M1.
 
+**Later in the session** the plugin port landed and `pulumiPreview` went green
+against the real backend (D32–D37); `pulumiUp` then ran on stack `mark`, which
+exposed two console surprises — a bucket replacement caused by the sha in the
+bucket name (now a stable suffix) and upstream gRPC "not shutdown properly"
+stack traces (SDK-side, documented, not fixed). Each development has its own
+section below, in order. **M1 is closed:** `preview`, `pulumiUp` (the second run
+idempotent), `pulumiDestroy` and `pulumiStackRm` are all verified against the
+real account; the next milestone is M2 (ECR publish).
+
 ## M1 progress (plugin port + smoke stack)
 
 **Landed:** plugin ids per D29 (`archipelago.pulumi-lib`, `archipelago.pulumi-stack`,
@@ -232,11 +241,98 @@ backend (awskms://alias/archipelago/pulumi-state-dev?region=us-east-2) (D37)` an
 went on to the plan; a second run restores nothing and is green in 15 s. New
 `StackSettingsTest` (8 tests) runs with the plugin suite.
 
+## `pulumiUp` on the real backend, and two output surprises (2026-12-03)
+
+`./gradlew :examples:pulumi-smoke:pulumiUp -Pstack=mark` is green against the
+`dev` S3 backend + KMS secrets provider, with `Pulumi.mark.yaml` restored by D37
+(the proof now covers a non-`dev` stack): `Resources: 1 replaced, 1 unchanged`,
+outputs `bucketName`/`stack`/`gitBranch`/`imageTag`, and
+`pulumi:providers:aws default_7_55_0` untouched, so the D12 pin holds.
+
+**The bucket replacement was the old naming scheme, not drift.** `SmokeStack`
+named the bucket `smoke-<stack>-<gitSha>`, and `aws:s3:Bucket.bucket` is
+forceNew, so the `[diff: ~bucket,tags,tagsAll]` replaced it
+(`smoke-mark-870c06e9` → `smoke-mark-5715407f`) the moment HEAD moved. Create
+preceded delete (no downtime), which only works while the old bucket is empty —
+S3 refuses to delete a non-empty bucket. The real cost: a sha in the *name* makes
+every commit a replacement, so the stack could never report `no changes`, which
+is the idempotency proof M1 is after. Fixed — the name is now
+`smoke-<stack>-<8 hex of sha256(accountId:stack)>` (`SmokeStack.bucketSuffix`),
+with the sha kept on the tags and in the `imageTag` export.
+
+Verified afterwards (16:33 EST): `pulumiPreview -Pstack=mark` planned
+`~ bucketName: "smoke-mark-5715407f" => "smoke-mark-75058887"` with
+`[diff: ~bucket]` and nothing else; `pulumiUp` → `1 replaced, 1 unchanged`; a
+second `pulumiUp` → `2 unchanged` in 6 s with no tree at all. `aws s3 ls` now
+shows only `smoke-mark-75058887`, and its tags carry
+`archipelago:git-sha = 5715407f`, so the commit is still stamped on the resource.
+The orphan warnings behaved exactly as predicted: none in the preview, two in the
+first `pulumiUp` citing that preview's ports (`55867`/`55873`, logIds 78/80), and
+none in the second.
+
+**The `~*~*~ … was not shutdown properly!!!` blocks are upstream SDK noise, not
+ours.** They are emitted by grpc-java's `ManagedChannelOrphanWrapper` (`SEVERE`,
+JUL logger `io.grpc.internal.ManagedChannelOrphanWrapper`):
+
+- In `com.pulumi:pulumi:1.17.0`, `GrpcEngine` and `GrpcMonitor` each build a
+  `ManagedChannel` and expose no shutdown; `LanguageRuntimeImpl.run` only calls
+  `internalUnsafeDestroyInstance()` when the inline program returns, so the
+  channels of every `preview`/`up`/`destroy`/`refresh` are dropped unclosed.
+- `cleanQueue()` is called from the *constructor* of the next channel, so a
+  leaked pair is reported one deployment later, and only once the GC has
+  collected it. `~/.gradle/daemon/8.14/daemon-54093.out.log` shows exactly that:
+  silent previews at lines 1089/1403/1574, then the `mark` up at 1709 complains
+  about the ports of the 1574 preview; the 7925 preview is silent and the 8070 up
+  cites its ports; the 8372 preview cites 8070's. Two ports per pair = the engine
+  endpoint and the monitor endpoint.
+- The newest SDK (1.40.5) has the same shape, so a version bump would not clear
+  it. Harmless: the CLI engine process is already gone when the channels are
+  collected, there is no state or socket risk, and it is bounded at two channels
+  per deployment. Our own `EventsServer` *is* shut down (`PulumiCliCommand`
+  `runWithGrpcEventLog`, `finally`).
+
+Left in place and documented in `examples/pulumi-smoke/README.md`. A stack trace
+in a user-facing log alarms people even when it is benign, so silencing it (or
+upgrading once upstream fixes it) is a follow-up below rather than a fix now.
+
+## M1 closed out — destroy + stack rm (2026-12-03)
+
+The operator ran the last two tasks on `mark`; verified afterwards:
+
+- `pulumiDestroy -Pstack=mark` (17:59) → `Destroying (mark):` tree rendered by
+  the formatter, bucket `smoke-bucket` deleted in 0.84 s, `2 delete` /
+  `- 2 deleted` in 6 s, `[pulumi] pulumi-smoke/mark destroyed (state until
+  pulumiStackRm)`, `BUILD SUCCESSFUL in 33s`; that run also downloaded the
+  engine's `java` language plugin, which is why it took longer than the ups.
+- `pulumiStackRm -Pstack=mark` (18:21) → `[pulumi] removed stack
+  pulumi-smoke/mark`, green in 7 s; the local `Pulumi.mark.yaml` is gone.
+- Post-state: `aws s3 ls | grep smoke-` → nothing; the state bucket holds
+  `dev.json` (+ `.bak`) and an orphan `mark.json.bak` (previous checkpoint copy,
+  627 B, 0 resources — harmless, nothing reads it); `pulumiStackList -Penv=dev`
+  → `dev resources=0`, and `dev.json` still names
+  `awskms://alias/archipelago/pulumi-state-dev?region=us-east-2` (D32 intact).
+
+**Transport question answered:** `destroy` rendered through our gRPC
+`EventsServer` exactly like `preview`/`up`, so the file-log path stays reserved
+for CLI < 3.205; only `refresh` is still unexercised.
+
+**M1 is complete** — plugin port, in-process bean injection, event formatter,
+task graph, S3 state backend, KMS secrets provider, D37 restore, an idempotent
+second `up`, `destroy` and `stack rm`, all verified against account
+`273397486240`.
+
 ## Recommended next steps
 
-- `pulumiUp -Penv=dev` → `aws s3 ls` → `pulumiDestroy` → `pulumiStackRm` (the
-  smoke stack creates real S3 objects) and record whether `refresh`/`destroy`
-  need the CLI file-log path (omega does) while `preview`/`up` keep gRPC.
+- Answer the last transport question: `pulumiRefresh -Pstack=dev` (read-only in
+  the account) and confirm it renders over gRPC too.
+- M2 — the ECR publish path (`archipelago.docker-image`,
+  `archipelago.publish-container-ecr`, the two Dockerfiles); the bean already
+  resolves `…dkr.ecr.us-east-2.amazonaws.com/archipelago-architecture/…:feature-IaC-5715407f`.
+- Revisit the gRPC channel noise in its own session: either bump pulumi-java once
+  upstream closes the channels, or route
+  `io.grpc.internal.ManagedChannelOrphanWrapper` to `FINE` in `PulumiRunner`
+  (keeping the signal available behind a debug flag). Do not simply mute the
+  logger — the same warning would flag a real leak in our own event server.
 - Decide the legacy bucket's fate (`archipelago-pulumi-state-273397486240`):
   migrate any state to the per-env bucket or confirm it is empty, then retire it
   by hand (nothing in the plugin deletes buckets or keys, D36).
@@ -316,4 +412,15 @@ went on to the plan; a second run restores nothing and is green in 15 s. New
 | `dev-log/iac/aws-atoll-deployment-plan.md` | 2026-12-03 15:54 | D37 decision row, `StateBackendProvider` SPI listing, §11 item 5. |
 | `dev-log/iac/aws-atoll-deployment-execution.md` | 2026-12-03 15:54 | New "D37 — stack settings restored from the backend" section, MP12 next step, these rows. |
 | `dev-log/iac/README.md` | 2026-12-03 15:54 | Chronology bullet for D37. |
+| `examples/pulumi-smoke/src/main/java/com/archipelago/examples/pulumismoke/SmokeStack.java` | 2026-12-03 16:31 | Bucket name is now `smoke-<stack>-<8 hex of sha256(accountId:stack)>` (`bucketSuffix`) instead of embedding `gitSha`, so a commit updates tags in place instead of replacing the bucket. |
+| `examples/pulumi-smoke/README.md` | 2026-12-03 16:31 | Files-table row for the stable bucket name; new "Known noise: was not shutdown properly" section pointing at the SDK analysis. |
+| `dev-log/iac/aws-atoll-deployment-plan.md` | 2026-12-03 16:31 | M1 text: bucket name uses the stable `sha256(accountId:stack)` suffix so replacement cannot mask `no changes`. |
+| `dev-log/iac/aws-atoll-deployment-execution.md` | 2026-12-03 16:31 | New section on the `mark` up: bucket replacement explained + the gRPC orphan-channel analysis (SDK `GrpcEngine`/`GrpcMonitor`, one-deployment lag); Summary pointer; next steps rewritten (twice-up idempotency, destroy, deferred gRPC-noise session). |
+| `dev-log/iac/README.md` | 2026-12-03 16:31 | Chronology bullet: `mark` up green, stable bucket suffix, gRPC noise deferred. |
+| `examples/pulumi-smoke/README.md` | 2026-12-03 16:41 | "What it proves" gains the idempotency bullet (`2 unchanged` on the second up, tags absorb the commit). |
+| `dev-log/iac/aws-atoll-deployment-execution.md` | 2026-12-03 16:41 | Verification recorded: preview planned `smoke-mark-5715407f` → `smoke-mark-75058887`, up `1 replaced, 1 unchanged`, second up `2 unchanged` in 6 s, orphan warnings only in the first up; next steps drop the twice-up item. |
+| `dev-log/iac/README.md` | 2026-12-03 16:41 | Chronology bullet records the end-to-end verification. |
+| `dev-log/iac/aws-atoll-deployment-execution.md` | 2026-12-03 18:26 | New "M1 closed out" section: `pulumiDestroy` (`2 delete`, 6 s) + `pulumiStackRm` (`removed stack pulumi-smoke/mark`) verified, post-state (no `smoke-*` buckets, `dev resources=0`, KMS provider intact), destroy confirmed to run over gRPC; Summary pointer says M1 is closed; next steps move to refresh + M2. |
+| `dev-log/iac/aws-atoll-deployment-plan.md` | 2026-12-03 18:26 | M1 marked done with the real-backend verification; change log rev 12. |
+| `dev-log/iac/README.md` | 2026-12-03 18:26 | Chronology bullet: M1 closed (destroy + stack rm verified, gRPC destroy). |
 

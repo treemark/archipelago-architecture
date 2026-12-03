@@ -7,6 +7,10 @@ import com.pulumi.aws.s3.Bucket;
 import com.pulumi.aws.s3.BucketArgs;
 import com.pulumi.core.Output;
 
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
+
 /**
  * M1 smoke stack: proves that the build facts arrive in-process (bean
  * injection), that the formatter renders the tree, and that the task graph wires
@@ -52,7 +56,10 @@ public class SmokeStack implements PulumiProject {
             }
         }
 
-        String bucketName = "smoke-" + bean.stack() + "-" + bean.gitSha();
+        // Stable across commits: account + stack pin the name, so a new sha
+        // updates the bucket in place instead of replacing it (a reproducible
+        // `no changes` on the second run). The sha still reaches the tags.
+        String bucketName = "smoke-" + bean.stack() + "-" + bucketSuffix(bean);
         Bucket bucket = new Bucket("smoke-bucket", BucketArgs.builder()
                 .bucket(bucketName)
                 .tags(java.util.Map.of(
@@ -64,5 +71,26 @@ public class SmokeStack implements PulumiProject {
         ctx.export("stack", Output.of(bean.stack()));
         ctx.export("gitBranch", Output.of(bean.gitBranch()));
         ctx.export("imageTag", Output.of(bean.imageTag()));
+    }
+
+    /**
+     * S3-safe, account-scoped suffix: the first 8 hex chars of
+     * {@code sha256("<accountId>:<stack>")}. Deterministic (a rebuild in the same
+     * account reuses the name) and unique enough that two accounts or two stacks
+     * never collide in S3's global namespace.
+     */
+    private static String bucketSuffix(PulumiGradleBean bean) {
+        String seed = bean.cloudConfig("accountId", "") + ":" + bean.stack();
+        try {
+            byte[] hash = MessageDigest.getInstance("SHA-256")
+                    .digest(seed.getBytes(StandardCharsets.UTF_8));
+            StringBuilder hex = new StringBuilder(8);
+            for (int i = 0; i < 4; i++) {
+                hex.append(String.format("%02x", hash[i] & 0xff));
+            }
+            return hex.toString();
+        } catch (NoSuchAlgorithmException e) {
+            throw new IllegalStateException("SHA-256 is required to derive the bucket name", e);
+        }
     }
 }
