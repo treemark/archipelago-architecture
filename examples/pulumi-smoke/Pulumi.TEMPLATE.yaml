@@ -1,0 +1,6 @@
+# Tracked, account-agnostic config baseline for every stack of this project.
+# `PulumiRunner.applyStackConfig` reads `Pulumi.<stack>.yaml` when present and
+# falls back to this file, so the per-machine file (which carries the
+# account-specific `encryptedkey`) never needs to be committed (D37).
+config:
+  aws:region: us-east-2

@@ -19,8 +19,24 @@ interface CloudProvider {
     /** Config applied to the stack before each update, e.g. `['aws:region': 'us-east-2']`. */
     Map<String, String> stackConfig(Project project)
 
-    /** Default self-managed backend URL, or {@code null} to use the logged-in one. */
-    String stateBackend(Project project)
+    /**
+     * State URL for {@code environment} (D33), or {@code null} to keep whatever
+     * backend {@code pulumi login} established.
+     */
+    String stateBackend(Project project, String environment)
+
+    /** Secrets-provider URL for {@code environment} (D32), or {@code null} for the backend's own default. */
+    String secretsProvider(Project project, String environment)
+
+    /** Provisioner for the two URLs above (D36); `pulumiBootstrapState` calls it. */
+    StateBackendProvider stateBackendProvider()
+
+    /**
+     * Environment variables the Pulumi CLI and the stack program need to reach the
+     * same account/region the plugin resolved (D30) — profile/region only, never
+     * credentials.
+     */
+    Map<String, String> cliEnv(Project project)
 
     /** Registry prefix, e.g. `<account>.dkr.ecr.<region>.amazonaws.com`. */
     String containerRegistry(Project project)

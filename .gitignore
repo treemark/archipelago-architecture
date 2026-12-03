@@ -9,6 +9,15 @@ build/
 # OS
 .DS_Store
 
+# Pulumi stack settings — generated per machine/account, never committed.
+# `Pulumi.<stack>.yaml` carries `encryptedkey` (the stack DEK wrapped by the
+# account's KMS key) and, on legacy stacks, a passphrase `encryptionsalt`.
+# The tracked baseline is `Pulumi.TEMPLATE.yaml`; `Pulumi.yaml` has one dot
+# and stays tracked.
+examples/*/Pulumi.*.yaml
+# ...except the tracked, account-agnostic baseline.
+!examples/*/Pulumi.TEMPLATE.yaml
+
 # Secrets
 # OAuth credential JSONs downloaded from Google Cloud Console
 # (the file contains both client_id — public — and client_secret —

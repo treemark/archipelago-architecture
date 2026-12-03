@@ -1,10 +1,14 @@
-# Machine-local AWS/Pulumi identity (D27/D30). Copy to ~/.gradle/gradle.properties
-# and `chmod 600` it. Gradle reads GRADLE_USER_HOME automatically, so these are
-# available with no -P flags and are never committed. D30 derives account id /
-# region / profile from the ambient toolchain, so all four are optional — but a
-# zero-flag deploy fills them in.
+# Machine-local AWS identity (D30). Copy to ~/.gradle/gradle.properties and
+# `chmod 600` it. Gradle reads GRADLE_USER_HOME automatically, so these are
+# available with no -P flags and are never committed. Every line is optional:
+# account id / region / profile are derived from the ambient toolchain.
+#
+# No passphrase here — state secrets use the per-env KMS key (D32); the bucket
+# and key are created by `./gradlew pulumiBootstrapState`.
 
 # archipelago.aws.profile=ArchipelagoAdmin
 # archipelago.aws.region=us-east-2
-# archipelago.pulumi.state-backend=s3://archipelago-pulumi-state-${accountId}?region=us-east-2&profile=ArchipelagoAdmin
-# archipelago.pulumi.passphrase=<from your password manager>
+# Overrides the derived s3://archipelago-pulumi-state-${accountId}-${env}?region=…
+# archipelago.pulumi.state-backend=s3://archipelago-pulumi-state-${accountId}-dev?region=us-east-2
+# Let pulumiUp/pulumiPreview create a missing bucket + KMS key inline (D36; default false)
+# archipelago.pulumi.autoProvision=true

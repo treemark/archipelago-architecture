@@ -1,6 +1,7 @@
 package com.archipelago.plugins.pulumi.cloud.azure
 
 import com.archipelago.plugins.pulumi.cloud.CloudProvider
+import com.archipelago.plugins.pulumi.cloud.StateBackendProvider
 import org.gradle.api.Project
 
 /**
@@ -23,7 +24,16 @@ class AzureProvider implements CloudProvider {
     Map<String, String> stackConfig(Project project) { throw new UnsupportedOperationException(MESSAGE) }
 
     @Override
-    String stateBackend(Project project) { throw new UnsupportedOperationException(MESSAGE) }
+    String stateBackend(Project project, String environment) { throw new UnsupportedOperationException(MESSAGE) }
+
+    @Override
+    String secretsProvider(Project project, String environment) { throw new UnsupportedOperationException(MESSAGE) }
+
+    @Override
+    StateBackendProvider stateBackendProvider() { throw new UnsupportedOperationException(MESSAGE) }
+
+    @Override
+    Map<String, String> cliEnv(Project project) { throw new UnsupportedOperationException(MESSAGE) }
 
     @Override
     String containerRegistry(Project project) { throw new UnsupportedOperationException(MESSAGE) }

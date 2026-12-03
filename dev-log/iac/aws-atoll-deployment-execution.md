@@ -114,20 +114,135 @@ environment label defaults to `dev` when neither `-Penv` nor
 `pulumi { environment }` is set (D33). Recorded as D36 and §4.4.1 in the plan
 (rev 8). No code changed this session; implementation is §11 item 4.
 
+## D32–D36 implemented (code landed 2026-12-02)
+
+`build-plugin` now provisions and consumes the per-env backend (plan §4.4/§4.4.1,
+rev 9):
+
+- **New** `cloud/StateBackendProvider` (+ `cloud/BackendStatus`): `stateBackend`,
+  `secretsProvider`, `inspect`, `provision`. `cloud/aws/AwsStateBackend` implements
+  it — bucket `archipelago-pulumi-state-<account>-<env>` and alias
+  `alias/archipelago/pulumi-state-<env>`; probe via `s3api head-bucket` (0/404/403)
+  and `kms describe-key`; create via `create-bucket` (+ `LocationConstraint` outside
+  `us-east-1`), `put-bucket-versioning`, `put-public-access-block`,
+  `put-bucket-encryption` (AES256), `kms create-key` (tagged `archipelago:env`,
+  `managed-by`, with a bounded `list-keys`/`list-resource-tags` recovery scan for a
+  key orphaned by an interrupted run) and `create-alias`. Idempotent; **never
+  deletes**.
+- **New** `cloud/aws/AwsCli`: the single place that shells out to `aws` (extracted
+  from `AwsIdentity`), with `scopeArgs()` supplying `--profile`/`--region`.
+- `CloudProvider` is env-aware: `stateBackend(p, env)`, `secretsProvider(p, env)`,
+  `stateBackendProvider()`, `cliEnv(p)` (feeds `AWS_PROFILE`/`AWS_REGION` to the
+  CLI). `gcp`/`azure` throw as before.
+- `PulumiStackPlugin`: new `pulumiBootstrapState` task (no `classes` dependency;
+  probe → create → report), `-Penv` > `pulumi { environment }` > `dev`,
+  `-Parchipelago.pulumi.autoProvision` > `pulumi { autoProvision }` > `false`;
+  `pulumiLogin` needs no passphrase.
+- `PulumiRunner`: `LocalWorkspaceOptions.secretsProvider(...)` when a secrets
+  provider is configured (recorded at stack **create** only), the passphrase branch
+  in `validateTooling()` deleted, and `explainFailure` now maps `NoSuchBucket` /
+  "failed to create snapshot manager" onto the `pulumiBootstrapState` hint.
+- Removed: `archipelago.pulumi.passphrase`, the `PULUMI_CONFIG_PASSPHRASE`
+  injection, `resolvePassphrase`, `isPulumiCloud`.
+
+**Verified:** `./gradlew -p build-plugin compileGroovy` green; new
+`AwsStateBackendTest` (5 tests) green; `:examples:pulumi-smoke:tasks` lists
+`pulumiBootstrapState`; `pulumiBootstrapState` fails **before any AWS write** with
+the D30 root refusal (`arn:aws:iam::273397486240:root`) under `--no-daemon`, and
+with the SSO/account-id hint under the stale daemon — both guards fire.
+
+**Caveat recorded:** the legacy bucket `archipelago-pulumi-state-273397486240`
+predates D33 and is *not* what `dev` now derives (`…-273397486240-dev`), so `dev`
+either bootstraps the new bucket or passes
+`-Parchipelago.pulumi.state-backend=s3://archipelago-pulumi-state-273397486240?region=us-east-2`.
+
+## Bug found on the first real bootstrap run (fixed 2026-12-03)
+
+MP6 moved from "planned" to "executed": `pulumiBootstrapState -Penv=dev` now runs
+green and the `dev` backend exists (bucket
+`archipelago-pulumi-state-273397486240-dev`, key
+`2c0536b4-c7a3-4712-a522-1c1fda197763`, alias
+`alias/archipelago/pulumi-state-dev`). Getting there needed one fix.
+
+The first run failed with
+`arraycopy: element type mismatch: can not cast one of the elements of java.lang.Object[] to the type of the destination array, java.lang.String`.
+The stack trace pointed at `AwsCli.runCommand` ← `AwsStateBackend.findTaggedKey`:
+the `--query` argument was a **GString**
+(`"Tags[?TagKey=='${ENV_TAG}'].TagValue"`), and a Groovy interpolation is not a
+`String`, so `ProcessBuilder`'s `command.toArray(new String[…])` threw
+`ArrayStoreException`. Every other argument in that class was already
+`.toString()`-ed; this one literal was the only one missed.
+
+Fix is at the funnel, not the call site: `AwsCli.asStrings(List)` coerces every
+argument (and rejects nulls with a message) and `runCommand` passes the result to
+`ProcessBuilder`, so no future call site can reintroduce the trap. The offending
+literal also got an explicit `.toString()`. New `AwsCliTest` (4 tests) locks the
+behaviour, including a test that asserts the raw GString really does fail the
+`String[]` copy. `./gradlew -p build-plugin test` green (AwsCliTest 4/4,
+AwsStateBackendTest 5/5); the bootstrap ran green twice, so idempotency holds.
+
+Also learned on the way: the operator made `ArchipelagoAdmin` the default AWS
+profile (`[default]` section in `~/.aws/config`), which removes the need for
+`AWS_PROFILE`/`-Parchipelago.aws.profile` and with it the stale-daemon trap.
+
+## M1 close-out against the real backend (2026-12-03)
+
+MP6 is done and the acceptance path is green end to end, with no passphrase:
+
+- `pulumiBootstrapState -Penv=dev` → bucket + key (run twice; the second reported
+  every step `already present`).
+- `pulumiLogin -Penv=dev` → `Logged in to Marks-Mac-mini.local as treemark
+  (s3://archipelago-pulumi-state-273397486240-dev?region=us-east-2)`.
+- `pulumiPreview -Penv=dev` → `BUILD SUCCESSFUL`, `[pulumi] preview: 2 create`,
+  event tree, outputs and `imageTag feature-IaC-870c06e9`.
+- Proof of D32: the checkpoint at
+  `s3://…-273397486240-dev/.pulumi/stacks/pulumi-smoke/dev.json` records
+  `secrets_providers: {type: cloud, state: {url:
+  awskms://alias/archipelago/pulumi-state-dev?region=us-east-2, encryptedkey: …}}`
+  — the stack's data key is wrapped by the per-env KMS key, not a passphrase.
+
+Still open: `pulumiUp` → `pulumiDestroy` → `pulumiStackRm` (real AWS resources),
+and the `refresh`/`destroy` transport decision.
+
+## D37 — stack settings restored from the backend (2026-12-03)
+
+`examples/pulumi-smoke/Pulumi.dev.yaml` carried an account-specific
+`encryptedkey`, so it was untracked, git-ignored and replaced by a committed
+`Pulumi.TEMPLATE.yaml` (stack config only). Deleting it is not enough on its own:
+`pulumiPreview` then aborts in ~9 s with `get stack secrets manager: passphrase
+must be set with PULUMI_CONFIG_PASSPHRASE` — the *local file*, not the backend
+checkpoint, is what the CLI reads to pick a secrets manager. The same block is
+recorded in the checkpoint
+(`.pulumi/stacks/pulumi-smoke/dev.json` → `checkpoint.latest.secrets_providers`),
+so the plugin now writes it back:
+
+- `cloud/StackSettings` — pure helpers: bucket/prefix/checkpoint key parsing,
+  `fromCheckpoint` (cloud `url` + `encryptedkey`, legacy `salt`), `needsProvider`,
+  `write` (appends, keeps an existing `config:` block).
+- `StateBackendProvider.stackSecretsSettings(...)` + the `AwsStateBackend`
+  implementation — `aws s3 cp s3://<bucket>/.pulumi/stacks/<project>/<stack>.json -`
+  through `AwsCli`. A missing object (new stack, new account) returns empty and
+  `createOrSelect` writes the file itself with that account's key.
+- `PulumiRunner.restoreStackSettings()` — runs first in `initStack`, and only when
+  the local file names no provider, so nothing is ever clobbered.
+
+Verification: `rm examples/pulumi-smoke/Pulumi.dev.yaml` →
+`pulumiPreview -Pstack=dev` logged `[pulumi] restored Pulumi.dev.yaml from the
+backend (awskms://alias/archipelago/pulumi-state-dev?region=us-east-2) (D37)` and
+went on to the plan; a second run restores nothing and is green in 15 s. New
+`StackSettingsTest` (8 tests) runs with the plugin suite.
+
 ## Recommended next steps
 
-- MP6 (blocks real-backend verification): copy `dev-log/iac/gradle.properties.template`
-  → `~/.gradle/gradle.properties` (chmod 600), fill in `archipelago.pulumi.passphrase`,
-  then `./gradlew :examples:pulumi-smoke:pulumiLogin`; re-run the acceptance command
-  against the S3 backend.
-- Re-run `./gradlew --stop` after changing env: the daemon keeps the env of the
-  process that started it, so a later `AWS_PROFILE` is invisible
-  (`-Parchipelago.aws.profile=ArchipelagoAdmin` works around it).
-- M1 close-out (needs operator approval — creates a real S3 bucket): `pulumiUp` →
-  `aws s3 ls | grep smoke-dev` → `pulumiDestroy` → confirm no
-  `InaccessibleObjectException`.
-- Decide whether `refresh`/`destroy` should use the CLI file-log path (omega does)
-  while `preview`/`up` keep gRPC.
+- `pulumiUp -Penv=dev` → `aws s3 ls` → `pulumiDestroy` → `pulumiStackRm` (the
+  smoke stack creates real S3 objects) and record whether `refresh`/`destroy`
+  need the CLI file-log path (omega does) while `preview`/`up` keep gRPC.
+- Decide the legacy bucket's fate (`archipelago-pulumi-state-273397486240`):
+  migrate any state to the per-env bucket or confirm it is empty, then retire it
+  by hand (nothing in the plugin deletes buckets or keys, D36).
+- MP12 (second account): D37 means the settings file regenerates there from *that*
+  account's checkpoint instead of carrying this account's key — prove it in the
+  rehearsal.
 - M3 bootstrap: zone → MP9 delegation → `delegated=true` → both certificates.
 
 ## Change log
@@ -162,3 +277,43 @@ environment label defaults to `dev` when neither `-Penv` nor
 | `dev-log/iac/aws-atoll-deployment-plan.md` | 2026-12-02 | Rev 8 — D36 (option C provisioning: `pulumiBootstrapState` + opt-in `autoProvision`), D33 env default `dev`, §4.4.1, §7.3 row, §11 item 4. No code change. |
 | `dev-log/iac/aws-manual-prerequisites.md` | 2026-12-02 | Planned note updated to D32–D36 (option C + env default `dev`); operational steps unchanged. |
 | `dev-log/iac/README.md` | 2026-12-02 | Chronology bullet for rev 8. |
+| `build-plugin/src/main/groovy/com/archipelago/plugins/pulumi/cloud/StateBackendProvider.groovy` | 2026-12-02 19:57 | New. SPI for per-env backend: `stateBackend`, `secretsProvider`, `inspect`, `provision` (D33/D36). |
+| `build-plugin/src/main/groovy/com/archipelago/plugins/pulumi/cloud/BackendStatus.groovy` | 2026-12-02 19:57 | New. Probe result: `bucket`, `keyAlias`, `bucketExists`, `keyExists`, `provisioned()`, `describe()`. |
+| `build-plugin/src/main/groovy/com/archipelago/plugins/pulumi/cloud/aws/AwsStateBackend.groovy` | 2026-12-02 19:57 | New. Per-env S3 bucket + KMS alias: `head-bucket`/`describe-key` probe, `create-bucket` + versioning/PAB/SSE, `create-key` with tags and bounded orphan recovery, `create-alias`. Idempotent, never deletes. |
+| `build-plugin/src/main/groovy/com/archipelago/plugins/pulumi/cloud/aws/AwsCli.groovy` | 2026-12-02 19:57 | New. Single `aws` CLI chokepoint (`run`, `runStrict`, `scopeArgs`), extracted from `AwsIdentity`. |
+| `build-plugin/src/main/groovy/com/archipelago/plugins/pulumi/cloud/CloudProvider.groovy` | 2026-12-02 19:57 | Env-aware `stateBackend(p, env)`; new `secretsProvider(p, env)`, `stateBackendProvider()`, `cliEnv()`. |
+| `build-plugin/src/main/groovy/com/archipelago/plugins/pulumi/cloud/aws/AwsProvider.groovy` | 2026-12-02 19:57 | Implements the new members; `${accountId}`/`${env}` substitution on the `state-backend` override. |
+| `build-plugin/src/main/groovy/com/archipelago/plugins/pulumi/cloud/aws/AwsIdentity.groovy` | 2026-12-02 19:57 | `run()` delegates to `AwsCli`; unused `ShellUtils` import dropped. |
+| `build-plugin/src/main/groovy/com/archipelago/plugins/pulumi/cloud/gcp/GcpProvider.groovy` | 2026-12-02 19:57 | New SPI members throw the existing planned-provider message. |
+| `build-plugin/src/main/groovy/com/archipelago/plugins/pulumi/cloud/azure/AzureProvider.groovy` | 2026-12-02 19:57 | New SPI members throw the existing planned-provider message. |
+| `build-plugin/src/main/groovy/com/archipelago/plugins/pulumi/PulumiStackExtension.groovy` | 2026-12-02 19:57 | `autoProvision` (default false, D36); `environment` documented as defaulting to `dev`. |
+| `build-plugin/src/main/groovy/com/archipelago/plugins/pulumi/PulumiStackPlugin.groovy` | 2026-12-02 19:57 | New `pulumiBootstrapState` task (`registerBootstrap`/`bootstrapState`); env default `dev`; `resolveAutoProvision`; passphrase property + `resolvePassphrase` deleted; `runCli` takes the CLI env; `login()` passphrase-free. |
+| `build-plugin/src/main/groovy/com/archipelago/plugins/pulumi/PulumiRunner.groovy` | 2026-12-02 19:57 | `secretsProvider`/`environment`/`autoProvision` fields + `ensureBackend()`; `LocalWorkspaceOptions.secretsProvider(...)`; passphrase branch and `isPulumiCloud` removed; `explainFailure` gains the backend hint; local map renamed `processEnvironment`/`cliEnvironment()` to stop shadowing the new field. |
+| `build-plugin/src/test/groovy/com/archipelago/plugins/pulumi/cloud/aws/AwsStateBackendTest.groovy` | 2026-12-02 19:57 | New. 5 tests: `dev` default, label trimming, bucket/alias naming, `BackendStatus.provisioned()`. |
+| `dev-log/iac/gradle.properties.template` | 2026-12-02 19:57 | Passphrase line removed; per-env `state-backend` override and `autoProvision` examples added. |
+| `dev-log/iac/aws-manual-prerequisites.md` | 2026-12-02 19:57 | MP5 marked automated; MP6 rewritten around `pulumiBootstrapState` + `pulumiLogin` (no passphrase, `awskms`); status, next steps and change log updated. |
+| `dev-log/iac/aws-atoll-deployment-plan.md` | 2026-12-02 19:57 | Rev 9 — §4.2 DSL comment + SPI block match the landed code (`env` params, `StateBackendProvider`, `cliEnv`); M0 step 4, R19, OQ2 and §11 item 4 updated. |
+| `dev-log/iac/aws-atoll-deployment-execution.md` | 2026-12-02 19:57 | New "D32–D36 implemented" section (files, verification, legacy-bucket caveat) and rewritten next steps. |
+| `dev-log/iac/README.md` | 2026-12-02 19:57 | Chronology bullet for rev 9 + the D32–D36 implementation. |
+| `examples/pulumi-smoke/README.md` | 2026-12-02 19:57 | Backend bullet and "Running it" rewritten: `pulumiBootstrapState`/`pulumiLogin`, no passphrase, `-Penv`/`autoProvision`. |
+| `build-plugin/src/main/groovy/com/archipelago/plugins/pulumi/cloud/aws/AwsCli.groovy` | 2026-12-03 19:30 | New `asStrings(List)` coerces every argument (and rejects nulls) before `ProcessBuilder`; fixes `ArrayStoreException` from a GString argument. |
+| `build-plugin/src/main/groovy/com/archipelago/plugins/pulumi/cloud/aws/AwsStateBackend.groovy` | 2026-12-03 19:30 | `findTaggedKey`: the interpolated `--query` gets an explicit `.toString()`. |
+| `build-plugin/src/test/groovy/com/archipelago/plugins/pulumi/cloud/aws/AwsCliTest.groovy` | 2026-12-03 19:32 | New. 4 tests: GString coercion, raw-GString `String[]` copy failure, non-String stringification, null rejection. |
+| `dev-log/iac/aws-manual-prerequisites.md` | 2026-12-03 19:40 | Status line records the `dev` backend as provisioned; MP6 gains the bucket/key result block; legacy-bucket note corrected. |
+| `dev-log/iac/README.md` | 2026-12-03 19:42 | Chronology bullet: `dev` backend provisioned + the GString/`ProcessBuilder` fix. |
+| `dev-log/iac/aws-atoll-deployment-execution.md` | 2026-12-03 19:42 | New "Bug found on the first real bootstrap run" section (GString → `ArrayStoreException`), next steps rewritten around `pulumiLogin`. |
+| `dev-log/iac/aws-atoll-deployment-execution.md` | 2026-12-03 20:05 | "M1 close-out against the real backend": bootstrap (×2), `pulumiLogin`, `pulumiPreview` green + the `awskms` secrets-provider proof from the stack checkpoint; next steps now start at `pulumiUp`. |
+| `.gitignore` | 2026-12-03 15:54 | `examples/*/Pulumi.*.yaml` ignored — those files carry a per-account wrapped stack key (D37) — with `!examples/*/Pulumi.TEMPLATE.yaml` re-included; verified with `git check-ignore -v` (`Pulumi.yaml` stays tracked). |
+| `examples/pulumi-smoke/Pulumi.TEMPLATE.yaml` | 2026-12-03 15:54 | New: committed stack-config fallback (`aws:region`) for a project whose per-stack settings file is generated. |
+| `examples/pulumi-smoke/Pulumi.dev.yaml` | 2026-12-03 15:54 | Untracked (`git rm --cached`) and ignored, still on disk; the plugin now rebuilds it from the checkpoint (D37). |
+| `examples/pulumi-smoke/Pulumi.mark.yaml` | 2026-12-03 15:54 | Deleted — carried a second wrapped key and was never in HEAD. |
+| `build-plugin/src/main/groovy/com/archipelago/plugins/pulumi/cloud/StackSettings.groovy` | 2026-12-03 15:54 | New: backend bucket/prefix/checkpoint-key parsing, `fromCheckpoint`, `needsProvider`, `write` (append, keeps `config:`). |
+| `build-plugin/src/main/groovy/com/archipelago/plugins/pulumi/cloud/StateBackendProvider.groovy` | 2026-12-03 15:54 | New `stackSecretsSettings(...)` (D37). |
+| `build-plugin/src/main/groovy/com/archipelago/plugins/pulumi/cloud/aws/AwsStateBackend.groovy` | 2026-12-03 15:54 | Implements it: `aws s3 cp s3://<bucket>/…/stack.json -` via `AwsCli`, then `StackSettings.fromCheckpoint`; missing object = new stack. |
+| `build-plugin/src/main/groovy/com/archipelago/plugins/pulumi/PulumiRunner.groovy` | 2026-12-03 15:54 | `restoreStackSettings()` runs first in `initStack`, only when the local file names no provider; logs the restored provider URL. |
+| `build-plugin/src/test/groovy/com/archipelago/plugins/pulumi/cloud/StackSettingsTest.groovy` | 2026-12-03 15:54 | New: 8 tests — URL parsing, checkpoint key, cloud/passphrase extraction, junk payloads, `needsProvider`, append-preserving `write`. |
+| `examples/pulumi-smoke/README.md` | 2026-12-03 15:54 | Files table, "What it proves" and "Running it": the settings file is generated, not committed (D37); `Pulumi.TEMPLATE.yaml` documented. |
+| `dev-log/iac/aws-atoll-deployment-plan.md` | 2026-12-03 15:54 | D37 decision row, `StateBackendProvider` SPI listing, §11 item 5. |
+| `dev-log/iac/aws-atoll-deployment-execution.md` | 2026-12-03 15:54 | New "D37 — stack settings restored from the backend" section, MP12 next step, these rows. |
+| `dev-log/iac/README.md` | 2026-12-03 15:54 | Chronology bullet for D37. |
+

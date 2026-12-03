@@ -1,6 +1,5 @@
 package com.archipelago.plugins.pulumi.cloud.aws
 
-import com.archipelago.plugins.shell.ShellUtils
 import org.gradle.api.GradleException
 import org.gradle.api.Project
 
@@ -184,20 +183,9 @@ final class AwsIdentity {
         return profile ? ['--profile', profile] : []
     }
 
-    /** Silent, merged-output CLI invocation — output is only surfaced on failure. */
+    /** Delegates to {@link AwsCli}: exactly one place in the plugin shells out (D30). */
     private static Map run(Project project, List<String> command) {
-        if (ShellUtils.getExecutableOnPath('aws') == null) {
-            throw new GradleException(
-                    "The AWS CLI ('aws') is not on PATH. Install it (runbook MP4): the account id is " +
-                            "derived with `aws sts get-caller-identity` rather than committed (D30).")
-        }
-        def builder = new ProcessBuilder(command)
-        builder.directory(project.rootDir)
-        builder.redirectErrorStream(true)
-        def process = builder.start()
-        String output = process.inputStream.text
-        int exit = process.waitFor()
-        return [exit: exit, output: output]
+        return AwsCli.runCommand(project, command)
     }
 
     private static String firstNonEmpty(Object... values) {

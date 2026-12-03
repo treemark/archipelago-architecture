@@ -7,15 +7,22 @@ identity, a domain registrar, or a state store that must exist before any stack
 state does (chicken-and-egg). Run once per account or per machine as marked; a
 second account repeats only the marked items (MP12).
 
-Status 2026-12-02 (account `273397486240`): MP1–MP5 and MP7 done; MP6 and
-MP8–MP10 pending; MP11 belongs to M6.
+Status 2026-12-03 (account `273397486240`): MP1–MP5 and MP7 done; MP8–MP10
+pending; MP11 belongs to M6. MP6 lost its manual half — D32/D36 landed in code
+2026-12-02, so the per-env bucket + KMS key are created by a task and there is no
+passphrase any more. **The `dev` backend now exists**: bucket
+`archipelago-pulumi-state-273397486240-dev` + key
+`alias/archipelago/pulumi-state-dev`, created by `pulumiBootstrapState -Penv=dev`
+on 2026-12-03 (green twice, so idempotency is proven); only `pulumiLogin` remains.
 
-**Planned (D32–D36, no code yet):** `awskms` (KMS) replaces `passphrase`; buckets
-+ KMS keys become per-environment (`archipelago-pulumi-state-<account>-<env>`,
-default `dev`); an explicit idempotent `pulumiBootstrapState` task (opt-in
-`-Parchipelago.pulumi.autoProvision=true`, option C) replaces the manual MP5.
-MP5/MP5b/MP6 below still describe the current single-bucket + passphrase flow
-until the plugin code lands.
+**Landed 2026-12-02 (D32–D36):** `awskms` (KMS) replaced `passphrase`; buckets +
+KMS keys are per environment (`archipelago-pulumi-state-<account>-<env>`,
+default `dev`); the explicit, idempotent `pulumiBootstrapState` task (opt-in
+`-Parchipelago.pulumi.autoProvision=true`, option C) replaces the manual MP5 for
+new environments. The 2026-12-02 bucket below predates D33 and is no longer what
+`dev` derives: it is reachable only through an explicit
+`-Parchipelago.pulumi.state-backend` override, so keep it until its state is
+migrated or confirmed empty.
 
 ## Checklist
 
@@ -52,7 +59,12 @@ pulumi version   # >= 3.100; 3.278.0 installed
 aws --version    # 2.43.1 installed
 ```
 
-### MP5 — Pulumi state bucket (once per account) — done 2026-12-02
+### MP5 — Pulumi state bucket (once per account) — done 2026-12-02, now automated
+New environments skip this section: `pulumiBootstrapState` (MP6) creates
+`archipelago-pulumi-state-<account>-<env>` and
+`alias/archipelago/pulumi-state-<env>` idempotently (D36). The bucket below was
+made by hand before D33, so it is reachable only through
+`-Parchipelago.pulumi.state-backend=s3://archipelago-pulumi-state-273397486240?region=us-east-2`.
 ```bash
 B=archipelago-pulumi-state-273397486240
 aws s3api create-bucket --bucket $B --region us-east-2 \
@@ -77,23 +89,32 @@ aws s3api get-bucket-location        --bucket $B --profile ArchipelagoAdmin  # u
 - The bucket is never managed by a Pulumi stack; deleting it deletes all state
   (versioning is the safety net).
 
-### MP6 — Pulumi backend + passphrase (once per machine) — pending
+### MP6 — Pulumi backend + KMS secrets provider (once per machine) — no passphrase
 ```bash
-# 1. Copy the machine-local properties template (never committed):
-#    dev-log/iac/gradle.properties.template  ->  ~/.gradle/gradle.properties
-#    chmod 600 ~/.gradle/gradle.properties
+# 1. Per-env state bucket + KMS key (idempotent; never deletes anything):
+./gradlew :examples:pulumi-smoke:pulumiBootstrapState -Penv=dev
 
-# 2. Fill in archipelago.pulumi.passphrase, then log in from the plugin:
-./gradlew :examples:pulumi-smoke:pulumiLogin
-pulumi whoami    # optional: prints s3://archipelago-pulumi-state-273397486240
+# 2. Log the CLI in to the derived backend:
+./gradlew :examples:pulumi-smoke:pulumiLogin -Penv=dev
+pulumi whoami        # prints the s3:// URL
 ```
-- `archipelago.pulumi.passphrase` lives in `~/.gradle/gradle.properties` and is
-  injected as `PULUMI_CONFIG_PASSPHRASE` on every run; env still wins. `pulumiLogin`
-  writes `~/.pulumi/credentials.json`.
-- The passphrase is the state file's secrets key: `chmod 600` the properties file
-  and back it up in the password manager (losing it makes stack secrets unreadable).
-- DIY backends default to the `passphrase` secrets provider; upgrade path is
-  `awskms://alias/archipelago-pulumi-state`, which needs a hand-made key (MP5b).
+- Result 2026-12-03 (`-Penv=dev`): bucket `archipelago-pulumi-state-273397486240-dev`
+  (versioning `Enabled`, public-access-block all four `true`, SSE AES256), key
+  `2c0536b4-c7a3-4712-a522-1c1fda197763` (`CUSTOMER`, `Enabled`, tagged
+  `archipelago:env=dev`), alias `alias/archipelago/pulumi-state-dev`. A second run
+  reported every step `already present`.
+- No `PULUMI_CONFIG_PASSPHRASE` / `archipelago.pulumi.passphrase` any more (D32):
+  the stack is created with
+  `secretsProvider = awskms://alias/archipelago/pulumi-state-<env>?region=<region>`,
+  so state secrets are protected by KMS + IAM instead of a shared secret.
+- `~/.gradle/gradle.properties` now holds only optional identity overrides
+  (`dev-log/iac/gradle.properties.template`); `chmod 600` it anyway.
+- A stack created before D32 keeps its `passphrase` provider —
+  `pulumi stack change-secrets-provider awskms://alias/archipelago/pulumi-state-<env>?region=<region>`
+  migrates it once.
+- The plugin passes the resolved `AWS_PROFILE`/`AWS_REGION` to the CLI, so
+  `pulumi login`, the S3 backend and KMS all use the identity that
+  `aws sts get-caller-identity` reports.
 
 ### MP7 — Domain (once per organisation) — done
 - `archipelago-architecture.com` registered at GoDaddy. Apex currently parked
@@ -130,8 +151,10 @@ aws acm list-certificates --region us-east-2 \
 
 ## Recommended next steps
 
-- MP6 (copy template → `~/.gradle/gradle.properties`, `chmod 600`, then
-  `./gradlew :examples:pulumi-smoke:pulumiLogin`).
+- MP6 (run `pulumiBootstrapState` then `pulumiLogin`, both `-Penv=dev`; no
+  passphrase to copy anywhere).
+- M1 close-out: the migrated `dev` override above, plus verification that
+  `pulumiUp`/`pulumiDestroy` work against a real S3 backend.
 - MP8–MP10 at the M3 bootstrap; MP9 is the only step that needs a human at a
   registrar.
 
@@ -142,3 +165,4 @@ aws acm list-certificates --region us-east-2 \
 | `dev-log/iac/aws-manual-prerequisites.md` | 2026-12-02 10:52 | New. Manual bootstrap runbook MP1–MP12 (account, Identity Center, SSO alias, CLIs, state bucket, Pulumi login, domain, zone, NS delegation, verification, OAuth, second account). |
 | `dev-log/iac/aws-manual-prerequisites.md` | 2026-12-02 11:15 | MP5 marked **done** with the recorded `create-bucket` output (ARN + `us-east-2`) and the three verification commands; status line now MP1–MP5 + MP7 done. |
 | `dev-log/iac/aws-manual-prerequisites.md` | 2026-12-02 18:57 | MP6 rewritten: passphrase in `~/.gradle/gradle.properties` + `pulumiLogin` task (template `dev-log/iac/gradle.properties.template`). |
+| `dev-log/iac/aws-manual-prerequisites.md` | 2026-12-02 19:57 | D32–D36 landed in code: MP6 rewritten around `pulumiBootstrapState` + `pulumiLogin` (no passphrase, `awskms` secrets provider); MP5 marked automated; status and next steps updated. |

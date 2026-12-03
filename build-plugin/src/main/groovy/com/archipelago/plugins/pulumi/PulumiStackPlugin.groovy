@@ -3,8 +3,10 @@ package com.archipelago.plugins.pulumi
 import com.archipelago.plugins.dockerimage.DockerImagePlugin
 import com.archipelago.plugins.git.GitSupport
 import com.archipelago.plugins.publish.PublishUtils
+import com.archipelago.plugins.pulumi.cloud.BackendStatus
 import com.archipelago.plugins.pulumi.cloud.CloudProvider
 import com.archipelago.plugins.pulumi.cloud.CloudProviders
+import com.archipelago.plugins.pulumi.cloud.StateBackendProvider
 import com.archipelago.plugins.pulumi.cloud.aws.AwsExtension
 import com.archipelago.plugins.shell.ShellUtils
 import com.pulumi.Context
@@ -17,8 +19,9 @@ import java.util.function.Consumer
 
 /**
  * Lifecycle half of the Pulumi tier (D10/D29): the `pulumi { }` extension, the
- * seven stack tasks, the in-process entrypoint loader, and the Automation API
- * runs.
+ * nine stack tasks (one of which — `pulumiBootstrapState`, D36 — provisions the
+ * per-environment backend), the in-process entrypoint loader, and the Automation
+ * API runs.
  *
  * <p>Applied by stack modules (`examples/<tier>/pulumi`). Libraries apply
  * {@code archipelago.pulumi-lib} instead.
@@ -33,8 +36,10 @@ class PulumiStackPlugin implements Plugin<Project> {
     static final String PLUGIN_ID = 'archipelago.pulumi-stack'
     static final String EXTENSION_NAME = 'pulumi'
     static final String ARCHIPELAGO_EXTENSION = 'archipelago'
-    /** Passphrase for a self-managed backend (D27); env wins, property is the fallback (never committed). */
-    static final String PASSPHRASE_PROPERTY = 'archipelago.pulumi.passphrase'
+    /** D33: the backend is per environment, so an unset label must not stay null. */
+    static final String DEFAULT_ENVIRONMENT = 'dev'
+    /** D36: opt-in inline provisioning of a missing state backend. */
+    static final String AUTO_PROVISION_PROPERTY = 'archipelago.pulumi.autoProvision'
 
     @Override
     void apply(Project project) {
@@ -65,6 +70,7 @@ class PulumiStackPlugin implements Plugin<Project> {
             runner.stackList()
         }
         registerLogin(project, extension)
+        registerBootstrap(project, extension)
     }
 
     /**
@@ -109,36 +115,66 @@ class PulumiStackPlugin implements Plugin<Project> {
     }
 
     /**
-     * Runs `pulumi login <backend>` + `pulumi whoami` (runbook MP6). The passphrase
-     * comes from `~/.gradle/gradle.properties` or the environment — never source
-     * control (D30); `pulumiLogin` is explicit so every build doesn't pay a round-trip.
+     * D36: provisions the per-environment state bucket + KMS alias that
+     * `pulumiUp` needs, because the platform stack cannot create its own backend
+     * (D34). Explicit, idempotent, and never part of `pulumiUp`'s graph unless
+     * `-Parchipelago.pulumi.autoProvision=true` asks for it inline.
+     */
+    private static void registerBootstrap(Project project, PulumiStackExtension extension) {
+        project.tasks.register('pulumiBootstrapState') { Task task ->
+            task.group = 'pulumi'
+            task.description = "Provisions this environment's state bucket + encryption key " +
+                    '(idempotent, never deletes; D36).'
+            task.outputs.upToDateWhen { false }
+            task.doLast {
+                bootstrapState(project, extension)
+            }
+        }
+    }
+
+    /** Probe → create → re-report. Safe to re-run: `already present` is success (D36). */
+    private static void bootstrapState(Project project, PulumiStackExtension extension) {
+        String environment = resolveEnvironment(project, extension)
+        CloudProvider provider = CloudProviders.of(project, extension.cloud)
+        StateBackendProvider backend = provider.stateBackendProvider()
+        BackendStatus before = backend.inspect(project, environment)
+        project.logger.lifecycle("[pulumi] ${environment}: ${before.describe()}")
+        backend.provision(project, environment).each { String step ->
+            project.logger.lifecycle("  - ${step}")
+        }
+        project.logger.lifecycle("[pulumi] state backend:   ${backend.stateBackend(project, environment)}")
+        project.logger.lifecycle("[pulumi] secrets provider: ${backend.secretsProvider(project, environment)}")
+        project.logger.lifecycle('[pulumi] nothing was deleted (D36): retiring this environment is a manual step.')
+    }
+
+    /**
+     * Runs `pulumi login <backend>` + `pulumi whoami` (runbook MP6). There is no
+     * passphrase any more: state is encrypted with the per-env KMS key (D32), so
+     * the operator's SSO role is the only credential (D30).
      */
     private static void login(Project project, PulumiStackExtension extension) {
+        String environment = resolveEnvironment(project, extension)
         CloudProvider provider = CloudProviders.of(project, extension.cloud)
-        String stateBackend = extension.stateBackend ?: provider.stateBackend(project)
+        String stateBackend = extension.stateBackend ?: provider.stateBackend(project, environment)
         if (stateBackend == null || stateBackend.trim().isEmpty()) {
             throw new GradleException("pulumiLogin needs a backend URL: set pulumi { stateBackend } or " +
                     "-Parchipelago.pulumi.state-backend=s3://... (runbook MP6). Nothing is committed (D30).")
-        }
-        String passphrase = resolvePassphrase(project)
-        if (passphrase == null) {
-            throw new GradleException("pulumiLogin needs the passphrase: set archipelago.pulumi.passphrase in " +
-                    "~/.gradle/gradle.properties or export PULUMI_CONFIG_PASSPHRASE (runbook MP6). It is never committed.")
         }
         File pulumi = ShellUtils.getExecutableOnPath('pulumi')
         if (pulumi == null) {
             throw new GradleException("The 'pulumi' CLI is not on PATH (runbook MP4).")
         }
-        runCli(project, [pulumi.absolutePath, 'login', '--non-interactive', stateBackend.trim()], passphrase)
-        runCli(project, [pulumi.absolutePath, 'whoami'], passphrase)
-        project.logger.lifecycle("[pulumi] logged in to ${stateBackend.trim()}")
+        Map<String, String> cliEnvironment = provider.cliEnv(project)
+        runCli(project, [pulumi.absolutePath, 'login', '--non-interactive', stateBackend.trim()], cliEnvironment)
+        runCli(project, [pulumi.absolutePath, 'whoami'], cliEnvironment)
+        project.logger.lifecycle("[pulumi] logged in to ${stateBackend.trim()} (${environment})")
     }
 
-    private static void runCli(Project project, List<String> command, String passphrase) {
+    private static void runCli(Project project, List<String> command, Map<String, String> environment) {
         ProcessBuilder builder = new ProcessBuilder(command)
         builder.directory(project.rootDir)
         builder.redirectErrorStream(true)
-        builder.environment().put('PULUMI_CONFIG_PASSPHRASE', passphrase)
+        builder.environment().putAll(environment ?: [:])
         Process process = builder.start()
         String output = process.inputStream.text
         int exit = process.waitFor()
@@ -148,19 +184,6 @@ class PulumiStackPlugin implements Plugin<Project> {
         project.logger.lifecycle(output.trim())
     }
 
-    /** Env first (per-shell override), then `archipelago.pulumi.passphrase` (D27). */
-    private static String resolvePassphrase(Project project) {
-        String env = System.getenv('PULUMI_CONFIG_PASSPHRASE')
-        if (env != null && !env.trim().isEmpty()) {
-            return env.trim()
-        }
-        Object prop = project.findProperty(PASSPHRASE_PROPERTY)
-        if (prop == null || prop.toString().trim().isEmpty()) {
-            return null
-        }
-        return prop.toString().trim()
-    }
-
     // ---------------------------------------------------------------- wiring
 
     private static PulumiRunner runner(Project project, PulumiStackExtension extension) {
@@ -168,20 +191,27 @@ class PulumiStackPlugin implements Plugin<Project> {
         String stackName = resolveStack(project, extension)
         String environment = resolveEnvironment(project, extension)
         CloudProvider provider = CloudProviders.of(project, extension.cloud)
-        String stateBackend = extension.stateBackend ?: provider.stateBackend(project)
+        String stateBackend = extension.stateBackend ?: provider.stateBackend(project, environment)
+        String secretsProvider = provider.secretsProvider(project, environment)
         String projectName = (extension.projectName ?: project.name).toString()
+        boolean autoProvision = resolveAutoProvision(project, extension)
 
         project.logger.lifecycle("[pulumi] ${project.path}: cloud=${provider.id()} stack=${stackName} " +
-                "program=${className} backend=${stateBackend ?: 'logged-in (pulumi login)'}")
+                "env=${environment} program=${className} " +
+                "backend=${stateBackend ?: 'logged-in (pulumi login)'}")
 
         Consumer<Context> program = programConsumer(project, provider, stackName, environment, className)
-        Map<String, String> extraEnv = [:]
-        String passphrase = resolvePassphrase(project)
-        if (passphrase != null) {
-            extraEnv['PULUMI_CONFIG_PASSPHRASE'] = passphrase
+        return new PulumiRunner(project, provider, projectName, stackName, environment, program,
+                project.projectDir, stateBackend, secretsProvider, autoProvision, provider.cliEnv(project))
+    }
+
+    /** `-Parchipelago.pulumi.autoProvision` > `pulumi { autoProvision }` > false (D36). */
+    private static boolean resolveAutoProvision(Project project, PulumiStackExtension extension) {
+        Object override = project.findProperty(AUTO_PROVISION_PROPERTY)
+        if (override != null && !override.toString().trim().isEmpty()) {
+            return override.toString().trim().equalsIgnoreCase('true')
         }
-        return new PulumiRunner(project, provider, projectName, stackName, program,
-                project.projectDir, stateBackend, extraEnv)
+        return extension.autoProvision
     }
 
     /** `classes` + the image builds + the SPA builds this stack consumes (§4.4). */
@@ -310,12 +340,13 @@ class PulumiStackPlugin implements Plugin<Project> {
         return value.trim()
     }
 
-    /** `-Penv` > `pulumi { environment }` > null (the bean carries it — D13). */
+    /** `-Penv` > `pulumi { environment }` > `dev` (D33: the backend is per environment). */
     private static String resolveEnvironment(Project project, PulumiStackExtension extension) {
         Object override = project.findProperty('env')
         if (override != null && !override.toString().trim().isEmpty()) {
             return override.toString().trim()
         }
-        return extension.environment
+        String declared = extension.environment
+        return declared == null || declared.trim().isEmpty() ? DEFAULT_ENVIRONMENT : declared.trim()
     }
 }

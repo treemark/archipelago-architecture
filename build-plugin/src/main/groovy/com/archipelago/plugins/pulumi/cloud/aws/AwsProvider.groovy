@@ -1,6 +1,7 @@
 package com.archipelago.plugins.pulumi.cloud.aws
 
 import com.archipelago.plugins.pulumi.cloud.CloudProvider
+import com.archipelago.plugins.pulumi.cloud.StateBackendProvider
 import org.gradle.api.Project
 
 /**
@@ -48,21 +49,51 @@ class AwsProvider implements CloudProvider {
     }
 
     /**
-     * Optional. Unset ⇒ the backend `pulumi login` established (MP6). The URL
-     * embeds the account id, so it is never committed (D30); `${accountId}` lets
-     * a CI runner express it without a literal.
+     * Optional override (D33): when set it replaces the derived URL. `${accountId}`
+     * and `${env}` let a CI runner express it without a committed literal (D30).
      */
     @Override
-    String stateBackend(Project project) {
+    String stateBackend(Project project, String environment) {
         Object declared = project.findProperty(STATE_BACKEND_PROPERTY)
-        if (declared == null || declared.toString().trim().isEmpty()) {
-            return null
+        if (declared != null && !declared.toString().trim().isEmpty()) {
+            return substitute(declared.toString().trim(), environment)
         }
-        String url = declared.toString().trim()
-        if (url.contains('${accountId}')) {
-            url = url.replace('${accountId}', AwsIdentity.resolve(project).accountId)
+        return stateBackendProvider().stateBackend(project, environment)
+    }
+
+    /** D32: state is encrypted with a per-env KMS alias, so there is no passphrase to lose. */
+    @Override
+    String secretsProvider(Project project, String environment) {
+        return stateBackendProvider().secretsProvider(project, environment)
+    }
+
+    @Override
+    StateBackendProvider stateBackendProvider() {
+        return new AwsStateBackend(project)
+    }
+
+    /** Keeps the CLI's own AWS calls (S3 backend, KMS) on the resolved identity (D30). */
+    @Override
+    Map<String, String> cliEnv(Project project) {
+        AwsIdentity identity = AwsIdentity.resolve(project)
+        Map<String, String> env = new LinkedHashMap<>()
+        env.put('AWS_REGION', identity.region)
+        env.put('AWS_DEFAULT_REGION', identity.region)
+        if (identity.profile) {
+            env.put('AWS_PROFILE', identity.profile)
         }
-        return url
+        return env
+    }
+
+    private String substitute(String url, String environment) {
+        String resolved = url
+        if (resolved.contains('${accountId}')) {
+            resolved = resolved.replace('${accountId}', AwsIdentity.resolve(project).accountId)
+        }
+        if (resolved.contains('${env}')) {
+            resolved = resolved.replace('${env}', AwsStateBackend.label(environment))
+        }
+        return resolved
     }
 
     @Override

@@ -1,6 +1,9 @@
 package com.archipelago.plugins.pulumi
 
+import com.archipelago.plugins.pulumi.cloud.BackendStatus
 import com.archipelago.plugins.pulumi.cloud.CloudProvider
+import com.archipelago.plugins.pulumi.cloud.StackSettings
+import com.archipelago.plugins.pulumi.cloud.StateBackendProvider
 import com.archipelago.plugins.shell.ShellUtils
 import com.pulumi.Context
 import com.pulumi.automation.AutomationException
@@ -44,7 +47,7 @@ import java.util.function.Consumer
  * guards and `PulumiResourceDiscovery`.
  *
  * <p>Everything here is provider-neutral; {@link CloudProvider} supplies the
- * stack config and the optional backend URL.
+ * stack config, the optional backend URL and the secrets provider (D32).
  */
 class PulumiRunner {
 
@@ -66,19 +69,25 @@ class PulumiRunner {
     private final Consumer<Context> program
     private final File workDir
     private final String stateBackend
+    private final String secretsProvider
+    private final String environment
+    private final boolean autoProvision
     private final Map<String, String> extraEnv
     private String pulumiExecutable
 
     PulumiRunner(Project project, CloudProvider provider, String projectName, String stackName,
-                 Consumer<Context> program, File workDir, String stateBackend,
-                 Map<String, String> extraEnv) {
+                 String environment, Consumer<Context> program, File workDir, String stateBackend,
+                 String secretsProvider, boolean autoProvision, Map<String, String> extraEnv) {
         this.project = project
         this.provider = provider
         this.projectName = projectName
         this.stackName = stackName
+        this.environment = environment
         this.program = program
         this.workDir = workDir
         this.stateBackend = stateBackend
+        this.secretsProvider = secretsProvider
+        this.autoProvision = autoProvision
         this.extraEnv = extraEnv ?: [:]
     }
 
@@ -93,6 +102,9 @@ class PulumiRunner {
      */
     WorkspaceStack init(boolean refresh) {
         validateTooling()
+        if (autoProvision) {
+            ensureBackend()
+        }
         try {
             return initStack(refresh)
         } catch (AutomationException e) {
@@ -100,27 +112,74 @@ class PulumiRunner {
         }
     }
 
+    /**
+     * D36: `-Parchipelago.pulumi.autoProvision=true` creates the missing state
+     * backend inline. Off by default, so a typo in the environment label cannot
+     * silently create a second bucket nobody expected.
+     */
+    private void ensureBackend() {
+        StateBackendProvider backend = provider.stateBackendProvider()
+        BackendStatus status = backend.inspect(project, environment)
+        if (status.provisioned()) {
+            return
+        }
+        project.logger.lifecycle("[pulumi] state backend incomplete (${status.describe()}); provisioning (D36)")
+        backend.provision(project, environment).each { String step ->
+            project.logger.lifecycle("  - ${step}")
+        }
+    }
+
+    /**
+     * D37: `Pulumi.<stack>.yaml` is generated per machine *and per account* — it
+     * carries the stack data key (`encryptedkey`) wrapped by that account's KMS key
+     * — so it is never committed. The CLI resolves the secrets provider from it
+     * before reading any state and otherwise falls back to `passphrase` ("passphrase
+     * must be set with PULUMI_CONFIG_PASSPHRASE"), so when it names no provider the
+     * block is read back out of the backend checkpoint. A stack that does not exist
+     * yet is created by `createOrSelect` with `--secrets-provider`, which writes the
+     * file itself with this account's key.
+     */
+    private void restoreStackSettings() {
+        File perStack = new File(workDir, "Pulumi.${stackName}.yaml".toString())
+        if (!StackSettings.needsProvider(perStack)) {
+            return
+        }
+        Map<String, String> settings = provider.stateBackendProvider()
+                .stackSecretsSettings(project, stateBackend, projectName, stackName)
+        if (settings.isEmpty()) {
+            return
+        }
+        StackSettings.write(perStack, settings)
+        project.logger.lifecycle("[pulumi] restored ${perStack.name} from the backend " +
+                "(${settings.get(StackSettings.SECRETS_PROVIDER) ?: settings.get(StackSettings.ENCRYPTION_SALT)}) (D37)")
+    }
+
     private WorkspaceStack initStack(boolean refresh) {
-        Map<String, String> environment = new LinkedHashMap<>(System.getenv())
-        environment.putAll(extraEnv)
+        restoreStackSettings()
+        Map<String, String> processEnvironment = new LinkedHashMap<>(System.getenv())
+        processEnvironment.putAll(extraEnv)
         if (stateBackend) {
             // Per-run backend override; the CLI reads PULUMI_BACKEND_URL.
-            environment.put('PULUMI_BACKEND_URL', stateBackend)
+            processEnvironment.put('PULUMI_BACKEND_URL', stateBackend)
         }
 
         ProjectSettings settings = ProjectSettings.builder(projectName, ProjectRuntimeName.JAVA)
                 .description("archipelago.pulumi-stack: ${project.path}")
                 .build()
 
-        LocalWorkspaceOptions options = LocalWorkspaceOptions.builder()
+        LocalWorkspaceOptions.Builder options = LocalWorkspaceOptions.builder()
                 .workDir(workDir.toPath())
                 .projectSettings(settings)
                 .program(program)
-                .environmentVariables(environment)
+                .environmentVariables(processEnvironment)
                 .pulumiCommand(new PulumiCliCommand(pulumiExecutable))
-                .build()
+        if (secretsProvider) {
+            // D32: applied when the stack is *created*; an existing stack keeps the
+            // provider it was created with (`pulumi stack change-secrets-provider`).
+            options.secretsProvider(secretsProvider)
+        }
 
-        Workspace workspace = LocalWorkspace.create(options)
+        Workspace workspace = LocalWorkspace.create(options.build())
         installProviderPlugin(workspace)
         WorkspaceStack stack = WorkspaceStack.createOrSelect(stackName, workspace)
         applyStackConfig(stack)
@@ -394,7 +453,7 @@ class PulumiRunner {
         try {
             return LocalWorkspace.create(LocalWorkspaceOptions.builder()
                     .workDir(workDir.toPath())
-                    .environmentVariables(environment())
+                    .environmentVariables(cliEnvironment())
                     .pulumiCommand(new PulumiCliCommand(pulumiExecutable))
                     .build())
         } catch (AutomationException e) {
@@ -403,10 +462,10 @@ class PulumiRunner {
     }
 
     /**
-     * Translates the CLI's terse login failures into the runbook step (MP6),
-     * because "this command requires logging in" arrives without the command
-     * that fixes it. Everything else propagates untouched — engine errors are
-     * the developer's, not ours to rewrite.
+     * Translates the CLI's terse backend failures into the runbook step (MP5/MP6),
+     * because "this command requires logging in" and "NoSuchBucket" both arrive
+     * without the command that fixes them. Everything else propagates untouched —
+     * engine errors are the developer's, not ours to rewrite.
      */
     private Throwable explainFailure(AutomationException e) {
         String text = String.valueOf(e.message)
@@ -416,21 +475,33 @@ class PulumiRunner {
                 || lower.contains('unauthorized')
         if (loginProblem) {
             return new GradleException(
-                    "The Pulumi CLI has no usable backend session (runbook MP6). Set the passphrase and log in once:\n" +
-                            "  ~/.gradle/gradle.properties: archipelago.pulumi.passphrase=<passphrase>   # never committed\n" +
-                            "  ./gradlew :<module>:pulumiLogin   # logs in to ${stateBackend ?: 's3://<state-bucket>?region=<region>&profile=<profile>'}\n" +
+                    "The Pulumi CLI has no usable backend session (runbook MP6). Log in once — no passphrase is " +
+                            "needed (D32: state is encrypted with the per-env KMS key):\n" +
+                            "  ./gradlew pulumiLogin   # logs in to " +
+                            "${stateBackend ?: 's3://<state-bucket>?region=<region>'}\n" +
                             "then re-run this task. Original error: ${text}".toString(), e)
+        }
+        boolean backendProblem = lower.contains('nosuchbucket') || lower.contains('no such bucket')
+                || lower.contains('unable to open state file') || lower.contains('error loading checkpoint')
+                || lower.contains('failed to create snapshot manager')
+        if (backendProblem) {
+            return new GradleException(
+                    "The state backend for environment '${environment}' is missing or unreadable (D33/D36): " +
+                            "${text}\n" +
+                            "  ./gradlew pulumiBootstrapState   # creates the bucket + KMS key, idempotent\n" +
+                            "(or re-run this task with -Parchipelago.pulumi.autoProvision=true to create it inline).\n" +
+                            "Backend: ${stateBackend ?: 'logged-in (pulumi login)'}".toString(), e)
         }
         return e
     }
 
-    private Map<String, String> environment() {
-        Map<String, String> environment = new LinkedHashMap<>(System.getenv())
-        environment.putAll(extraEnv)
+    private Map<String, String> cliEnvironment() {
+        Map<String, String> processEnvironment = new LinkedHashMap<>(System.getenv())
+        processEnvironment.putAll(extraEnv)
         if (stateBackend) {
-            environment.put('PULUMI_BACKEND_URL', stateBackend)
+            processEnvironment.put('PULUMI_BACKEND_URL', stateBackend)
         }
-        return environment
+        return processEnvironment
     }
 
     private void installProviderPlugin(Workspace workspace) {
@@ -446,9 +517,10 @@ class PulumiRunner {
 
     /**
      * Fail fast, in the developer's language, before the CLI emits a wall of
-     * engine errors (runbook MP4/MP6). D15: a self-managed backend needs the
-     * passphrase from the environment — never reflection
-     * (`ProcessEnvironment` is closed on Java 21), never Secrets Manager in v1.
+     * engine errors (runbook MP4). The CLI itself was resolved in
+     * {@link #pulumiExecutable} — the daemon's PATH may not match the operator's
+     * shell (D31). State encryption no longer needs a passphrase (D32), so the
+     * only remaining pre-flight is the binary.
      */
     private void validateTooling() {
         if (pulumiExecutable == null) {
@@ -464,19 +536,6 @@ class PulumiRunner {
             }
             pulumiExecutable = resolved.absolutePath
         }
-        if (stateBackend && !isPulumiCloud(stateBackend)
-                && System.getenv('PULUMI_CONFIG_PASSPHRASE') == null
-                && !extraEnv.containsKey('PULUMI_CONFIG_PASSPHRASE')) {
-            throw new GradleException(
-                    "Backend ${stateBackend} is self-managed and needs PULUMI_CONFIG_PASSPHRASE. Set " +
-                            "archipelago.pulumi.passphrase in ~/.gradle/gradle.properties (runbook MP6) or export " +
-                            "PULUMI_CONFIG_PASSPHRASE in your shell; it is never read from source control (D15), " +
-                            "and unset means the state cannot be encrypted.")
-        }
-    }
-
-    private static boolean isPulumiCloud(String url) {
-        return url == null || url.isEmpty() || url.startsWith('https://api.pulumi.com')
     }
 
     private static ConfigValue toConfigValue(Object value) {

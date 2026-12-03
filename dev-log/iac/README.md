@@ -77,3 +77,26 @@ AWS first; GCP/Azure are extension points only.
   state-backend provisioning (option C — explicit `pulumiBootstrapState` + opt-in
   `-Parchipelago.pulumi.autoProvision`), env label defaults to `dev` (D33).
   No code change.
+- `aws-atoll-deployment-plan.md` — **rev 9** (2026-12-02 19:57) + **code landed**.
+  D32–D36 implemented in `build-plugin`: `cloud/StateBackendProvider` +
+  `cloud/aws/AwsStateBackend` (per-env bucket + KMS alias, idempotent, never
+  deletes), `AwsCli`, env-aware `CloudProvider` (`stateBackend`/`secretsProvider`/
+  `cliEnv`), `pulumiBootstrapState`, `-Penv` default `dev`, and the passphrase flow
+  removed. §4.2/M0/R19/OQ2/§11 and MP5/MP6 now describe the landed behaviour.
+  Verification against the real account is the open item (see the execution log).
+- **`dev` backend provisioned** (2026-12-03). `pulumiBootstrapState -Penv=dev` ran
+  green twice: bucket `archipelago-pulumi-state-273397486240-dev` (versioning,
+  public-access-block, SSE AES256) and KMS key `…-a522-1c1fda197763` behind
+  `alias/archipelago/pulumi-state-dev`. The first run exposed a Groovy GString
+  reaching `ProcessBuilder` (`ArrayStoreException`); fixed at the funnel via
+  `AwsCli.asStrings` + new `AwsCliTest`. Only `pulumiLogin` remains (MP6).
+- **D37 — stack settings are generated, never committed** (2026-12-03).
+  `examples/pulumi-smoke/Pulumi.dev.yaml` carried an account-specific
+  `encryptedkey`, so it was untracked and git-ignored (`examples/*/Pulumi.*.yaml`,
+  with `Pulumi.TEMPLATE.yaml` re-included) and replaced by a committed
+  `Pulumi.TEMPLATE.yaml`. Because the CLI resolves the secrets provider from that
+  file *before* reading state — deleting it fails in ~9 s with "passphrase must be
+  set" — the plugin now restores it: `PulumiRunner.restoreStackSettings` reads
+  `checkpoint.latest.secrets_providers` from the backend (new
+  `cloud/StackSettings` + `StateBackendProvider.stackSecretsSettings`, 8 unit
+  tests). Proven by deleting the file and re-running `pulumiPreview` (green).

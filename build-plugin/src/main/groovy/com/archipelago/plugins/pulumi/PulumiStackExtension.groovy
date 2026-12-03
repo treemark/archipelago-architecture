@@ -27,8 +27,16 @@ class PulumiStackExtension {
      */
     String stateBackend
 
-    /** Optional environment label; `-Penv` wins. */
+    /** Optional environment label; `-Penv` wins; unset ⇒ `dev` (D33: one backend per env). */
     String environment
+
+    /**
+     * D36: let `pulumiUp`/`pulumiPreview` create the missing state bucket + key
+     * inline instead of failing and pointing at `pulumiBootstrapState`.
+     * Default false — provisioning is an explicit, reviewable step.
+     * Override with `-Parchipelago.pulumi.autoProvision=true`.
+     */
+    boolean autoProvision = false
 
     /**
      * Gradle paths whose container image is a `pulumiUp` prerequisite (D8).
