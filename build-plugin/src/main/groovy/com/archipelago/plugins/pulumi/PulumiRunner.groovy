@@ -416,9 +416,9 @@ class PulumiRunner {
                 || lower.contains('unauthorized')
         if (loginProblem) {
             return new GradleException(
-                    "The Pulumi CLI has no usable backend session (runbook MP6). Log in once per shell:\n" +
-                            "  export PULUMI_CONFIG_PASSPHRASE=<passphrase>     # D15: env only, never committed\n" +
-                            "  pulumi login \"${stateBackend ?: 's3://<state-bucket>?region=<region>&profile=<profile>'}\"\n" +
+                    "The Pulumi CLI has no usable backend session (runbook MP6). Set the passphrase and log in once:\n" +
+                            "  ~/.gradle/gradle.properties: archipelago.pulumi.passphrase=<passphrase>   # never committed\n" +
+                            "  ./gradlew :<module>:pulumiLogin   # logs in to ${stateBackend ?: 's3://<state-bucket>?region=<region>&profile=<profile>'}\n" +
                             "then re-run this task. Original error: ${text}".toString(), e)
         }
         return e
@@ -465,11 +465,13 @@ class PulumiRunner {
             pulumiExecutable = resolved.absolutePath
         }
         if (stateBackend && !isPulumiCloud(stateBackend)
-                && System.getenv('PULUMI_CONFIG_PASSPHRASE') == null) {
+                && System.getenv('PULUMI_CONFIG_PASSPHRASE') == null
+                && !extraEnv.containsKey('PULUMI_CONFIG_PASSPHRASE')) {
             throw new GradleException(
-                    "Backend ${stateBackend} is self-managed and needs PULUMI_CONFIG_PASSPHRASE. Export it " +
-                            "in your shell (runbook MP6) before deploying; it is never read from source " +
-                            "control (D15), and unset means the state cannot be encrypted.")
+                    "Backend ${stateBackend} is self-managed and needs PULUMI_CONFIG_PASSPHRASE. Set " +
+                            "archipelago.pulumi.passphrase in ~/.gradle/gradle.properties (runbook MP6) or export " +
+                            "PULUMI_CONFIG_PASSPHRASE in your shell; it is never read from source control (D15), " +
+                            "and unset means the state cannot be encrypted.")
         }
     }
 

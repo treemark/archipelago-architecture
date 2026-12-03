@@ -88,11 +88,30 @@ fails fast with the D30 message; the acceptance command *without* the env fails 
    is ignored), so a custom `PulumiCommand` is the only in-process pin; and CLI
    3.278 accepts `--event-log <file>` but writes nothing, so gRPC is mandatory.
 
+## MP6 moved into the plugin (`pulumiLogin` + passphrase property)
+
+Operator feedback: `export PULUMI_CONFIG_PASSPHRASE` + `pulumi login`/`whoami` is
+re-run per shell and easy to get wrong. MP6 is now owned by the plugin:
+`archipelago.pulumi.passphrase` (in `~/.gradle/gradle.properties`, env wins) is
+injected as `PULUMI_CONFIG_PASSPHRASE` on every run, and a new explicit
+`pulumiLogin` task runs `pulumi login <backend>` + `pulumi whoami`. A template
+lives at `dev-log/iac/gradle.properties.template`. Still never committed (D30).
+
+## Decisions D32–D35 recorded (no code change)
+
+KMS over passphrase (D32), per-environment bucket + KMS alias (D33), state key
+kept separate from the platform's runtime CMKs (D34), and prod controls deferred
+(D35). These supersede the rev-6 passphrase flow: the
+`archipelago.pulumi.passphrase` property, the `PULUMI_CONFIG_PASSPHRASE`
+injection and the passphrase half of `pulumiLogin` will be removed when the code
+lands. No code changed this session.
+
 ## Recommended next steps
 
-- MP6 (blocks real-backend verification): export `PULUMI_CONFIG_PASSPHRASE`, then
-  `pulumi login "s3://archipelago-pulumi-state-273397486240?region=us-east-2&profile=ArchipelagoAdmin"`;
-  re-run the acceptance command against the S3 backend.
+- MP6 (blocks real-backend verification): copy `dev-log/iac/gradle.properties.template`
+  → `~/.gradle/gradle.properties` (chmod 600), fill in `archipelago.pulumi.passphrase`,
+  then `./gradlew :examples:pulumi-smoke:pulumiLogin`; re-run the acceptance command
+  against the S3 backend.
 - Re-run `./gradlew --stop` after changing env: the daemon keeps the env of the
   process that started it, so a later `AWS_PROFILE` is invisible
   (`-Parchipelago.aws.profile=ArchipelagoAdmin` works around it).
@@ -123,3 +142,12 @@ fails fast with the D30 message; the acceptance command *without* the env fails 
 | `build-plugin/build.gradle` | 2026-12-02 20:05 | `io.grpc:grpc-api:1.57.2` as `implementation` (Pulumi scopes gRPC runtime-only). |
 | `dev-log/iac/aws-atoll-deployment-execution.md` | 2026-12-02 22:05 | New M1 progress section (landed classes, green preview/stack-list runs, four fixed bugs), rewritten next steps (MP6, daemon env, M1 close-out, refresh/destroy transport choice). |
 | `dev-log/iac/README.md` | 2026-12-02 22:05 | Chronology: execution-log bullet extended with M1 preview-green + MP6 still open. |
+| `build-plugin/src/main/groovy/com/archipelago/plugins/pulumi/PulumiStackPlugin.groovy` | 2026-12-02 18:57 | `archipelago.pulumi.passphrase` injected as `PULUMI_CONFIG_PASSPHRASE` (env wins); new explicit `pulumiLogin` task (+ `registerLogin`/`login`/`runCli`/`resolvePassphrase`). |
+| `build-plugin/src/main/groovy/com/archipelago/plugins/pulumi/PulumiRunner.groovy` | 2026-12-02 18:57 | `validateTooling` accepts an injected passphrase; login-failure hint points at `~/.gradle/gradle.properties` + `pulumiLogin`. |
+| `dev-log/iac/gradle.properties.template` | 2026-12-02 18:57 | New. Machine-local AWS/Pulumi identity template (copy to `~/.gradle/gradle.properties`). |
+| `dev-log/iac/aws-manual-prerequisites.md` | 2026-12-02 18:57 | MP6 rewritten to `pulumiLogin` + passphrase in `~/.gradle/gradle.properties`. |
+| `dev-log/iac/aws-atoll-deployment-plan.md` | 2026-12-02 18:57 | Rev 6: D27/§4.4/§7.3/M0/R19/§11 updated for the in-plugin MP6. |
+| `dev-log/iac/README.md` | 2026-12-02 18:57 | Chronology bullet for rev 6. |
+| `dev-log/iac/aws-atoll-deployment-plan.md` | 2026-12-02 | Rev 7 — D32–D35 recorded (awskms, per-env bucket+key, state key vs runtime CMKs, prod deferred); D27 amended, §4.2/§4.4/§5.7.3/§7.3/§11 updated. No code change. |
+| `dev-log/iac/aws-manual-prerequisites.md` | 2026-12-02 | Summary notes D32–D35 pending; operational steps unchanged. |
+| `dev-log/iac/README.md` | 2026-12-02 | Chronology bullet for rev 7. |

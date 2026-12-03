@@ -10,6 +10,11 @@ second account repeats only the marked items (MP12).
 Status 2026-12-02 (account `273397486240`): MP1–MP5 and MP7 done; MP6 and
 MP8–MP10 pending; MP11 belongs to M6.
 
+**Planned (D32–D35, no code yet):** the `passphrase` secrets provider is being
+replaced by `awskms` (KMS), and state buckets/keys become per-environment
+(`archipelago-pulumi-state-<account>-<env>`). MP5/MP5b/MP6 below still describe
+the current single-bucket + passphrase flow until the plugin code lands.
+
 ## Checklist
 
 ### MP1 — Account and root hygiene (once per account) — done
@@ -70,12 +75,21 @@ aws s3api get-bucket-location        --bucket $B --profile ArchipelagoAdmin  # u
 - The bucket is never managed by a Pulumi stack; deleting it deletes all state
   (versioning is the safety net).
 
-### MP6 — Pulumi login and secrets provider (once per machine) — pending
+### MP6 — Pulumi backend + passphrase (once per machine) — pending
 ```bash
-export PULUMI_CONFIG_PASSPHRASE='<from password manager>'
-pulumi login "s3://archipelago-pulumi-state-273397486240?region=us-east-2&profile=ArchipelagoAdmin"
-pulumi whoami
+# 1. Copy the machine-local properties template (never committed):
+#    dev-log/iac/gradle.properties.template  ->  ~/.gradle/gradle.properties
+#    chmod 600 ~/.gradle/gradle.properties
+
+# 2. Fill in archipelago.pulumi.passphrase, then log in from the plugin:
+./gradlew :examples:pulumi-smoke:pulumiLogin
+pulumi whoami    # optional: prints s3://archipelago-pulumi-state-273397486240
 ```
+- `archipelago.pulumi.passphrase` lives in `~/.gradle/gradle.properties` and is
+  injected as `PULUMI_CONFIG_PASSPHRASE` on every run; env still wins. `pulumiLogin`
+  writes `~/.pulumi/credentials.json`.
+- The passphrase is the state file's secrets key: `chmod 600` the properties file
+  and back it up in the password manager (losing it makes stack secrets unreadable).
 - DIY backends default to the `passphrase` secrets provider; upgrade path is
   `awskms://alias/archipelago-pulumi-state`, which needs a hand-made key (MP5b).
 
@@ -114,7 +128,8 @@ aws acm list-certificates --region us-east-2 \
 
 ## Recommended next steps
 
-- MP5 then MP6 (state bucket, login, passphrase in the password manager).
+- MP6 (copy template → `~/.gradle/gradle.properties`, `chmod 600`, then
+  `./gradlew :examples:pulumi-smoke:pulumiLogin`).
 - MP8–MP10 at the M3 bootstrap; MP9 is the only step that needs a human at a
   registrar.
 
@@ -124,3 +139,4 @@ aws acm list-certificates --region us-east-2 \
 |------|-----------------|-------------|
 | `dev-log/iac/aws-manual-prerequisites.md` | 2026-12-02 10:52 | New. Manual bootstrap runbook MP1–MP12 (account, Identity Center, SSO alias, CLIs, state bucket, Pulumi login, domain, zone, NS delegation, verification, OAuth, second account). |
 | `dev-log/iac/aws-manual-prerequisites.md` | 2026-12-02 11:15 | MP5 marked **done** with the recorded `create-bucket` output (ARN + `us-east-2`) and the three verification commands; status line now MP1–MP5 + MP7 done. |
+| `dev-log/iac/aws-manual-prerequisites.md` | 2026-12-02 18:57 | MP6 rewritten: passphrase in `~/.gradle/gradle.properties` + `pulumiLogin` task (template `dev-log/iac/gradle.properties.template`). |

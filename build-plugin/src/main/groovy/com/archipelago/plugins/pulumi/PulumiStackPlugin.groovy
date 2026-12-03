@@ -6,6 +6,7 @@ import com.archipelago.plugins.publish.PublishUtils
 import com.archipelago.plugins.pulumi.cloud.CloudProvider
 import com.archipelago.plugins.pulumi.cloud.CloudProviders
 import com.archipelago.plugins.pulumi.cloud.aws.AwsExtension
+import com.archipelago.plugins.shell.ShellUtils
 import com.pulumi.Context
 import org.gradle.api.GradleException
 import org.gradle.api.Plugin
@@ -32,6 +33,8 @@ class PulumiStackPlugin implements Plugin<Project> {
     static final String PLUGIN_ID = 'archipelago.pulumi-stack'
     static final String EXTENSION_NAME = 'pulumi'
     static final String ARCHIPELAGO_EXTENSION = 'archipelago'
+    /** Passphrase for a self-managed backend (D27); env wins, property is the fallback (never committed). */
+    static final String PASSPHRASE_PROPERTY = 'archipelago.pulumi.passphrase'
 
     @Override
     void apply(Project project) {
@@ -61,6 +64,7 @@ class PulumiStackPlugin implements Plugin<Project> {
         register(project, extension, 'pulumiStackList', 'Lists the stacks of this Pulumi project.') { PulumiRunner runner ->
             runner.stackList()
         }
+        registerLogin(project, extension)
     }
 
     /**
@@ -93,6 +97,70 @@ class PulumiStackPlugin implements Plugin<Project> {
         }
     }
 
+    private static void registerLogin(Project project, PulumiStackExtension extension) {
+        project.tasks.register('pulumiLogin') { Task task ->
+            task.group = 'pulumi'
+            task.description = 'Logs the Pulumi CLI into the configured self-managed backend (runbook MP6).'
+            task.outputs.upToDateWhen { false }
+            task.doLast {
+                login(project, extension)
+            }
+        }
+    }
+
+    /**
+     * Runs `pulumi login <backend>` + `pulumi whoami` (runbook MP6). The passphrase
+     * comes from `~/.gradle/gradle.properties` or the environment — never source
+     * control (D30); `pulumiLogin` is explicit so every build doesn't pay a round-trip.
+     */
+    private static void login(Project project, PulumiStackExtension extension) {
+        CloudProvider provider = CloudProviders.of(project, extension.cloud)
+        String stateBackend = extension.stateBackend ?: provider.stateBackend(project)
+        if (stateBackend == null || stateBackend.trim().isEmpty()) {
+            throw new GradleException("pulumiLogin needs a backend URL: set pulumi { stateBackend } or " +
+                    "-Parchipelago.pulumi.state-backend=s3://... (runbook MP6). Nothing is committed (D30).")
+        }
+        String passphrase = resolvePassphrase(project)
+        if (passphrase == null) {
+            throw new GradleException("pulumiLogin needs the passphrase: set archipelago.pulumi.passphrase in " +
+                    "~/.gradle/gradle.properties or export PULUMI_CONFIG_PASSPHRASE (runbook MP6). It is never committed.")
+        }
+        File pulumi = ShellUtils.getExecutableOnPath('pulumi')
+        if (pulumi == null) {
+            throw new GradleException("The 'pulumi' CLI is not on PATH (runbook MP4).")
+        }
+        runCli(project, [pulumi.absolutePath, 'login', '--non-interactive', stateBackend.trim()], passphrase)
+        runCli(project, [pulumi.absolutePath, 'whoami'], passphrase)
+        project.logger.lifecycle("[pulumi] logged in to ${stateBackend.trim()}")
+    }
+
+    private static void runCli(Project project, List<String> command, String passphrase) {
+        ProcessBuilder builder = new ProcessBuilder(command)
+        builder.directory(project.rootDir)
+        builder.redirectErrorStream(true)
+        builder.environment().put('PULUMI_CONFIG_PASSPHRASE', passphrase)
+        Process process = builder.start()
+        String output = process.inputStream.text
+        int exit = process.waitFor()
+        if (exit != 0) {
+            throw new GradleException("`${command.join(' ')}` failed (exit ${exit}): ${output.trim()}")
+        }
+        project.logger.lifecycle(output.trim())
+    }
+
+    /** Env first (per-shell override), then `archipelago.pulumi.passphrase` (D27). */
+    private static String resolvePassphrase(Project project) {
+        String env = System.getenv('PULUMI_CONFIG_PASSPHRASE')
+        if (env != null && !env.trim().isEmpty()) {
+            return env.trim()
+        }
+        Object prop = project.findProperty(PASSPHRASE_PROPERTY)
+        if (prop == null || prop.toString().trim().isEmpty()) {
+            return null
+        }
+        return prop.toString().trim()
+    }
+
     // ---------------------------------------------------------------- wiring
 
     private static PulumiRunner runner(Project project, PulumiStackExtension extension) {
@@ -107,8 +175,13 @@ class PulumiStackPlugin implements Plugin<Project> {
                 "program=${className} backend=${stateBackend ?: 'logged-in (pulumi login)'}")
 
         Consumer<Context> program = programConsumer(project, provider, stackName, environment, className)
+        Map<String, String> extraEnv = [:]
+        String passphrase = resolvePassphrase(project)
+        if (passphrase != null) {
+            extraEnv['PULUMI_CONFIG_PASSPHRASE'] = passphrase
+        }
         return new PulumiRunner(project, provider, projectName, stackName, program,
-                project.projectDir, stateBackend, [:])
+                project.projectDir, stateBackend, extraEnv)
     }
 
     /** `classes` + the image builds + the SPA builds this stack consumes (§4.4). */

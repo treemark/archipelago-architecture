@@ -66,3 +66,10 @@ AWS first; GCP/Azure are extension points only.
   alias, CLIs, S3 state bucket, Pulumi login + passphrase, domain, hosted zone,
   registrar NS delegation (the one irreducible manual step), DNS/cert
   verification, Google OAuth, second-account rehearsal.
+- `aws-atoll-deployment-plan.md` — **rev 6** (2026-12-02). MP6 moved into the
+  plugin: `archipelago.pulumi.passphrase` + `pulumiLogin` task; template
+  `gradle.properties.template`.
+- `aws-atoll-deployment-plan.md` — **rev 7** (2026-12-02). Decisions D32–D35
+  recorded (no code change): `awskms` replaces `passphrase`, state bucket + KMS
+  alias per environment, state key separate from runtime CMKs, prod controls
+  deferred.
