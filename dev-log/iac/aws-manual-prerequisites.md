@@ -10,10 +10,12 @@ second account repeats only the marked items (MP12).
 Status 2026-12-02 (account `273397486240`): MP1–MP5 and MP7 done; MP6 and
 MP8–MP10 pending; MP11 belongs to M6.
 
-**Planned (D32–D35, no code yet):** the `passphrase` secrets provider is being
-replaced by `awskms` (KMS), and state buckets/keys become per-environment
-(`archipelago-pulumi-state-<account>-<env>`). MP5/MP5b/MP6 below still describe
-the current single-bucket + passphrase flow until the plugin code lands.
+**Planned (D32–D36, no code yet):** `awskms` (KMS) replaces `passphrase`; buckets
++ KMS keys become per-environment (`archipelago-pulumi-state-<account>-<env>`,
+default `dev`); an explicit idempotent `pulumiBootstrapState` task (opt-in
+`-Parchipelago.pulumi.autoProvision=true`, option C) replaces the manual MP5.
+MP5/MP5b/MP6 below still describe the current single-bucket + passphrase flow
+until the plugin code lands.
 
 ## Checklist
 

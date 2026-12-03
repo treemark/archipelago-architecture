@@ -73,3 +73,7 @@ AWS first; GCP/Azure are extension points only.
   recorded (no code change): `awskms` replaces `passphrase`, state bucket + KMS
   alias per environment, state key separate from runtime CMKs, prod controls
   deferred.
+- `aws-atoll-deployment-plan.md` — **rev 8** (2026-12-02). D36: automated
+  state-backend provisioning (option C — explicit `pulumiBootstrapState` + opt-in
+  `-Parchipelago.pulumi.autoProvision`), env label defaults to `dev` (D33).
+  No code change.

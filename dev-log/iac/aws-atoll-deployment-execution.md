@@ -106,6 +106,14 @@ kept separate from the platform's runtime CMKs (D34), and prod controls deferred
 injection and the passphrase half of `pulumiLogin` will be removed when the code
 lands. No code changed this session.
 
+## Option C + env default `dev` confirmed (no code change)
+
+The user chose **option C**: an explicit idempotent `pulumiBootstrapState` task
+plus opt-in `-Parchipelago.pulumi.autoProvision=true` (default off), and the
+environment label defaults to `dev` when neither `-Penv` nor
+`pulumi { environment }` is set (D33). Recorded as D36 and §4.4.1 in the plan
+(rev 8). No code changed this session; implementation is §11 item 4.
+
 ## Recommended next steps
 
 - MP6 (blocks real-backend verification): copy `dev-log/iac/gradle.properties.template`
@@ -151,3 +159,6 @@ lands. No code changed this session.
 | `dev-log/iac/aws-atoll-deployment-plan.md` | 2026-12-02 | Rev 7 — D32–D35 recorded (awskms, per-env bucket+key, state key vs runtime CMKs, prod deferred); D27 amended, §4.2/§4.4/§5.7.3/§7.3/§11 updated. No code change. |
 | `dev-log/iac/aws-manual-prerequisites.md` | 2026-12-02 | Summary notes D32–D35 pending; operational steps unchanged. |
 | `dev-log/iac/README.md` | 2026-12-02 | Chronology bullet for rev 7. |
+| `dev-log/iac/aws-atoll-deployment-plan.md` | 2026-12-02 | Rev 8 — D36 (option C provisioning: `pulumiBootstrapState` + opt-in `autoProvision`), D33 env default `dev`, §4.4.1, §7.3 row, §11 item 4. No code change. |
+| `dev-log/iac/aws-manual-prerequisites.md` | 2026-12-02 | Planned note updated to D32–D36 (option C + env default `dev`); operational steps unchanged. |
+| `dev-log/iac/README.md` | 2026-12-02 | Chronology bullet for rev 8. |

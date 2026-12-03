@@ -116,9 +116,10 @@ every AZ".
 | D30 | No committed identity | **Nothing account- or credential-shaped is checked in.** Account id, region and profile are *derived* inside the task action from the ambient toolchain (`aws sts get-caller-identity` → `aws configure get`), never at configuration time. `archipelago.aws.account-id` survives only as an **optional assertion**; a mismatch fails the build. Any task that touches AWS refuses a `:root`/`login_session` caller. Rationale: a second operator must clone and deploy without editing a file or guessing a value (§4.2, §7.3) |
 | D31 | Plugin↔contract linkage | `build-plugin` builds `PulumiGradleBean` **reflectively** inside the program's `URLClassLoader` instead of depending on the published `core/pulumi` artifact. Supersedes the rev-4 publish-to-`mavenLocal` dev loop: a fresh clone builds with no prior publish step (§4.9) |
 | D32 | Secrets provider | **`awskms`** (KMS), not `passphrase`: `awskms://alias/archipelago/pulumi-state-<env>?region=<region>`. No shared human-held secret — each operator's SSO role is authorized by the key policy (mirrors §5.7.3's `kms:ViaService` delegation). Supersedes the rev-6 `archipelago.pulumi.passphrase` property, the `PULUMI_CONFIG_PASSPHRASE` injection, and the passphrase half of `pulumiLogin` (§4.4) |
-| D33 | State isolation per environment | State bucket **and** KMS alias are **per environment** (`archipelago-pulumi-state-<account>-<env>` / `alias/archipelago/pulumi-state-<env>`), derived from the stack's environment label (`-Pstack` / `pulumi { environment }`). Tier (platform/atoll/island) stays a key prefix inside the bucket. Gives blast-radius isolation and a seam for per-env access control (D35) |
+| D33 | State isolation per environment | State bucket **and** KMS alias are **per environment** (`archipelago-pulumi-state-<account>-<env>` / `alias/archipelago/pulumi-state-<env>`), derived from the environment label (`-Penv` > `pulumi { environment }` > `dev`). Tier (platform/atoll/island) stays a key prefix inside the bucket. Gives blast-radius isolation and a seam for per-env access control (D35) |
 | D34 | State key vs runtime CMKs | The Pulumi **state-secrets key** (D32) is a manual pre-Pulumi bootstrap resource, kept **separate** from the platform's runtime `-config`/`-secrets` CMKs (§5.7.3), which the platform stack creates itself. Merging them is a chicken-and-egg: the platform stack needs a secrets provider before it can create any key |
 | D35 | Prod controls deferred | v1 targets **dev environments** only. Prod-level write gating (release-role bucket/key policy, CI-only deploy) is deferred; the per-env split (D33) leaves the seam for it |
+| D36 | State-backend provisioning | The plugin **provisions** the per-env bucket + KMS alias itself (option C) instead of the manual runbook step: an explicit idempotent `pulumiBootstrapState` task probes then creates (bucket + versioning + public-access-block + SSE, KMS key tagged `archipelago:env` + alias), `pulumiUp` fails fast pointing at it, and `-Parchipelago.pulumi.autoProvision=true` (default `false`) creates it inline. Never auto-deletes |
 
 ## 3. Verified current state (what the plan must build on)
 
@@ -449,6 +450,32 @@ passphrase from Secrets Manager and do **not** reflect into
 `java.lang.ProcessEnvironment` (unopened on JDK 16+). The rev-6
 `archipelago.pulumi.passphrase` property and `PULUMI_CONFIG_PASSPHRASE`
 injection are **superseded by D32** and will be removed when the code lands.
+
+#### 4.4.1 State-backend provisioning (D36)
+
+D33 makes the backend per environment, so a first `pulumiUp` in a new env needs
+its bucket + KMS alias to already exist — and D34 says the platform stack cannot
+create them (it needs a secrets provider first). The plugin therefore
+**provisions** them itself (option C):
+
+- `pulumiBootstrapState` (group `pulumi`) probes then creates, idempotently:
+  `aws s3api head-bucket` (0 = exists, 404 = create, 403 = not yours) →
+  `create-bucket` (+ `--create-bucket-configuration LocationConstraint` except
+  `us-east-1`), `put-bucket-versioning` (Enabled), `put-public-access-block` (all
+  true), `put-bucket-encryption` (AES256); then `aws kms describe-key --key-id
+  alias/…` → `create-key` (tagged `archipelago:env`, `managed-by`) → `create-alias`.
+  `BucketAlreadyOwnedByYou` / `AlreadyExistsException` count as success; never
+  auto-deletes.
+- `pulumiUp` **fails fast** and points at `pulumiBootstrapState` when the backend
+  is absent; `-Parchipelago.pulumi.autoProvision=true` creates it inline (dev
+  convenience, default off).
+- The SPI is `cloud/StateBackendProvider` (`inspect` / `provision` /
+  `stateBackend` / `secretsProvider`), implemented by `AwsStateBackend` on the
+  `AwsIdentity` CLI path (derived account/region/profile, root-refusal). The
+  runner passes the provider via `LocalWorkspaceOptions.secretsProvider(...)`
+  (present in `pulumi-java` 1.17.0), recorded when the stack is **created**; a
+  passphrase-era stack needs `pulumi stack change-secrets-provider awskms://…`.
+- Environment label: `-Penv` > `pulumi { environment }` > **`dev`** (D33).
 
 ### 4.5 Image discovery by Gradle path (D8, D9)
 
@@ -1406,7 +1433,8 @@ Two sources of truth for one string is a footgun, so the island stack reads
 | (derived) | account id | `aws sts get-caller-identity --query Account` (authoritative) | D30 — no literal, no file to edit |
 | (derived) | region / profile | `AWS_REGION` or `aws configure get region` / `AWS_PROFILE` or the CLI default chain | D30; `-Parchipelago.aws.region\|.profile` override |
 | `gradle.properties` | `archipelago.aws.account-id` | **omit** — set only to *assert* the account (e.g. a shared CI runner) | D16/D30; a mismatch fails the build |
-| `~/.gradle/gradle.properties` | `archipelago.pulumi.state-backend` | optional override; default is derived per environment (D33) with `${accountId}`/`${env}` substitution. No passphrase — KMS (D32). `pulumiLogin` runs `pulumi login` | D27/D30/D32/D33 |
+| `~/.gradle/gradle.properties` | `archipelago.pulumi.state-backend` | optional override; default is derived per environment (D33, default `dev`) with `${accountId}`/`${env}` substitution. No passphrase — KMS (D32). `pulumiLogin` runs `pulumi login` | D27/D30/D32/D33 |
+| `-P` / `gradle.properties` | `archipelago.pulumi.autoProvision` | `false` — opt-in to create the bucket + KMS alias inline on `pulumiUp` (D36) | D36 |
 | `Pulumi.dev.yaml` (platform) | `network.vpcCidr`, `network.azCount`, `network.atolls.*.cidr` | `10.42.0.0/16`, `2`, one slice per atoll | §5.7.2 |
 | `Pulumi.dev.yaml` (platform) | `domain`, `hostedZoneName`, `configuration.root` | `archipelago-architecture.com`, `/archipelago` | §5.7.3 |
 | `Pulumi.dev.yaml` (atoll/island) | `archipelago.platform.stack` | `archipelago-platform/dev` | the only atoll→platform input |
@@ -1756,11 +1784,13 @@ cluster, the keys and the certificate alone.
    the platform tier**, M4–M6 build the deployment G2 describes, M7 adds the
    configuration/secrets half of G3, M9 proves G2's matrix end-to-end (including a
    second atoll and a second account), M10 lands the docs edits.
-4. **Implement D32–D35** (decided, no code yet): replace the `passphrase` secrets
-   provider with `awskms` (`CloudProvider.secretsProvider()`, §4.2), make
-   `stateBackend`/key environment-aware (per-env bucket + alias, D33), and drop
-   the rev-6 passphrase property + `pulumiLogin` passphrase. Update
-   MP5/MP5b/MP6 in the runbook to per-env buckets + KMS.
+4. **Implement D32–D36** (decided, no code yet): `awskms` secrets provider via
+   `LocalWorkspaceOptions.secretsProvider` (present in pulumi-java 1.17.0),
+   env-aware `stateBackend` with default `dev`, the explicit idempotent
+   `pulumiBootstrapState` task + opt-in `-Parchipelago.pulumi.autoProvision`
+   (option C, D36), and drop the rev-6 passphrase property + `pulumiLogin`
+   passphrase. Rewrite MP5/MP5b/MP6 around `pulumiBootstrapState`; the template
+   loses its passphrase line (§4.4.1).
 
 ## Change log
 
@@ -1777,3 +1807,4 @@ cluster, the keys and the certificate alone.
 | `dev-log/iac/aws-atoll-deployment-plan.md` | 2026-12-02 22:05 | M1 verification status recorded (no decision change): `pulumiPreview` green on a local `file://` backend, MP6 still blocking the S3 backend, `pulumiUp`/`pulumiDestroy` unverified, refresh/destroy transport question open. Details in `dev-log/iac/aws-atoll-deployment-execution.md`. |
 | `dev-log/iac/aws-atoll-deployment-plan.md` | 2026-12-02 18:57 | Rev 6 — MP6 moved into the plugin: `archipelago.pulumi.passphrase` (in `~/.gradle/gradle.properties`, env wins) injected as `PULUMI_CONFIG_PASSPHRASE`, new `pulumiLogin` task; D27/§4.4/§7.3/M0/R19/§11 updated; template `dev-log/iac/gradle.properties.template` added. |
 | `dev-log/iac/aws-atoll-deployment-plan.md` | 2026-12-02 | Rev 7 — decisions D32–D35 recorded (no code change): `awskms` replaces `passphrase` (D32), state bucket + KMS alias per environment (D33), state key separate from runtime CMKs (D34), prod controls deferred (D35). D27 amended; §4.2 gains `secretsProvider()`; §4.4 rewritten to KMS; §5.7.3 state-key note; §7.3 row + §11 item 4 updated. |
+| `dev-log/iac/aws-atoll-deployment-plan.md` | 2026-12-02 | Rev 8 — D36 added (automated state-backend provisioning, option C: explicit `pulumiBootstrapState` + opt-in `-Parchipelago.pulumi.autoProvision`); D33 amended (env label `-Penv` > `pulumi { environment }` > `dev`); new §4.4.1; §7.3 gains the `autoProvision` row; §11 item 4 expanded to D32–D36. No code change. |
