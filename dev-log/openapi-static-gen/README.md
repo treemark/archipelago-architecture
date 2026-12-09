@@ -374,4 +374,8 @@ rendering.
   plugin extension is a future, out-of-scope hand-off. The
   protocollable companion work is at
   `dev-log/authentication/atoll-integration-session-I-google-auth-config-refactor.md`.
+- `untrack-generated-ts-client.md` — the Seashell
+  `src/api/generated/default/services/*.gen.ts` files were tracked (committed in
+  the same commit that added the ignore rule), so every `clean` reported them as
+  deletions; untracked with `git rm --cached`.
 
