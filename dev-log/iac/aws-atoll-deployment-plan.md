@@ -1,7 +1,10 @@
 # AWS deployment plan — pacific-atoll + seashell-island (Pulumi)
 
-**Status:** plan only. No source, build, or config files were changed in this
-session. Nothing in this document has been executed.
+**Status:** rev 18. M0–M1 are **executed** (see
+`dev-log/iac/aws-atoll-deployment-execution.md`), **M1.5** (operator bootstrap
+scripts) and **M2** (ECR publish path) are **done**; M3–M10 are pending. The
+plugin family in §4 exists and both BFFs publish images; no platform, atoll or
+island stack does yet.
 **Date:** 2026-12-02
 **Scope:** (a) how to port omega-build's `ShipwellPulumi` plugin into a
 first-class `archipelago.pulumi*` plugin family that feeds Gradle build facts
@@ -121,6 +124,14 @@ every AZ".
 | D35 | Prod controls deferred | v1 targets **dev environments** only. Prod-level write gating (release-role bucket/key policy, CI-only deploy) is deferred; the per-env split (D33) leaves the seam for it |
 | D36 | State-backend provisioning | The plugin **provisions** the per-env bucket + KMS alias itself (option C) instead of the manual runbook step: an explicit idempotent `pulumiBootstrapState` task probes then creates (bucket + versioning + public-access-block + SSE, KMS key tagged `archipelago:env` + alias), `pulumiUp` fails fast pointing at it, and `-Parchipelago.pulumi.autoProvision=true` (default `false`) creates it inline. Never auto-deletes |
 | D37 | Stack settings are generated, never committed | `Pulumi.<stack>.yaml` is machine- **and account-specific**: it names the secrets provider *and* carries `encryptedkey`, the stack data key wrapped by that account's KMS key (D32), so it is not committed (D30). The CLI resolves the provider from this file *before* it reads any state and otherwise falls back to `passphrase` ("passphrase must be set"), so `PulumiRunner.restoreStackSettings` reads `checkpoint.latest.secrets_providers` out of the backend checkpoint and rewrites the file (`StackSettings` + `StateBackendProvider.stackSecretsSettings`). `examples/pulumi-smoke` ships `Pulumi.TEMPLATE.yaml` — stack config only — as the committed fallback |
+| D38 | Zone pre-created by hand | MP8 was taken **before** M3 (2026-12-03): `aws route53 create-hosted-zone` created apex zone `Z0892798WLNH7DIJRVPH` (tagged `archipelago:platform`). The platform therefore declares `hostedZone.create=false` + `hostedZone.delegated=true` permanently and only looks the zone up by name; Pulumi never owns or deletes it, and M3's three-step bootstrap collapses into one up that issues both certificates. The delegation set must be recorded per account. MP9 verified 2026-12-03 21:57 EST; the earlier manual run had left a duplicate zone (`Z0574402E4MVK4P9SLYC`, same account), **deleted 2026-12-08** so the by-name lookup is unambiguous |
+| D39 | ECR repositories are account-level | One repository per image, shared by every environment (island/env/branch live in the tag), so neither a per-stack Pulumi resource nor the publish task may own creation. `scripts/aws-bootstrap.sh` creates them from `scripts/lib/ecr-repos.txt` — create-only, idempotent, never deleted — and builds only verify. Ordering works because M2 publishes before M3's first `pulumi up`, and a publish identity needs no `ecr:CreateRepository` |
+| D40 | ECR repo name = Gradle project path, root project dropped | `:examples:pacific-atoll:atoll-spring-service` → `examples/pacific-atoll/atoll-spring-service`. The previous `determineEcrRepoName` walked the parent chain to the root and produced `archipelago-architecture/examples/…`, contradicting its own javadoc and §8's verify command; ECR cannot rename a repository, so this was settled before anything created one. Deeper consumer nesting now matches the manifest automatically; the root project throws |
+| D41 | `IMMUTABLE` tags, no-op re-publish | A tag can never change under a running deploy. Re-publishing an existing tag logs a no-op success instead of failing; iterate with `-Parchipelago.ecr.tag=<x>`. `extraTags` (`latest`) is dropped — incompatible with immutability. No lifecycle policy this milestone: it would delete images, contradicting the create-only posture |
+| D42 | Tiers scaffold the stock Dockerfile | `ContainerScaffoldingSupport` auto-provisions a `Dockerfile` (+ `nginx.conf` for react) at configuration time when `archipelago.docker-image` is applied, plus a `scaffoldContainerDockerfile` task for `-Poverwrite=true` regeneration. Idempotent — never overwrites; escape hatch `-Parchipelago.<tier>.scaffoldDockerfile=false`. So `publish-container-ecr` never knows or cares whether the payload is a jar, a Vite bundle, or a future Python/Node artifact |
+| D43 | Staged image context, one fixed name | Each tier registers `stageContainerContext` (a `Sync` into `build/docker/`) and points `dockerImage.buildContext` at it; the Dockerfile COPYs one fixed name (`app.jar` / `dist/`). Kills the `build/libs` jar-glob and the `archiveFileName` rename, and keeps `node_modules` out of a react context |
+| D44 | One image per Gradle module | A single `repo`/`tag`/`dockerImage` per project. A second image (e.g. a worker beside an API) is a second module — the granularity `pulumi-stack`/ECS already assume. A `containerPublish { images { … } }` map is deferred until a real multi-image consumer exists |
+| D45 | Port ownership: the image declares none | The Java Dockerfile has no `EXPOSE`; the app binds `application.yml`'s `server.port` (overridable by `SERVER_PORT`), so the container, `bootRun`, the IDE `.run` config, the Vite proxy and `dev-proxy` all agree by default. nginx listens on 80 (its own fixed convention). Production injects `containerPort`/`SERVER_PORT` from the stack (M4); local side-by-side is host-port mapping |
 
 ## 3. Verified current state (what the plan must build on)
 
@@ -535,27 +546,40 @@ the same rationale omega documented for its Secrets Manager fetch):
 ```groovy
 // examples/pacific-atoll/atoll-spring-service/build.gradle
 plugins {
-    id 'archipelago.docker-image'
-    id 'archipelago.publish-container-ecr'
+    id 'archipelago.publish-container-ecr'   // also applies archipelago.docker-image
 }
 
 containerPublish {
-    // repository defaults to PublishUtils.determineEcrRepoName(project)
-    // tag defaults to "<branch>-<sha>" via GitSupport
-    // buildArgs, extraTags ('latest' for dev only) optional
+    // repo defaults to PublishUtils.determineEcrRepoName(project) — D40
+    // tag defaults to "<branch>-<sha>" via GitSupport, overridden by
+    // containerPublish.tag / tagOverride / -Parchipelago.ecr.tag — D41
+    // createOnMissing defaults to false: the script owns creation (D39)
 }
 ```
 
 | Task | Behavior |
 |------|----------|
-| `ecrEnsureRepository` | `aws ecr describe-repositories` → `create-repository` when absent; `scanOnPush=true`, `imageTagMutability=IMMUTABLE` |
-| `dockerPublishImage` | `dockerPublishImage` dependsOn `dockerBuildImage` + `ecrEnsureRepository`; then `aws ecr get-login-password \| docker login --password-stdin`, `docker tag <local> <ecr>`, `docker push <ecr>`; prints the pushed reference at lifecycle level so the log is greppable |
+| `ecrEnsureRepository` | `aws ecr describe-repositories` and **verify**; create only with `containerPublish { createOnMissing = true }` (needs `ecr:CreateRepository`). A missing repo throws a `GradleException` naming `./scripts/aws-bootstrap.sh --yes` and the exact `aws ecr create-repository … scanOnPush=true --image-tag-mutability IMMUTABLE` command (D39) |
+| `dockerPublishImage` | dependsOn `ecrEnsureRepository` + `dockerBuildImage`; probes `describe-images` for the tag first (an existing tag is a logged no-op — D41), else `aws ecr get-login-password \| docker login --password-stdin`, `docker tag <local> <ecr>`, `docker push`; prints the pushed reference + digest at lifecycle level so the log is greppable |
 
 Honours `-Parchipelago.docker.skip=true` (same contract as `DockerImagePlugin`).
-`pulumi-stack` adds `dockerPublishImage` to the pulumi tasks' prerequisites, so
-ordering is: build image → ensure repo → push → `pulumi up` consumes the URI.
-Local image naming comes from `PublishUtils.determineLocalDockerImageName(p)`,
-so the tag/push pair can never disagree with what `dockerBuildImage` produced.
+`pulumi-stack` is meant to add `dockerPublishImage` to the pulumi tasks'
+prerequisites, so ordering is: build image → ensure repo → push → `pulumi up`
+consumes the URI. **Not wired yet** (M2): the bean already carries `imageRef`, and
+the prerequisite edges land with M4, when a stack first references an image.
+Nothing is resolved at configuration time (no git, no AWS, no docker): the
+registry comes from `AwsProvider.containerRegistry`, the identity from
+`AwsIdentity` (D30), and the local image reference is read off the `dockerImage`
+extension, so the tag/push pair can never disagree with what `dockerBuildImage`
+produced.
+
+The plugin is deliberately **runtime-agnostic**: it does not know whether the
+image contains a JVM jar, a Vite bundle or a Python wheel. What the image holds
+is the tier plugin's job — `spring-service` and `react-container` scaffold a
+stock Dockerfile and stage the payload into `build/docker/` when
+`archipelago.docker-image` is applied (D42, D43), and `dockerBuildImage` depends
+on the staging via the generic `dockerImage.dependsOn` knob. The image itself
+declares no port (D45).
 
 ### 4.7 Java 21 hazards to fix while porting (D15)
 
@@ -1079,7 +1103,7 @@ Rules the implementation enforces (fail the preview, not the deploy):
 
 | Export | What it is | Who uses it |
 |---|---|---|
-| `hostedZoneId` / `hostedZoneName` | the zone resolved by name; created here only when `hostedZone.create=true` (`protect: true`, D25) | atoll: `app.<domain>` A/AAAA alias |
+| `hostedZoneId` / `hostedZoneName` | the zone resolved by name — `hostedZone.create` is pinned **`false`** by D38 (MP8 created it); `protect: true` applies only on the create path (D25) | atoll: `app.<domain>` A/AAAA alias |
 | `hostedZoneNameServers` | the zone's four NS records | operator: registrar delegation, once per account (runbook MP9) |
 | `wildcardCertArn` | `*.<domain>` + `<domain>` in **`us-east-1`** (D26), DNS-validated in that zone | atoll: CloudFront viewer certificate |
 | `regionalCertArn` | the same names in **`us-east-2`** (D26) | atoll: ALB HTTPS listener |
@@ -1394,36 +1418,35 @@ Four deployables, two artefacts kinds:
 | seashell SPA (`seashell-island/react-ui`) | `dist-spa/` → S3 + CloudFront OAC | Same |
 
 So **two Dockerfiles**, not four. If you want SPA-in-container instead (e.g. to
-keep a per-island nginx), the only change is: add a `nginx:alpine` Dockerfile
-copying `dist-spa/`, apply `archipelago.docker-image` +
-`archipelago.publish-container-ecr`, and point the SPA behaviors at a TG
-instead of an S3 origin. The rest of this plan is unaffected.
+keep a per-island nginx), the only change is: apply `archipelago.docker-image`
++ `archipelago.publish-container-ecr` to the `react-container` module — its tier
+scaffolds a `nginx:1.27-alpine` Dockerfile + `nginx.conf` and stages the static
+bundle (via `-Parchipelago.container.staticDir=dist-spa`) into
+`build/docker/dist/` (D42, D43). The rest of this plan is unaffected.
 
-New Dockerfiles — single-stage, because the jar is built by Gradle (context =
-module dir, matching `DockerImagePlugin`'s default):
+The BFF Dockerfiles are **tier-scaffolded, not hand-written** (rev 18): applying
+`archipelago.publish-container-ecr` to a `spring-service` module provisions a
+stock Dockerfile (idempotent; `scaffoldContainerDockerfile -Poverwrite=true` to
+regenerate) and registers `stageContainerContext`, which stages the bootJar as
+`build/docker/app.jar`. The image declares no port — `application.yml`'s
+`server.port` (8090/8080) binds, overridable by `SERVER_PORT` (D45).
 
 ```dockerfile
-# examples/pacific-atoll/atoll-spring-service/Dockerfile
-# Jar built on the host: dockerBuildImage dependsOn bootJar.
+# examples/pacific-atoll/atoll-spring-service/Dockerfile (scaffolded)
+# This image declares no port: the app binds `server.port` from
+# application.yml (or the `SERVER_PORT` env var).
 FROM eclipse-temurin:21-jre
 WORKDIR /app
-COPY build/libs/*.jar app.jar
-EXPOSE 8090
+COPY app.jar app.jar
 ENTRYPOINT ["java","-jar","/app/app.jar"]
 ```
 
-```groovy
-// examples/pacific-atoll/atoll-spring-service/build.gradle (additions)
-dockerImage { buildContext = project.projectDir }   // default; set explicitly to document it
-tasks.named('dockerBuildImage') { dependsOn 'bootJar' }
-```
-
 Deliberate choice: the jar is built by Gradle, never by Docker, so the image
-step stays a `COPY` and the module's `.gitignore`d `build/libs` is the only
-contract. The alternative (multi-stage, `buildContext = rootProject.projectDir`,
-`COPY . .` + `./gradlew bootJar` inside the image) would work but drags the whole
-repo into the context with no `.dockerignore` in place today; M2 keeps it as the
-fallback if the host-built jar proves fragile in CI.
+step stays a `COPY`; the single-file `build/docker/` context (D43) replaces the
+`build/libs` glob that stale version-scoped jars also matched. The alternative
+(multi-stage, `COPY . .` + `./gradlew bootJar` inside the image) drags the whole
+repo into the context; the staged single-artifact context makes that unnecessary
+and needs no `.dockerignore`.
 
 ### 7.2 SPA base paths
 
@@ -1483,8 +1506,8 @@ file").
 
 ### M0 — Prerequisites (no repo changes)
 
-Run the checklist in `dev-log/iac/aws-manual-prerequisites.md`; M0 is MP1–MP6
-(MP7 is already done, MP8–MP10 belong to M3, MP11 to M6).
+Run the checklist in `dev-log/iac/aws-manual-prerequisites.md`; **M0 is done**
+(MP1–MP9 done, MP10's certificate half waits for M3, MP11 belongs to M6).
 
 1. MP4 — CLIs installed (done: `pulumi` 3.278.0, `awscli` 2.43.1).
 2. MP3 — SSO profile `ArchipelagoAdmin` over the `archipelago-admin` session
@@ -1496,10 +1519,11 @@ Run the checklist in `dev-log/iac/aws-manual-prerequisites.md`; M0 is MP1–MP6
    idempotent, D36), then `./gradlew :examples:pulumi-smoke:pulumiLogin -Penv=dev`.
    No passphrase and no properties file needed: the derived identity is the
    credential (D30/D32).
-5. Route53 is **not** part of M0 any more: the account has no hosted zone, and
-   D25 has the platform create it at the M3 bootstrap (`hostedZone.create=true`),
-   after which the operator delegates the NS records at the registrar (MP9) and
-   sets `hostedZone.delegated=true` for a second up that issues both certs.
+5. Route53 is **not** part of M0 and not automated: MP8 created the apex zone by
+   hand (`Z0892798WLNH7DIJRVPH`) and MP9 delegated it at the registrar, so D38
+   pins the platform to `hostedZone.create=false` + `delegated=true` and a single
+   up issues both certs. The duplicate zone left by the earlier manual run was
+   deleted 2026-12-08, so the by-name lookup is unambiguous.
 
 **Verify:** `pulumi version` (≥ 3.100), `pulumi whoami` shows the S3 backend,
 `aws sts get-caller-identity --profile ArchipelagoAdmin` returns
@@ -1536,14 +1560,63 @@ mismatch error; an expired SSO session falls back to
 fails with an `aws sso login --profile …` hint; a caller ARN ending in `:root`
 is refused.
 
+### M1.5 — Operator bootstrap scripts (2026-12-08)
+
+Closes the gap between "MP1–MP10 exist as prose" and "one command can be re-run":
+the account-level elements `pulumiBootstrapState` does **not** own are now
+scripts, so running a step twice can no longer create a duplicate zone (the
+`Z0574402E4MVK4P9SLYC` incident of 2026-12-08).
+
+Delivers `scripts/lib/common.sh`, `scripts/aws-bootstrap.sh`,
+`scripts/dev-setup.sh`, `scripts/README.md` — repo root, Bash 3.2 (macOS
+`/bin/bash`), no `jq` (JSON read through `aws --query`).
+
+- **Delegated, not duplicated (D36):** the per-env bucket + KMS alias stay owned by
+  `<project>:pulumiBootstrapState`; `aws-bootstrap.sh` calls it.
+- **Owned here (D38):** the apex zone — reuse by name, else create with the three
+  tags; **hard stop** when two zones share the name (report both ids, delete nothing).
+- **Check only:** live delegation vs. the zone's NS (MP9), the pre-D33 bucket, the
+  MP10 DNS/ACM battery.
+- **Machine-local (`dev-setup.sh`):** toolchain floor (pulumi ≥ 3.100), SSO profile
+  keys, commented `~/.gradle/gradle.properties` seed at `chmod 600`, `pulumiLogin`
+  + `pulumi whoami`. Identity stays derived (D30); no secret is written (D32).
+- Every mutation needs `--yes` (or an interactive `y`); `--dry-run` executes none.
+
+**Verify:** `bash -n scripts/*.sh scripts/lib/common.sh`;
+`./scripts/aws-bootstrap.sh --dry-run` on the live account finds the zone, shows the
+tag upsert as the only mutation, reports the live delegation matching and both ACM
+lists empty; `--account-id <wrong>` exits 1 before any mutation;
+`dev-setup.sh --dry-run` prints the properties block without writing it.
+
+**Done (2026-12-08):** all of the above pass against account `273397486240`. The
+pre-D33 bucket `archipelago-pulumi-state-273397486240` is **empty** (0 objects under
+`.pulumi/`), so it is safe to retire by hand. Details in
+`dev-log/iac/aws-bootstrap-scripts.md`.
+
 ### M2 — ECR publish path
 
-Deliver §4.6, the two Dockerfiles, and `archipelago.docker-image` +
-`archipelago.publish-container-ecr` on both BFF modules.
+Deliver §4.6, the two Dockerfiles, and `archipelago.publish-container-ecr` on both
+BFF modules.
 
-**Verify:** `./gradlew :examples:pacific-atoll:atoll-spring-service:dockerPublishImage
+**Done (2026-12-08):** plugin + the `determineEcrRepoName` fix (D40), the new
+step 5 in `scripts/aws-bootstrap.sh` fed by `scripts/lib/ecr-repos.txt` (D39), the
+two Dockerfiles, and both consumers wired. Verified against account
+`273397486240`: both repositories created `IMMUTABLE` + `scanOnPush=true` (second
+script run reports `exists` for both); `dockerPublishImage` pushed
+`…/examples/pacific-atoll/atoll-spring-service:feature-IaC-0954b706`
+(`sha256:a9f2d35…`); `docker run -p 8090:8090 <ref>` +
+`curl localhost:8090/api/auth/me` → `401`; a second publish is an immutability
+no-op; a missing repository fails with the script command in the message. Note:
+`bootJar { archiveFileName = 'app.jar' }` replaced the planned
+`COPY build/libs/*.jar` glob — stale version-scoped jars in `build/libs` match the
+glob too. The `archiveFileName` rename was itself **superseded in rev 18**: tiers
+now scaffold the Dockerfile and stage the bootJar into a single-file
+`build/docker/` context (D42/D43), so `build/libs` keeps its conventional names
+and no jar is renamed.
+
+**Verify (rerun):** `./gradlew :examples:pacific-atoll:atoll-spring-service:dockerPublishImage
 -Parchipelago.aws.profile=<p>`; `aws ecr describe-images --repository-name
-pacific-atoll/atoll-spring-service --query 'imageDetails[0].imageTags'`;
+examples/pacific-atoll/atoll-spring-service --query 'imageDetails[].imageTags'`;
 `docker run -p 8090:8090 <ref>` then
 `curl -s -o /dev/null -w '%{http_code}' localhost:8090/api/auth/me` → `401`
 (app up, gate working).
@@ -1552,18 +1625,17 @@ pacific-atoll/atoll-spring-service --query 'imageDetails[0].imageTags'`;
 
 Deliver `core/pulumi/platform`, `core/pulumi/platform/aws`, and the thin
 `examples/platform/pulumi` program, with the *smallest* useful platform: VPC + one
-atoll slice, cluster, both KMS keys, the zone (created only when
-`hostedZone.create=true`, D25) and both wildcard certs (D26), SSM root. No
-atoll resources; this milestone is the one that proves `ComponentResource` reuse
-(§3) before M4 depends on it. Expect three steps: up with `create=true` /
-`delegated=false` → NS delegation at the registrar (MP9) → up again with
-`delegated=true` to issue the certs (R20).
+atoll slice, cluster, both KMS keys, the zone (looked up by name — MP8 created
+it, D38) and both wildcard certs (D26), SSM root. No atoll resources; this
+milestone is the one that proves `ComponentResource` reuse (§3) before M4 depends
+on it. **One** up: D38 pins `hostedZone.create=false` + `delegated=true` (zone
+`Z0892798WLNH7DIJRVPH`, delegated per MP9, duplicate deleted 2026-12-08), so that
+single run issues both certs — the three-step bootstrap is obsolete (R20).
 
 **Verify:**
 ```
-./gradlew :examples:platform:pulumi:pulumiUp -Pstack=dev   # 1st up: zone only
-dig +short NS <domain>                                     # after MP9
-./gradlew :examples:platform:pulumi:pulumiUp -Pstack=dev   # 2nd up: certs
+./gradlew :examples:platform:pulumi:pulumiUp -Pstack=dev  # one up: net, cluster, keys, both certs
+dig +short NS <domain>        # MP8/MP9's four; by-name lookup returns one zone
 aws ec2 describe-vpcs --region us-east-2 --filters Name=tag:archipelago:platform,Values=archipelago-platform-dev
 aws ec2 describe-subnets --region us-east-2 --filters Name=tag:archipelago:atoll,Values=pacific-atoll
 aws ecs list-clusters --region us-east-2 | grep archipelago-platform-dev
@@ -1800,15 +1872,13 @@ cluster, the keys and the certificate alone.
 
 ## 11. Recommended next steps
 
-1. Still open: OQ3–OQ9. OQ1 is answered (`pulumi-lib` + `pulumi-stack`, D29) and
-   OQ2 is answered (S3, D27), so M1 is unblocked.
-2. Finish M0: MP6 only (copy the template to `~/.gradle/gradle.properties`, then
-   `pulumiLogin`) from
-   `dev-log/iac/aws-manual-prerequisites.md`; MP1–MP5 and MP7 are done and the
-   Route53 half now defers to M3 (D25).
-3. Then M1 (plugin port + smoke stack) in a new Act-mode session, with the
-   dev-log appended between milestones as usual. M2 publishes images, **M3 builds
-   the platform tier**, M4–M6 build the deployment G2 describes, M7 adds the
+1. Still open: OQ3–OQ9 (OQ1 = D29 and OQ2 = D27 are answered); OQ3/OQ4/OQ6 are the
+   ones that bite in M4/M9.
+2. M0 and M1 are **done** — MP1–MP9 done (duplicate zone deleted 2026-12-08),
+   MP10's certificate half waits for M3, MP11 belongs to M6.
+3. Next: M2 is **done** (both BFFs publish to ECR); **M3 builds the platform tier** with
+   `create=false` + `delegated=true` (D38; the D25 `create=true` bootstrap is
+   gone), M4–M6 build the deployment G2 describes, M7 adds the
    configuration/secrets half of G3, M9 proves G2's matrix end-to-end (including a
    second atoll and a second account), M10 lands the docs edits.
 4. **D32–D36 implemented 2026-12-02** (code + docs): `awskms` secrets provider via
@@ -1827,6 +1897,10 @@ cluster, the keys and the certificate alone.
    provider, so a fresh clone — or a second account — previews without a
    passphrase and without account-shaped content in the repo. Verified by deleting
    `examples/pulumi-smoke/Pulumi.dev.yaml` and re-running `pulumiPreview`.
+6. **M1.5 done 2026-12-08:** `scripts/aws-bootstrap.sh` + `scripts/dev-setup.sh`
+   automate the non-Pulumi half of M0 (state backend via `pulumiBootstrapState`,
+   apex-zone reuse-or-create with a two-zone hard stop, delegation and legacy-bucket
+   checks, the MP10 battery). Details in `dev-log/iac/aws-bootstrap-scripts.md`.
 
 ## Change log
 
@@ -1847,4 +1921,11 @@ cluster, the keys and the certificate alone.
 | `dev-log/iac/aws-atoll-deployment-plan.md` | 2026-12-02 19:57 | Rev 9 — D32–D36 implemented in `build-plugin` (no decision change): §4.2 DSL comment + SPI block now show the landed env-aware signatures, `StateBackendProvider` and `cliEnv()`; M0 step 4 rewritten around `pulumiBootstrapState`; R19 and OQ2 re-stated without a passphrase; §11 item 4 marked implemented with the remaining verification list. |
 | `dev-log/iac/aws-atoll-deployment-plan.md` | 2026-12-03 16:31 | Rev 11 — M1 bucket naming: the smoke bucket is `smoke-<stack>-<8 hex of sha256(accountId:stack)>` instead of embedding `gitSha`, because a forceNew name made every commit a replacement and hid the `no changes` idempotency proof. Companion notes in `aws-atoll-deployment-execution.md` (bucket replace + upstream gRPC channel noise). |
 | `dev-log/iac/aws-atoll-deployment-plan.md` | 2026-12-03 18:26 | Rev 12 — **M1 done**: real-backend verification (preview, up ×2, destroy, stack rm) recorded under the M1 verify block; no decision change. |
+| `dev-log/iac/aws-atoll-deployment-plan.md` | 2026-12-03 21:55 | Rev 13 — **D38** (zone pre-created by manual bootstrap before M3; platform uses `create=false` + `delegated=true`, so M3 is a single up). Blocker recorded: the registrar publishes a foreign AWS delegation set, so another account's zone answers SOA for the apex. |
+| `dev-log/iac/aws-atoll-deployment-plan.md` | 2026-12-03 21:57 | Rev 14 — D38 correction: the mis-pointed set was an untagged **duplicate zone in this account**, not another account; MP9 verified (TLD-level), duplicate `Z0574402E4MVK4P9SLYC` must be deleted before M3. |
+| `dev-log/iac/aws-atoll-deployment-plan.md` | 2026-12-08 16:56 | Rev 15 — execution sync after the duplicate-zone cleanup: header status now says M0–M1 executed; §8 M0 item 5 and §8 M3 state D38's single-up shape (no `create=true` three-step bootstrap) and M3's verify block drops the interim ups; §5.7.3 flags `create` as pinned false; §11 items 1–3 reflect M0/M1 done. Duplicate `Z0574402E4MVK4P9SLYC` deleted (change `C0527537QPQ82YWRZCW5`); no decision change. |
+| `dev-log/iac/aws-atoll-deployment-plan.md` | 2026-12-08 17:49 | Rev 16 — **M1.5 added and done**: §8 gains "M1.5 — Operator bootstrap scripts" (delegation boundary vs. `pulumiBootstrapState`, the zone + two-zone hard stop, check-only items, verify block); header status and §11 item 6 updated. No decision change (D36/D38 unchanged, both now enforced in code). |
+
+| `dev-log/iac/aws-atoll-deployment-plan.md` | 2026-12-08 18:58 | Rev 17 — **M2 done** (ECR publish path). New decisions **D39** (repositories are account-level; `scripts/aws-bootstrap.sh` creates them from `scripts/lib/ecr-repos.txt`, builds verify only), **D40** (repo name = Gradle project path minus the root project — fixes `determineEcrRepoName`, which had been emitting the root segment), **D41** (`IMMUTABLE` tags, existing tag = no-op, `extraTags` dropped). §4.6 rewritten to the shipped shape, §8 M2 marked done with verified evidence, header status + §11 item 3 updated. |
+| `dev-log/iac/aws-atoll-deployment-plan.md` | 2026-12-08 20:45 | Rev 18 — **container scaffolding + staged contexts**. New decisions **D42** (tiers scaffold the Dockerfile), **D43** (staged single-file `build/docker/` context), **D44** (one image per module), **D45** (image declares no port). §4.6 gains the runtime-agnostic contract, §7.1 rewritten to the tier-scaffolded shape, §8 M2 note supersedes the `archiveFileName` rename. Session log: `m2-ecr-container-staging.md`. |
 

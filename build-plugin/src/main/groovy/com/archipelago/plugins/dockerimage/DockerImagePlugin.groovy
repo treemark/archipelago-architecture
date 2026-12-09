@@ -127,6 +127,9 @@ class DockerImagePlugin implements Plugin<Project> {
         }
         project.afterEvaluate {
             assembleTask.configure { dependsOn 'dockerBuildImage' }
+            if (ext.dependsOn) {
+                project.tasks.named('dockerBuildImage') { it.dependsOn(ext.dependsOn) }
+            }
         }
     }
 

@@ -353,14 +353,22 @@ automatically.
 
 ---
 
-## 11. Container image publishing for `archipelago.spring-service` and `archipelago.react-container` — **DEFERRED**
+## 11. Container image publishing for `archipelago.spring-service` and `archipelago.react-container` — **RESOLVED (rev 18, D42–D45)**
 
 **Question:** Container modules (`atoll-spring-service`, `atoll-react-container` as a container) need to push their Docker images somewhere — ECR, GHCR, or another registry. The publishing work added in the 2026-07-30 session handles **library** publishing (Maven jars to GitHub Packages' Maven registry, npm tarballs to GitHub Packages' npm registry) but not **container image** publishing.
 
-**Current state:**
+**State at deferral:**
 - `ReactContainerPlugin.buildImage` is a placeholder task with no Dockerfile handling.
 - `SpringServicePlugin` has no `buildImage` task at all (only `bootJar`).
 - `dockerImageName` is computed by `PublishUtils.determineDockerImageName` and exposed as a project extension, but no task consumes it.
+
+**Resolution (rev 18, D42–D45):** `archipelago.publish-container-ecr` is the
+runtime-agnostic ECR publish half (D39–D41); the image content is the tier's
+job. `spring-service` and `react-container` now scaffold a stock Dockerfile
+(+ `nginx.conf` for react) and register `stageContainerContext` when
+`archipelago.docker-image` is applied, staging the payload into `build/docker/`.
+`ReactContainerPlugin.buildImage` is retired. See
+`dev-log/iac/m2-ecr-container-staging.md`.
 
 **Prior art:** `core-architecture-release-1.1.1/DCLIDockerPublishingPlugin.groovy` has a full implementation (`dockerBuild` → `dockerLoginToEcr` → `dockerPush` → `dockerCleanup`, AWS ECR auth via SSO or `aws ecr get-login-password`, optional `--build-arg NPM_AUTH_TOKEN` from a project-local `.npmrc`).
 

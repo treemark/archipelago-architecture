@@ -24,6 +24,8 @@ build-plugin/
     │   │   └── github/                  # GitHub Packages publish plugins
     │   │       ├── MavenGithubPackagesPublishPlugin.groovy
     │   │       └── NpmGithubPackagesPublishPlugin.groovy
+    │   ├── dockerimage/                 # archipelago.docker-image
+    │   ├── container/                   # shared container scaffolding (Dockerfile/nginx.conf)
     │   ├── react/                       # archipelago.react-{lib,container}
     │   ├── spring/                      # archipelago.spring-{lib,service}
     │   ├── pulumi/                      # archipelago.pulumi
@@ -42,9 +44,9 @@ The build-plugin defines Gradle plugins for each module type:
 |--------|---------|---------------------------|
 | `archipelago.island` | Island aggregator (contains tier submodules) | No |
 | `archipelago.react-lib` | Shared React components | `archipelago.publish-github-packages-npm` |
-| `archipelago.react-container` | React Docker container / deployable | `archipelago.publish-github-packages-npm` (container-image publish is a separate, later task) |
+| `archipelago.react-container` | React Docker container / deployable | `archipelago.publish-github-packages-npm` (library); container-image publish is opt-in via `archipelago.publish-container-ecr` |
 | `archipelago.spring-lib` | Shared Spring logic | `archipelago.publish-github-packages-maven` |
-| `archipelago.spring-service` | Deployable Spring Boot service / BFF | No (container, not library) |
+| `archipelago.spring-service` | Deployable Spring Boot service / BFF | No library publish — applying `archipelago.publish-container-ecr` scaffolds a Dockerfile + stages the bootJar (D42–D45) |
 | `archipelago.pulumi` | Shared Pulumi patterns, VPC, messaging | `archipelago.publish-github-packages-maven` |
 | `archipelago.scaffold` | Registers the `scaffoldIsland` root task; auto-provisions Node/pnpm via `com.github.node-gradle.node` | No |
 | `archipelago.docker-image` | Generic `docker build` wrapper for consumer modules that ship their own `Dockerfile`. Registers a single `dockerBuildImage` task wired into `assemble` (registers a local `assemble` if the consumer has none), so `./gradlew assemble` — from the root or on the consumer — builds the image as part of the standard "build everything" task graph. First consumer: `examples:pacific-atoll/dev-proxy/` (wired in that subproject's `build.gradle`, landed 2026-11-05). Build-only by design — run/stop orchestration is the consumer's responsibility (Compose, wrapper script, or a future sibling plugin). | No |
@@ -66,6 +68,37 @@ applies exactly one — never both — mirroring the spring-lib / react-lib spli
 |--------|--------|-----------------------------------------------------|
 | `archipelago.publish-github-packages-maven` | Maven | `archipelago.publish.github-packages.maven.url` (required), `…maven.repoName` (optional, default `GitHubPackages`) |
 | `archipelago.publish-github-packages-npm`    | npm    | `archipelago.publish.github-packages.npm.registry` (required), `…npm.registry.host` (required), `…npm.scope` (required), `…npm.cli` (optional, default `pnpm`) |
+
+## Container Image Publishing (ECR)
+
+`archipelago.publish-container-ecr` (D39–D41) publishes a service image to ECR.
+It applies `archipelago.docker-image` and adds two tasks:
+
+| Task | What it does |
+|------|--------------|
+| `ecrEnsureRepository` | **Verifies** the repository exists; creates it only when `containerPublish { createOnMissing = true }` (needs `ecr:CreateRepository`). Repositories are account-level and created by `scripts/aws-bootstrap.sh` from `scripts/lib/ecr-repos.txt`. |
+| `dockerPublishImage` | `dependsOn ecrEnsureRepository, dockerBuildImage`: probe the tag → `aws ecr get-login-password` piped to `docker login --password-stdin` → tag → push. |
+
+- Repository name = the Gradle project path with the root project dropped (D40):
+  `:examples:pacific-atoll:atoll-spring-service` →
+  `examples/pacific-atoll/atoll-spring-service`.
+- Tag = `<branch>-<short-sha>`, overridden by `containerPublish.tag` / `tagOverride`
+  / `-Parchipelago.ecr.tag` (D41). Tags are `IMMUTABLE`, so re-publishing an
+  existing tag is a logged no-op instead of a failure.
+- No literals: the registry comes from `AwsProvider.containerRegistry`, the
+  identity from `AwsIdentity` (D30). Honours `-Parchipelago.docker.skip=true`.
+- Consumers: `examples:pacific-atoll:atoll-spring-service`,
+  `examples:seashell-island:spring-service`.
+- **Runtime-agnostic by construction (D42–D45):** the plugin never knows what is
+  in the image. `spring-service` and `react-container` scaffold a stock
+  Dockerfile (+ `nginx.conf` for react) and register `stageContainerContext`
+  (staging the payload into `build/docker/`) when `archipelago.docker-image` is
+  applied; `dockerImage.dependsOn` wires the build. The Java image declares no
+  port; nginx listens on 80.
+- Container-scaffold knobs: `-Parchipelago.container.staticDir` (react static
+  dir, default `dist`; atoll uses `dist-spa`),
+  `-Parchipelago.<tier>.scaffoldDockerfile=false` (escape hatch), and
+  `-Poverwrite=true` (regenerate the Dockerfile).
 
 ### Adding a new registry
 

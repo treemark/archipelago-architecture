@@ -1,11 +1,14 @@
 package com.archipelago.plugins.react
 
+import com.archipelago.plugins.container.ContainerScaffoldingSupport
+import com.archipelago.plugins.dockerimage.DockerImageExtension
 import com.archipelago.plugins.publish.PublishUtils
 import com.archipelago.plugins.publish.github.NpmGithubPackagesPublishPlugin
 import com.archipelago.plugins.shell.ShellUtils
 import org.gradle.api.GradleException
 import org.gradle.api.Plugin
 import org.gradle.api.Project
+import org.gradle.api.tasks.Sync
 
 /**
  * Plugin for React container modules (deployable React applications).
@@ -24,9 +27,12 @@ import org.gradle.api.Project
  * rationale and the deletion of the legacy `pnpm run
  * generate:api` path that previously blocked `./gradlew assemble`.
  *
- * Container-image publishing to ECR/GHCR is a separate, later task.
- * Library publishing to GitHub Packages' npm registry is wired in via
- * {@link NpmGithubPackagesPublishPlugin}.
+ * Container-image publishing is opt-in: apply
+ * {@code archipelago.publish-container-ecr} (which applies
+ * {@code archipelago.docker-image}); the plugin then scaffolds a stock
+ * Dockerfile + nginx.conf and stages the static bundle into
+ * {@code build/docker/dist/}. Library publishing to GitHub Packages' npm
+ * registry is wired in via {@link NpmGithubPackagesPublishPlugin}.
  *
  * Usage in react-container build.gradle:
  *   plugins {
@@ -151,17 +157,16 @@ class ReactContainerPlugin implements Plugin<Project> {
             dependsOn pnpmBuild
         }
 
-        // Container image build (placeholder; actual Docker build wiring
-        // is a separate, later task tracked in the open-questions file).
-        project.tasks.register('buildImage') {
-            group = 'build'
-            description = 'Build container image (DOCKERFILE WIRING PENDING — see open-questions file)'
-            dependsOn 'buildReact'
-        }
+        // Container image packaging is opt-in: apply
+        // archipelago.publish-container-ecr (or archipelago.docker-image) and
+        // the plugin scaffolds a stock Dockerfile + nginx.conf and stages the
+        // static bundle into build/docker/dist/. See
+        // ContainerScaffoldingSupport + configureContainerPackaging below.
+        configureContainerPackaging(project)
 
         // Library publishing to GitHub Packages' npm registry. Each module
         // applies AT MOST ONE publish plugin; this one publishes Node packages.
-        // Container-image publishing is a separate, later task.
+        // Container-image publishing is opt-in (see configureContainerPackaging).
         project.plugins.apply(NpmGithubPackagesPublishPlugin.PLUGIN_ID)
 
         // Polyglot `assemble` task. Mirrors ReactLibPlugin's; `./gradlew
@@ -254,6 +259,31 @@ class ReactContainerPlugin implements Plugin<Project> {
             } else {
                 cleanTaskRC.configure { dependsOn 'cleanViteDepsCache' }
             }
+        }
+    }
+
+    // -------------------------------------------------------------------------
+    // Container packaging (opt-in via archipelago.docker-image)
+    // -------------------------------------------------------------------------
+
+    private void configureContainerPackaging(Project project) {
+        project.pluginManager.withPlugin('archipelago.docker-image') {
+            ContainerScaffoldingSupport.provisionDockerfile(project, 'react-container')
+            ContainerScaffoldingSupport.registerScaffoldTask(project, 'react-container')
+
+            def staticDir = project.findProperty('archipelago.container.staticDir') ?: 'dist'
+            def stageDir = ContainerScaffoldingSupport.contextDir(project)
+            project.tasks.register('stageContainerContext', Sync) {
+                group = 'docker'
+                description = "Stages ${staticDir}/ → build/docker/dist/ (and nginx.conf) for the Dockerfile COPY."
+                from(new File(project.projectDir, staticDir)) { into 'dist' }
+                from(project.file('nginx.conf')) { into '.' }
+                into(stageDir)
+                dependsOn 'pnpmBuild', 'scaffoldContainerDockerfile'
+            }
+            def dockerImage = project.extensions.getByType(DockerImageExtension)
+            dockerImage.buildContext = stageDir
+            dockerImage.dependsOn = ['stageContainerContext', 'scaffoldContainerDockerfile']
         }
     }
 }

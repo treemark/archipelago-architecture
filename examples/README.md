@@ -46,3 +46,9 @@ the "here's what it looks like in context" half.
 `archipelago.pulumi-*` tier (in-process bean injection, event formatter, task
 graph) and applies `archipelago.pulumi-stack` instead of `archipelago.island`.
 See its `README.md`.
+
+`examples/pacific-atoll/` and `examples/seashell-island/` are the exception in the
+other direction: their `spring-service` modules apply
+`archipelago.publish-container-ecr` to publish a container image to ECR (M2 of the
+atoll deployment plan). That is *deploy* wiring, not a new convention — the
+convention lives in `build-plugin` and these two consume it.

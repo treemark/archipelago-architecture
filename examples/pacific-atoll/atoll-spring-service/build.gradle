@@ -10,6 +10,10 @@ plugins {
     // See dev-log/openapi-hello-base-approach.md and
     // dev-log/openapi-static-gen-session-17-pickup.md.
     id "archipelago.spring-service-openapi"
+    // M2: container image publish. Applies `archipelago.docker-image` and adds
+    // `ecrEnsureRepository` (verify-only) + `dockerPublishImage`. Repo name and
+    // tag are derived (D40/D41) — see dev-log/iac/aws-atoll-deployment-plan.md.
+    id "archipelago.publish-container-ecr"
 }
 
 // Session 4 (dev-log/atoll/pacific-atoll-session-4-mount-seashell-island.md):
@@ -111,3 +115,8 @@ tasks.named('test') {
     useJUnitPlatform()
     include '**/*Test.class', '**/*Tests.class', '**/*IT.class'
 }
+
+// Container image packaging is owned by `archipelago.spring-service`: applying
+// `archipelago.publish-container-ecr` (above) triggers `archipelago.docker-image`,
+// which scaffolds a stock Dockerfile and stages the bootJar into
+// build/docker/app.jar. No image, context or jar-rename wiring lives here.

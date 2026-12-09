@@ -1,0 +1,11 @@
+# ECR repositories — account-level, one per container image (D39).
+#
+# Name = the Gradle project path with the root project name dropped (D40):
+#   :examples:pacific-atoll:atoll-spring-service -> examples/pacific-atoll/atoll-spring-service
+# `archipelago.publish-container-ecr` derives the same string, so a mismatch
+# fails the publish instead of silently creating a second repository.
+#
+# One line per repository, `#` comments and blank lines ignored.
+
+examples/pacific-atoll/atoll-spring-service
+examples/seashell-island/spring-service

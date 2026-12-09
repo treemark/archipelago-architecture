@@ -95,6 +95,7 @@ archipelago-architecture/
 │       └── shell/              #   ShellUtils
 ├── documentation/              # Architecture, development, module docs
 ├── dev-log/                    # Session progress files, grouped by feature
+├── scripts/                    # AWS/Pulumi operator bootstrap (create-only)
 ├── build.gradle                # Root build file
 ├── settings.gradle             # Multi-module configuration
 └── gradle.properties           # Version properties
@@ -225,6 +226,16 @@ composite build):
 ```bash
 ./gradlew :build-plugin:publishToLocalMaven
 ```
+
+Bootstrap the AWS account elements Pulumi cannot own (create-only, idempotent):
+
+```bash
+./scripts/dev-setup.sh --dry-run         # toolchain, SSO profile, gradle.properties seed
+./scripts/aws-bootstrap.sh --dry-run     # state backend, apex hosted zone, MP10 checks
+```
+
+See [`scripts/README.md`](scripts/README.md) and
+[`dev-log/iac/aws-manual-prerequisites.md`](dev-log/iac/aws-manual-prerequisites.md).
 
 ### Toolchain
 

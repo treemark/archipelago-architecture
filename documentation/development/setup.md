@@ -64,6 +64,21 @@ This will:
 2. Open the project folder
 3. Use Gradle Tasks panel for build operations
 
+### 5. AWS / Pulumi Bootstrap (optional)
+
+Needed only for the Pulumi/AWS work. Expects Java 21 plus `pulumi` and `aws` v2
+on `PATH`; the scripts are the automated half of
+[`dev-log/iac/aws-manual-prerequisites.md`](../../dev-log/iac/aws-manual-prerequisites.md).
+
+```bash
+./scripts/dev-setup.sh --dry-run    # inspect: toolchain, SSO profile, gradle.properties
+./scripts/dev-setup.sh              # seed ~/.gradle/gradle.properties + pulumi login
+./scripts/aws-bootstrap.sh          # state backend, apex hosted zone, MP10 checks
+```
+
+Account creation, Identity Center, and registrar NS delegation stay manual
+(console-only). Details: [`scripts/README.md`](../../scripts/README.md).
+
 ## Project Structure
 
 ```

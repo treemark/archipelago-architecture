@@ -1,9 +1,12 @@
 package com.archipelago.plugins.spring
 
+import com.archipelago.plugins.container.ContainerScaffoldingSupport
+import com.archipelago.plugins.dockerimage.DockerImageExtension
 import com.archipelago.plugins.publish.PublishUtils
 import org.gradle.api.JavaVersion
 import org.gradle.api.Plugin
 import org.gradle.api.Project
+import org.gradle.api.tasks.Sync
 import org.gradle.api.tasks.compile.JavaCompile
 
 /**
@@ -33,8 +36,10 @@ import org.gradle.api.tasks.compile.JavaCompile
  * <p>NOTE on publishing: spring-service modules are deployable containers, NOT
  * libraries. They do NOT apply any archipelago.publish-* plugin and have no
  * `publish` task. The `bootJar` is not published to a Maven artifact registry.
- * Container image publishing to ECR/GHCR is a separate, later task tracked
- * in the open-questions file.
+ * Container image publishing is opt-in: apply
+ * {@code archipelago.publish-container-ecr} (which applies
+ * {@code archipelago.docker-image}); the plugin then scaffolds a stock
+ * Dockerfile and stages the bootJar into {@code build/docker/app.jar}.
  */
 class SpringServicePlugin implements Plugin<Project> {
 
@@ -45,6 +50,7 @@ class SpringServicePlugin implements Plugin<Project> {
         configureSourceSets(project)
         configureDependencies(project)
         configureDockerImageName(project)
+        configureContainerPackaging(project)
     }
 
     // -------------------------------------------------------------------------
@@ -131,5 +137,31 @@ class SpringServicePlugin implements Plugin<Project> {
     private void configureDockerImageName(Project project) {
         project.ext.dockerImageName      = PublishUtils.determineDockerImageName(project)
         project.ext.localDockerImageName = PublishUtils.determineLocalDockerImageName(project)
+    }
+
+    // -------------------------------------------------------------------------
+    // Container packaging (opt-in via archipelago.docker-image)
+    // -------------------------------------------------------------------------
+
+    private void configureContainerPackaging(Project project) {
+        // Only wired when the consumer opts into image publishing. Applying
+        // docker-image unconditionally would wire assemble → dockerBuildImage
+        // on every spring-service, forcing a docker daemon on plain builds.
+        project.pluginManager.withPlugin('archipelago.docker-image') {
+            ContainerScaffoldingSupport.provisionDockerfile(project, 'spring-service')
+            ContainerScaffoldingSupport.registerScaffoldTask(project, 'spring-service')
+
+            def stageDir = ContainerScaffoldingSupport.contextDir(project)
+            project.tasks.register('stageContainerContext', Sync) {
+                group = 'docker'
+                description = 'Stages the bootJar as build/docker/app.jar for the Dockerfile COPY.'
+                from(project.tasks.named('bootJar'))
+                rename { 'app.jar' }
+                into(stageDir)
+            }
+            def dockerImage = project.extensions.getByType(DockerImageExtension)
+            dockerImage.buildContext = stageDir
+            dockerImage.dependsOn = ['stageContainerContext', 'scaffoldContainerDockerfile']
+        }
     }
 }

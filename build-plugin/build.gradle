@@ -194,6 +194,13 @@ gradlePlugin {
             id = "archipelago.docker-image"
             implementationClass = "com.archipelago.plugins.dockerimage.DockerImagePlugin"
         }
+        // Container image publishing (ECR, D39–D41): wraps
+        // `archipelago.docker-image`, verifies the account-level repository
+        // the bootstrap script owns, then tags + pushes with IMMUTABLE tags.
+        containerPublishEcrPlugin {
+            id = "archipelago.publish-container-ecr"
+            implementationClass = "com.archipelago.plugins.publish.ecr.ContainerPublishPlugin"
+        }
         // Library publishing plugins (GitHub Packages). Each module applies
         // AT MOST ONE of these — Java OR Node, mirroring the spring-lib /
         // react-lib split. Future publish plugins for other registries

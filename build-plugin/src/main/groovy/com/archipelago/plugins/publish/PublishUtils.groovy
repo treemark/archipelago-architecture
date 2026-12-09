@@ -129,24 +129,24 @@ class PublishUtils {
     }
 
     /**
-     * ECR repository name: island/module
+     * ECR repository name: the Gradle project path with the root project name
+     * dropped (D40) — `:examples:pacific-atoll:atoll-spring-service` becomes
+     * `examples/pacific-atoll/atoll-spring-service`.
+     *
+     * Repositories are account-level and shared by every environment (D39), so
+     * the name carries no island, env or branch segment: those live in the image
+     * tag. The root project name is the framework itself, not the application.
+     * `scripts/lib/ecr-repos.txt` creates exactly these names, and ECR cannot
+     * rename a repository, so this string is a contract, not a preference.
      */
     static String determineEcrRepoName(Project p) {
-        def parts = getArtifactParts(p)
-        return parts.join('/')
-    }
-    
-    /**
-     * Get artifact parts from hierarchy.
-     */
-    private static List<String> getArtifactParts(Project p) {
-        def parts = []
-        def current = p
-        while (current != null) {
-            parts.add(0, current.name)
-            current = current.parent
+        def segments = p.path.tokenize(':')
+        if (segments.isEmpty()) {
+            throw new GradleException(
+                "The root project (${p.path}) has no ECR repository name. Name repositories after the " +
+                "Gradle project that ships the image (D40) — see scripts/lib/ecr-repos.txt.")
         }
-        return parts
+        return segments.join('/')
     }
 
     /**

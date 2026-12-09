@@ -20,6 +20,8 @@ package com.archipelago.plugins.dockerimage
  *       passed as {@code --build-arg <entry>}.</li>
  *   <li>{@code skip} — defaults to {@code false}; mirrored from
  *       {@code -Parchipelago.docker.skip=true} in {@code afterEvaluate}.</li>
+ *   <li>{@code dependsOn} — defaults to {@code []}; task names wired onto
+ *       {@code dockerBuildImage} in {@code afterEvaluate}.</li>
  * </ul>
  */
 class DockerImageExtension {
@@ -29,6 +31,12 @@ class DockerImageExtension {
     File buildContext
     List<String> buildArgs = []
     boolean skip = false
+    /**
+     * Task names {@code dockerBuildImage} should depend on (in addition to
+     * the consumer's own {@code assemble} wiring). Lets a tier plugin declare
+     * "stage the payload first" without hand-writing task wiring.
+     */
+    List<String> dependsOn = []
 
     /** Resolved image reference, e.g. {@code local/foo:0.0.1-main-SNAPSHOT}. */
     String resolveImageRef() {

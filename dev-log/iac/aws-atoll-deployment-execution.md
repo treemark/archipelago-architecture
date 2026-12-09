@@ -38,7 +38,9 @@ four flags `true`, `get-bucket-location` → `us-east-2`.
 `PULUMI_CONFIG_PASSPHRASE` plus
 `pulumi login "s3://archipelago-pulumi-state-273397486240?region=us-east-2&profile=ArchipelagoAdmin"`.
 The DNS half of the old M0 defers to the M3 bootstrap (`hostedZone.create=true`
-→ NS delegation at GoDaddy → `delegated=true`).
+→ NS delegation at GoDaddy → `delegated=true`). *(Superseded: MP8 pre-created the
+zone, so D38 pins `create=false` + `delegated=true`; MP6 is done and the duplicate
+zone was deleted 2026-12-08.)*
 
 **OQ1 answered (D29):** plugin ids are `archipelago.pulumi-lib` (library) and
 `archipelago.pulumi-stack` (lifecycle), with `archipelago.pulumi` kept as a
@@ -321,13 +323,114 @@ task graph, S3 state backend, KMS secrets provider, D37 restore, an idempotent
 second `up`, `destroy` and `stack rm`, all verified against account
 `273397486240`.
 
+## MP8 — apex zone pre-created by hand (2026-12-03 21:47 EDT)
+
+Rather than wait for M3's platform stack, the zone was created directly with
+`aws route53 create-hosted-zone` — the alternative MP8 already allowed under
+D25. **D38** now pins the platform to `hostedZone.create=false` +
+`hostedZone.delegated=true`: it looks the zone up by name and never owns it, so
+`pulumiDestroy` cannot delete it and M3's three-step bootstrap collapses to one
+up (both wildcard certs issue in that first update).
+
+- Zone `Z0892798WLNH7DIJRVPH` (`archipelago-architecture.com.`, STANDARD, 2 record
+  sets: SOA + NS), caller reference `archipelago-1796352423`; tags
+  `archipelago:platform=archipelago-platform-dev`, `archipelago:domain=apex`,
+  `archipelago:managed-by=manual-bootstrap`.
+- Delegation set: `ns-786.awsdns-34.net`, `ns-1627.awsdns-11.co.uk`,
+  `ns-1343.awsdns-39.org`, `ns-53.awsdns-06.com`.
+- Gotcha: tagging uses `--resource-type hostedzone`; `hosted-zone` fails with
+  `InvalidInput: Invalid resource type`. The `--hosted-zone-config` shorthand
+  also rejects a comment containing `:` — pass JSON instead.
+
+**Blocker found right after creation.** GoDaddy already publishes a *different*
+AWS set — `ns-1531.awsdns-63.org`, `ns-1929.awsdns-49.co.uk`,
+`ns-926.awsdns-51.net`, `ns-25.awsdns-03.com` — identically from 8.8.8.8 and
+1.1.1.1. Those servers answer authoritatively (`dig SOA … @ns-1531.awsdns-63.org`
+→ `ns-25.awsdns-03.com. awsdns-hostmaster.amazon.com. 1 …`, self-naming NS set),
+so a second live Route53 zone for this apex exists **outside** account
+`273397486240` — our hosted-zone list was empty before this session. Our zone is
+therefore not the authority, and ACM DNS validation here cannot succeed until the
+registrar lists our four nameservers. Recorded as the MP9 blocker in
+`dev-log/iac/aws-manual-prerequisites.md`.
+
+Nothing else was created: no ACM certificates, no record sets, and no Pulumi
+stack was touched.
+
+## MP9 — delegation verified; duplicate zone found (2026-12-03 21:57 EST)
+
+The operator repointed GoDaddy at MP8's delegation set; verified within minutes:
+
+- `dig +short NS archipelago-architecture.com` → `ns-786.awsdns-34.net`,
+  `ns-1627.awsdns-11.co.uk`, `ns-1343.awsdns-39.org`, `ns-53.awsdns-06.com` from
+  both 8.8.8.8 and 1.1.1.1, and **authoritatively from the `.com` TLD**
+  (`dig +norecurse @a.gtld-servers.net`, same four, TTL 172800). Apex SOA is now
+  `ns-786.awsdns-34.net. awsdns-hostmaster.amazon.com. 1 …`; apex A is NODATA
+  (expected — `app.<domain>` arrives with M4); no DS at the TLD ⇒ DNSSEC off.
+- **Corrected inference:** the old set was not a foreign account. It belonged to
+  `Z0574402E4MVK4P9SLYC` — an untagged, empty (NS+SOA) **duplicate of the same
+  name in this account**, caller reference `archipelago-1796349765`, i.e. a manual
+  run of the same `create-hosted-zone` command ~44 min before MP8's, whose
+  nameservers had been pasted into GoDaddy.
+- Consequence for M3: `list-hosted-zones-by-name` now returns **two** zones, so
+  the platform's `create=false` by-name lookup is ambiguous until
+  `Z0574402E4MVK4P9SLYC` is deleted (empty and unreferenced — deletion needs the
+  operator's go-ahead since the plugin never deletes zones).
+
+## Duplicate zone deleted (2026-12-08 16:56 EST)
+
+Operator approved removing `Z0574402E4MVK4P9SLYC` (the untagged duplicate from
+MP9). Read-only checks first: `list-hosted-zones-by-name` returned exactly two
+zones (duplicate caller ref `archipelago-1796349765`, keeper
+`Z0892798WLNH7DIJRVPH` / `archipelago-1796352423`); the duplicate held NS+SOA
+only, delegating `ns-25/ns-926/ns-1531/ns-1929` — the old, wrong set; and the live
+delegation was proven to be the keeper's four both at 8.8.8.8 and at the `.com`
+TLD (`dig +norecurse … @a.gtld-servers.net` → `ns-53/ns-786/ns-1627/ns-1343`).
+
+`aws route53 delete-hosted-zone --id Z0574402E4MVK4P9SLYC` →
+`/change/C0527537QPQ82YWRZCW5` (`PENDING`). Verified after: the by-name lookup
+returns **one** zone (the keeper, 2 records) and `get-hosted-zone` on the old id
+raises `NoSuchHostedZone`. D38's `create=false` lookup is therefore unambiguous and
+M3 is unblocked on the DNS side. No records, certificates or Pulumi stacks touched.
+
+## M2 — ECR publish path (2026-12-08)
+
+Executed end-to-end against account `273397486240`. Decisions and the full session
+narrative are in `dev-log/iac/m2-ecr-publish.md` (D39–D41).
+
+- Repositories `examples/pacific-atoll/atoll-spring-service` and
+  `examples/seashell-island/spring-service` created by
+  `./scripts/aws-bootstrap.sh --yes --skip-state --skip-zone` (new step 5), both
+  `IMMUTABLE` + `scanOnPush=true`; the second run reports `exists` for both.
+- Pushes: atoll `…:feature-IaC-0954b706` (`sha256:a9f2d35…`), seashell
+  `…:feature-IaC-0954b706` (`sha256:c1acefb…`); re-running the atoll publish is a
+  logged immutability no-op, and a missing repository fails with the script
+  command in the message.
+- Runtime: `docker run -p 8090:8090 <atoll ref>` + `curl localhost:8090/api/auth/me`
+  → `401` — the image boots and the auth gate answers.
+- Deviation from §7.1: `bootJar { archiveFileName = 'app.jar' }` +
+  `COPY build/libs/app.jar` instead of a `*.jar` glob, which stale version-scoped
+  jars in `build/libs` also match. **Superseded in rev 18** (D42/D43): tiers now
+  scaffold the Dockerfile and stage the bootJar into a single-file
+  `build/docker/` context — no jar rename, no glob — see
+  `m2-ecr-container-staging.md`.
+- ECR lists untagged manifests beside the tagged image (BuildKit provenance
+  attestations on `docker push`). Harmless; no lifecycle policy exists yet (D41
+  postponed it).
+
 ## Recommended next steps
 
 - Answer the last transport question: `pulumiRefresh -Pstack=dev` (read-only in
   the account) and confirm it renders over gRPC too.
-- M2 — the ECR publish path (`archipelago.docker-image`,
+- M2 is **done** — see the section above. The image reference quoted below predates
+  D40: the repository is `examples/pacific-atoll/atoll-spring-service`, with no
+  `archipelago-architecture/` prefix.
+- M2 follow-up (rev 18) landed the tier-scaffolded Dockerfile + staged
+  `build/docker/` context (D42–D45); see `m2-ecr-container-staging.md`. The ECR
+  re-publish immutability no-op under the staged context remains to be
+  re-confirmed (needs the operator's AWS profile).
+- ~~M2 — the ECR publish path (`archipelago.docker-image`,
   `archipelago.publish-container-ecr`, the two Dockerfiles); the bean already
-  resolves `…dkr.ecr.us-east-2.amazonaws.com/archipelago-architecture/…:feature-IaC-5715407f`.
+  resolves `…dkr.ecr.us-east-2.amazonaws.com/archipelago-architecture/…:feature-IaC-5715407f`.~~
 - Revisit the gRPC channel noise in its own session: either bump pulumi-java once
   upstream closes the channels, or route
   `io.grpc.internal.ManagedChannelOrphanWrapper` to `FINE` in `PulumiRunner`
@@ -339,7 +442,8 @@ second `up`, `destroy` and `stack rm`, all verified against account
 - MP12 (second account): D37 means the settings file regenerates there from *that*
   account's checkpoint instead of carrying this account's key — prove it in the
   rehearsal.
-- M3 bootstrap: zone → MP9 delegation → `delegated=true` → both certificates.
+- M3 bootstrap (D38): the zone exists and the MP9 duplicate is deleted (2026-12-08),
+  so **one** up with `create=false` + `delegated=true` issues both certificates.
 
 ## Change log
 
@@ -423,4 +527,14 @@ second `up`, `destroy` and `stack rm`, all verified against account
 | `dev-log/iac/aws-atoll-deployment-execution.md` | 2026-12-03 18:26 | New "M1 closed out" section: `pulumiDestroy` (`2 delete`, 6 s) + `pulumiStackRm` (`removed stack pulumi-smoke/mark`) verified, post-state (no `smoke-*` buckets, `dev resources=0`, KMS provider intact), destroy confirmed to run over gRPC; Summary pointer says M1 is closed; next steps move to refresh + M2. |
 | `dev-log/iac/aws-atoll-deployment-plan.md` | 2026-12-03 18:26 | M1 marked done with the real-backend verification; change log rev 12. |
 | `dev-log/iac/README.md` | 2026-12-03 18:26 | Chronology bullet: M1 closed (destroy + stack rm verified, gRPC destroy). |
+| `dev-log/iac/aws-manual-prerequisites.md` | 2026-12-03 21:55 | MP8 recorded as done by hand (zone, delegation set, tag gotcha, D38); MP9 rewritten as **blocked** (foreign delegation set answers SOA); MP10 status; MP6 reconciled; next steps reordered. |
+| `dev-log/iac/aws-atoll-deployment-execution.md` | 2026-12-03 21:55 | New "MP8 — apex zone pre-created by hand" section: zone id, delegation set, CLI gotchas, and the foreign-delegation-set blocker; M3 next step restated for D38. |
+| `dev-log/iac/aws-atoll-deployment-plan.md` | 2026-12-03 21:55 | Rev 13 — D38 decision row (zone pre-created, `create=false` + `delegated=true`, M3 = one up) plus the MP9 blocker note. |
+| `dev-log/iac/README.md` | 2026-12-03 21:55 | Chronology bullet for MP8/D38 and the MP9 blocker. |
+| `dev-log/iac/aws-atoll-deployment-execution.md` | 2026-12-03 21:57 | New "MP9 — delegation verified; duplicate zone found" section: TLD-level NS/SOA proof, corrected inference (same-account duplicate `Z0574402E4MVK4P9SLYC`), and the by-name-lookup consequence for M3. |
+| `dev-log/iac/aws-manual-prerequisites.md` | 2026-12-03 21:57 | MP9 → done/verified; MP8 duplicate note; MP10 NS half done; next steps reorder. |
+| `dev-log/iac/aws-atoll-deployment-plan.md` | 2026-12-03 21:57 | Rev 14 — D38 correction + duplicate-zone action. |
+| `dev-log/iac/README.md` | 2026-12-03 21:57 | Chronology bullet: MP9 verified, duplicate zone to delete before M3. |
+| `dev-log/iac/aws-atoll-deployment-execution.md` | 2026-12-08 16:56 | New "Duplicate zone deleted" section (pre-checks, delete change id `C0527537QPQ82YWRZCW5`, post-verification) + M3 next-step bullet updated. |
+| `dev-log/iac/README.md` | 2026-12-08 16:56 | Chronology bullet: duplicate zone `Z0574402E4MVK4P9SLYC` deleted; D38 lookup unambiguous. |
 

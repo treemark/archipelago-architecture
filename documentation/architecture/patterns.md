@@ -31,10 +31,10 @@ This means plugin changes are picked up automatically on the next build — no `
 |-----------|--------|
 | `archipelago.island` | Island aggregator — coordinates builds across all submodules |
 | `archipelago.react-lib` | Shared React component library conventions. Applies `archipelago.publish-github-packages-npm`. |
-| `archipelago.react-container` | React Docker container build and packaging. Applies `archipelago.publish-github-packages-npm` (container-image publish is a separate, later task). |
+| `archipelago.react-container` | React SPA container build and packaging. Applies `archipelago.publish-github-packages-npm`; container-image publish is opt-in via `archipelago.publish-container-ecr`. |
 | `archipelago.spring-lib` | Shared Spring library conventions. Applies `archipelago.publish-github-packages-maven`. |
-| `archipelago.spring-container` | Spring Docker container build and packaging *(aspirational — not yet implemented)* |
-| `archipelago.spring-service` | Deployable Spring Boot BFF/service. **No publish plugin** — service is a container, not a library. |
+| `archipelago.spring-container` | *(aspirational — superseded: `archipelago.spring-service` now owns container packaging, opt-in via `archipelago.publish-container-ecr`)* |
+| `archipelago.spring-service` | Deployable Spring Boot BFF/service. **No library publish plugin** — applying `archipelago.publish-container-ecr` scaffolds a Dockerfile + stages the bootJar. |
 | `archipelago.pulumi-lib` | Shared Pulumi library conventions *(aspirational — `atoll-pulumi-lib` currently reuses `archipelago.pulumi`)* |
 | `archipelago.pulumi` | Pulumi IaC stack lifecycle (deploy, destroy, update). Applies `archipelago.publish-github-packages-maven`. |
 | `archipelago.scaffold` | Root-level scaffolding tasks for generating new islands |
@@ -125,12 +125,43 @@ No island module — including `core` — has a compile or runtime dependency on
 Every library tier module (`spring-lib`, `react-lib`, `react-container`, `pulumi`) applies exactly one publish plugin to publish its artifact to a registry. Currently GitHub Packages is the only supported registry; the plugin IDs are scoped to that registry (`archipelago.publish-github-packages-*`). Adding support for Maven Central, npmjs, or a private Artifactory is a matter of adding a new plugin in `build-plugin/src/main/groovy/com/archipelago/plugins/publish/<registry>/` and applying it from a tier plugin (or from a future `archipelago.publish-<registry>-<format>` plugin ID).
 
 Two design rules govern the publish plugins:
-1. **No tier module applies more than one publish plugin.** A Java-only library applies `archipelago.publish-github-packages-maven`; a Node-only library applies `archipelago.publish-github-packages-npm`. The `archipelago.spring-service` and `archipelago.react-container` (as a container image) apply **no** publish plugin because they produce no library artifact.
+1. **No tier module applies more than one *library* publish plugin.** A Java-only library applies `archipelago.publish-github-packages-maven`; a Node-only library applies `archipelago.publish-github-packages-npm`. `archipelago.spring-service` applies none (it produces no library artifact); `archipelago.react-container` publishes its npm library and may *additionally* containerize — container-image publishing is a distinct category (`archipelago.publish-container-ecr`) applied on top of, not instead of, the library publish (see "Container Image Publishing").
 2. **No URLs, scopes, or credentials are hardcoded in plugin source.** Everything is read from `archipelago.publish.github-packages.*` Gradle properties. Consumers override the values in their own `gradle.properties`.
 
 A third rule binds the published content, not just the publishing mechanism: **the consumer-isolation principle** (see [`fundamentals.md`](fundamentals.md) §"Functional Organization") requires that a library under `core/` does not reference any concrete instantiation in `examples/` from its shipped artifacts. The dependency direction between `core/` and `examples/` is one-way at the build level; the reference surface must respect that direction at the content level too.
 
 See [`build-plugin/README.md`](../../build-plugin/README.md) §"Library Publishing Plugins" for the full property reference and commands.
+
+## Container Image Publishing
+
+Deployable images (the two BFFs, and optionally any `react-container`) publish
+to **ECR**, not to a library registry: `archipelago.publish-container-ecr`.
+The plugin is **runtime-agnostic** — it does not know whether the image is a JVM
+jar, a Vite bundle or a future Python/Node payload; what the image contains is
+the tier's job (D42/D43). Six rules:
+
+1. **Repositories are account-level, one per image** (D39). They are created by
+   `scripts/aws-bootstrap.sh` from `scripts/lib/ecr-repos.txt` — not by a Pulumi
+   stack (they outlive every stack, and the publish has to happen before the first
+   `pulumi up`) and not by the publish task, which only verifies.
+2. **The repository name is the Gradle project path with the root project dropped**
+   (D40): `examples/pacific-atoll/atoll-spring-service`. Island, environment and
+   branch live in the tag, because every environment pulls the same image.
+3. **Tags are `IMMUTABLE`** (D41): re-publishing an existing tag is a no-op, so a
+   pinned tag can never change under a running deploy.
+4. **Tiers scaffold the Dockerfile** (D42): `spring-service` and `react-container`
+   auto-provision a stock Dockerfile (+ `nginx.conf` for react) when
+   `archipelago.docker-image` is applied; `scaffoldContainerDockerfile
+   -Poverwrite=true` regenerates.
+5. **Staged context, one fixed name** (D43): `stageContainerContext` syncs the
+   payload into `build/docker/` (`app.jar` / `dist/`) and `dockerImage.buildContext`
+   points there — no `build/libs` glob, no `node_modules` in the context.
+6. **The image declares no port** (D45): the Java image has no `EXPOSE`; the app
+   binds `application.yml`'s `server.port` (overridable by `SERVER_PORT`), and
+   nginx listens on 80.
+
+See [`build-plugin/README.md`](../../build-plugin/README.md) §"Container Image
+Publishing (ECR)" for the tasks and properties.
 
 ## Convention Over Configuration
 

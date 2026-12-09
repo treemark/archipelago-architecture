@@ -122,3 +122,46 @@ AWS first; GCP/Azure are extension points only.
   do). Left in the account: the legacy `archipelago-pulumi-state-273397486240`
   bucket and an orphan `mark.json.bak` in the dev state bucket. Next: M2 (ECR
   publish) after a `pulumiRefresh` transport check.
+- **MP8 done ahead of M3** (2026-12-03 21:47). Manual `aws route53
+  create-hosted-zone` → zone `Z0892798WLNH7DIJRVPH`, tagged
+  `archipelago:platform=archipelago-platform-dev`; **D38** pins the platform to
+  `hostedZone.create=false` + `delegated=true` (one M3 up issues both certs).
+  **Blocked at MP9:** GoDaddy publishes a *different* AWS delegation set
+  (`ns-1531/1929/926/25.awsdns-*`) that answers SOA with a self-naming NS set, so
+  a second live zone exists outside this account; the registrar must be repointed
+  at MP8's four and that foreign zone retired.
+- **MP9 verified** (2026-12-03 21:57 EST). GoDaddy now serves MP8's four from
+  8.8.8.8, 1.1.1.1 and the `.com` TLD; the apex SOA comes from `ns-786`, no DS is
+  published (DNSSEC off), and apex A is NODATA until M4. The earlier set belonged
+  to an untagged **duplicate zone in this account** (`Z0574402E4MVK4P9SLYC`,
+  caller ref `archipelago-1796349765`) — delete it before M3, or the
+  `create=false` by-name lookup is ambiguous.
+- **Duplicate zone deleted** (2026-12-08 16:56 EST). Read-only checks proved the
+  live delegation was the keeper's four (8.8.8.8 and the `.com` TLD), then
+  `aws route53 delete-hosted-zone --id Z0574402E4MVK4P9SLYC` →
+  `/change/C0527537QPQ82YWRZCW5`. The by-name lookup now returns exactly one zone
+  and `get-hosted-zone` on the old id raises `NoSuchHostedZone`, so D38's
+  `create=false` lookup is unambiguous and **M3 is unblocked on the DNS side**.
+- `aws-atoll-deployment-plan.md` — **rev 15** (2026-12-08 16:56). Stale-text repair
+  after D38: header status (M0–M1 executed), §8 M0 item 5, §8 M3 (one up, not the
+  three-step `create=true` bootstrap) and its verify block, §5.7.3 `create=false`
+  pin, §11 items 1–3. No decision change.
+- **M1.5 — bootstrap scripts, done** (2026-12-08, plan rev 16). `scripts/aws-bootstrap.sh`
+  + `scripts/dev-setup.sh` automate the non-Pulumi half of M0: the state backend stays
+  delegated to `pulumiBootstrapState` (D36), the apex zone is reused-or-created with a
+  **hard stop on two same-named zones** and an idempotent tag upsert (D38), and the
+  delegation, legacy-bucket and MP10 checks are read-only. Wired into
+  `scripts/README.md`, the root `README.md`, `documentation/development/setup.md` and
+  every matching MP in `aws-manual-prerequisites.md`. Session log:
+  `aws-bootstrap-scripts.md`.
+- **M2 — ECR publish path.** `archipelago.publish-container-ecr` (D39–D41): repo
+  name = Gradle project path minus the root project, `IMMUTABLE` tags, verify-only
+  ensure task; repositories created by a new step 5 in `scripts/aws-bootstrap.sh`
+  from `scripts/lib/ecr-repos.txt`. Two Dockerfiles + both BFFs wired; both images
+  pushed and run. Session log: `m2-ecr-publish.md`.
+- **M2 follow-up — container scaffolding + staged contexts** (rev 18, D42–D45).
+  `ContainerScaffoldingSupport` scaffolds a stock Dockerfile (+ `nginx.conf` for
+  react) and each tier stages the payload into a single-file `build/docker/`
+  context, so `publish-container-ecr` is source-agnostic and the `archiveFileName`
+  rename / `build/libs` glob is gone. Session log: `m2-ecr-container-staging.md`.
+

@@ -154,6 +154,35 @@ class PublishUtilsTest {
         )
     }
 
+    // ── ECR repository name (D40) ──────────────────────────────────
+
+    @Test
+    void ecrRepoName_dropsRootProjectName() {
+        def root = ProjectBuilder.builder().withName('archipelago-architecture').build()
+        def examples = ProjectBuilder.builder().withParent(root).withName('examples').build()
+        def island = ProjectBuilder.builder().withParent(examples).withName('pacific-atoll').build()
+        def service = ProjectBuilder.builder().withParent(island).withName('atoll-spring-service').build()
+        // Account-level repositories (D39) carry no root-project, island, env or
+        // branch segment — those live in the image tag. The name is the Gradle
+        // project path with the root project dropped, which is exactly what
+        // scripts/lib/ecr-repos.txt creates.
+        assertEquals('examples/pacific-atoll/atoll-spring-service',
+            PublishUtils.determineEcrRepoName(service))
+        assertEquals('examples', PublishUtils.determineEcrRepoName(examples))
+    }
+
+    @Test
+    void ecrRepoName_rootProjectThrows() {
+        def root = ProjectBuilder.builder().withName('archipelago-architecture').build()
+        try {
+            PublishUtils.determineEcrRepoName(root)
+            fail('Expected GradleException: the root project ships no image (D40)')
+        } catch (GradleException e) {
+            assertTrue("Expected a message about the root project but got: ${e.message}",
+                e.message.contains('root project'))
+        }
+    }
+
     // ── Override precedence ────────────────────────────────────────
 
     @Test
