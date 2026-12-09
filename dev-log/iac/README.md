@@ -164,4 +164,9 @@ AWS first; GCP/Azure are extension points only.
   react) and each tier stages the payload into a single-file `build/docker/`
   context, so `publish-container-ecr` is source-agnostic and the `archiveFileName`
   rename / `build/libs` glob is gone. Session log: `m2-ecr-container-staging.md`.
+- **M2 accepted — closed** (2026-12-08 21:22 EST). The operator re-ran the
+  publish path against the staged `build/docker/` contexts and signed off:
+  tag-immutable re-pushes stay a logged no-op, both images boot. Nothing on the
+  ECR path is left unverified. The untagged-manifest lifecycle policy stays
+  postponed (D41) and moves to **M8**. Next: **M3** (platform stack).
 

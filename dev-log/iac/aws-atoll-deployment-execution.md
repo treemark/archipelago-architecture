@@ -417,6 +417,18 @@ narrative are in `dev-log/iac/m2-ecr-publish.md` (D39–D41).
   attestations on `docker push`). Harmless; no lifecycle policy exists yet (D41
   postponed it).
 
+## M2 accepted — ECR path closed (2026-12-08 21:22 EST)
+
+The operator ran the publish path against the rev-18 staged `build/docker/`
+contexts and is satisfied: tag-immutable re-pushes stay a logged no-op and both
+images boot. **M2 is closed** — the rev-18 "re-confirm under the staged context"
+item is resolved, so nothing on the ECR path is left unverified.
+
+Operator decision (2026-12-08): the untagged-manifest lifecycle policy stays
+postponed (D41) and moves to **M8** (orchestration); `scripts/README.md`'s
+"nothing here deletes a repository or an image" promise therefore stands
+unchanged. The plan's D41 row picks up this addendum in its next revision.
+
 ## Recommended next steps
 
 - Answer the last transport question: `pulumiRefresh -Pstack=dev` (read-only in
@@ -425,9 +437,10 @@ narrative are in `dev-log/iac/m2-ecr-publish.md` (D39–D41).
   D40: the repository is `examples/pacific-atoll/atoll-spring-service`, with no
   `archipelago-architecture/` prefix.
 - M2 follow-up (rev 18) landed the tier-scaffolded Dockerfile + staged
-  `build/docker/` context (D42–D45); see `m2-ecr-container-staging.md`. The ECR
-  re-publish immutability no-op under the staged context remains to be
-  re-confirmed (needs the operator's AWS profile).
+  `build/docker/` context (D42–D45); see `m2-ecr-container-staging.md`. The
+  staged-context re-publish was re-confirmed by the operator (2026-12-08) and
+  **M2 is accepted** — see "M2 accepted" above. The D41 lifecycle policy is
+  deferred to M8.
 - ~~M2 — the ECR publish path (`archipelago.docker-image`,
   `archipelago.publish-container-ecr`, the two Dockerfiles); the bean already
   resolves `…dkr.ecr.us-east-2.amazonaws.com/archipelago-architecture/…:feature-IaC-5715407f`.~~
@@ -537,4 +550,7 @@ narrative are in `dev-log/iac/m2-ecr-publish.md` (D39–D41).
 | `dev-log/iac/README.md` | 2026-12-03 21:57 | Chronology bullet: MP9 verified, duplicate zone to delete before M3. |
 | `dev-log/iac/aws-atoll-deployment-execution.md` | 2026-12-08 16:56 | New "Duplicate zone deleted" section (pre-checks, delete change id `C0527537QPQ82YWRZCW5`, post-verification) + M3 next-step bullet updated. |
 | `dev-log/iac/README.md` | 2026-12-08 16:56 | Chronology bullet: duplicate zone `Z0574402E4MVK4P9SLYC` deleted; D38 lookup unambiguous. |
+| `dev-log/iac/aws-atoll-deployment-execution.md` | 2026-12-08 21:22 EST | New "M2 accepted — ECR path closed" section (staged-context re-publish re-confirmed by the operator; D41 lifecycle policy deferred to M8) + M2 next-step bullet updated. |
+| `dev-log/iac/m2-ecr-container-staging.md` | 2026-12-08 21:22 EST | Operator-acceptance section replaces the open re-confirm item; M2 follow-up closed, D41 deferred to M8. |
+| `dev-log/iac/README.md` | 2026-12-08 21:22 EST | Chronology bullet: M2 accepted and closed; ECR lifecycle policy deferred to M8. |
 

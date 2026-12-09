@@ -39,12 +39,16 @@ Doc sweep complete: plan rev 18 (D42–D45 + §4.6/§7.1/§8 + change log),
 deviation superseded, `build-plugin/README.md` (ECR section + scaffold knobs),
 `patterns.md` (six rules incl. D42–D45), `atoll-open-questions.md` §11 resolved.
 
+## Operator acceptance (2026-12-08 21:22 EST)
+
+The operator ran the publish path against the staged `build/docker/` contexts and
+confirmed it behaves as designed (tag-immutable re-push stays a logged no-op).
+The M2 ECR path is **accepted**; no further code changes.
+
 ## Recommended next steps
 
-- Re-confirm the ECR re-publish immutability no-op under the staged context:
-  `./gradlew :examples:pacific-atoll:atoll-spring-service:dockerPublishImage
-  -Parchipelago.aws.profile=<p>` — a real account write, so requires the
-  operator's AWS profile and was not run here.
+- None for M2. The untagged-manifest lifecycle policy stays postponed (D41) and
+  is deferred to **M8** by operator decision (2026-12-08).
 
 ## Change log
 
@@ -62,3 +66,4 @@ deviation superseded, `build-plugin/README.md` (ECR section + scaffold knobs),
 | `examples/pacific-atoll/atoll-spring-service/Dockerfile` | 2026-12-08 20:30 | Scaffolded shape; no EXPOSE |
 | `examples/seashell-island/spring-service/build.gradle` | 2026-12-08 20:30 | Drop archiveFileName + hand-wired dockerBuildImage |
 | `examples/seashell-island/spring-service/Dockerfile` | 2026-12-08 20:30 | Scaffolded shape; no EXPOSE |
+| `dev-log/iac/m2-ecr-container-staging.md` | 2026-12-08 21:22 EST | Operator acceptance recorded: staged-context publish confirmed; ECR path accepted; lifecycle policy (D41) deferred to M8 |
