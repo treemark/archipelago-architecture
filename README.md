@@ -181,6 +181,7 @@ drill down.
 |----------|-------------|
 | [`documentation/README.md`](documentation/README.md) | Documentation overview and navigation. |
 | [`documentation/architecture/fundamentals.md`](documentation/architecture/fundamentals.md) | The archipelago metaphor, framework values, module types, glossary. |
+| [`documentation/architecture/deployment-levels.md`](documentation/architecture/deployment-levels.md) | Account → environment → stack: what each level owns, which tool owns it, naming, DNS, identity, accepted role-sharing risk. |
 | [`documentation/architecture/overview.md`](documentation/architecture/overview.md) | High-level system architecture and technology stack. |
 | [`documentation/architecture/patterns.md`](documentation/architecture/patterns.md) | Gradle plugin architecture, multi-module layout, naming, publishing. |
 | [`documentation/architecture/archipelago-frontend-architecture.md`](documentation/architecture/archipelago-frontend-architecture.md) | Frontend decisions: iframe-mount seam, BFF-manifest registry, slim-frontend rule, version independence. |

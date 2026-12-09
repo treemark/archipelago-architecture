@@ -11,6 +11,7 @@ This directory contains architecture and design documentation for the Archipelag
 | File | Description |
 |------|-------------|
 | [fundamentals.md](fundamentals.md) | Core architectural principles, archipelago pattern, module types |
+| [deployment-levels.md](deployment-levels.md) | Account → environment → stack: ownership per level, the bash/Pulumi boundary, naming, DNS hierarchy, identity ladder |
 | [overview.md](overview.md) | High-level system architecture, component relationships, technology stack |
 | [patterns.md](patterns.md) | Architectural patterns and design patterns employed in the project |
 | [archipelago-frontend-architecture.md](archipelago-frontend-architecture.md) | Frontend architecture decisions: iframe-mount atoll/island coupling, BFF-manifest-driven island registry, slim-frontend rule. *(Rewritten 2026-10-19; predecessor Module Federation content archived as a Status/history sidebar — see Session O [`dev-log/atoll/pacific-atoll-session-O-documentation-cleanup.md`](../../dev-log/atoll/pacific-atoll-session-O-documentation-cleanup.md).)* |

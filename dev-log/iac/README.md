@@ -169,4 +169,15 @@ AWS first; GCP/Azure are extension points only.
   tag-immutable re-pushes stay a logged no-op, both images boot. Nothing on the
   ECR path is left unverified. The untagged-manifest lifecycle policy stays
   postponed (D41) and moves to **M8**. Next: **M3** (platform stack).
+- **Rev 19 — account → environment → stack** (2026-12-09, plan + docs). The middle
+  tier is renamed: **environment**, not "platform" (D46); `core/pulumi/environment{,/aws}`
+  with `EnvironmentFactory.create(PulumiGradleBean)` and one stack per env (`archipelago-environment/<env>`,
+  D47); task roles instantiated per (env, owner) from an account-level template, so
+  atoll/island stacks own no IAM (D48, accepted risk R22); three-level DNS
+  `<domain>` → `<atoll>.<env>.<domain>` → `*.<atoll>.<env>.<domain>` with an
+  `atoll.dnsSubdomain` override and per-atoll certs (D49, answers OQ8); a `DnsLabel`
+  sanitizer for free-form stack names (D50); `vpcCidr`/`natCount` spec fields and the
+  dev cost floor (D51). New page `documentation/architecture/deployment-levels.md`;
+  M3 renamed and now ends with a timed destroy-verify. Session log:
+  `m3-environment-stack.md`.
 
