@@ -283,11 +283,24 @@ Re-up verify: VPC `vpc-03b567bd9e6fb44b1` / `10.42.0.0/16`; subnets
 `/archipelago/dev` = `dev`; new KMS key ARNs in the outputs (expected on
 re-create).
 
+**Rev 20 planning pass (2026-12-14).** The M4+ plan now makes the environment
+name mandatory for atoll and island stacks and wires them to their environment:
+`pulumi { requireEnvironment = true }` (D52), `archipelago.environment` required
+and cross-checked while `archipelago.environment.stack` is deleted (D53), and the
+island → atoll reference as `archipelago.atoll.stack` (D54). Consequence here:
+`EnvironmentOutputs` gains an `env` output — an output-only change.
+
 ## Recommended next steps
 
-- **M3 done.** Next: the atoll stack (M4) consumes the environment exports (`vpcId`,
-  `availabilityZones`, `publicRouteTableId`, `natGatewayIds`, `reservedCidrs`,
-  `taskRoleArn`, `hostedZoneId`) and owns its subnets, sub-zone, certs and role.
+- **M3 done.** Next: the atoll stack (M4) consumes the environment exports (`env`,
+  `vpcId`, `availabilityZones`, `publicRouteTableId`, `natGatewayIds`,
+  `reservedCidrs`, `taskRoleArn`, `hostedZoneId`) and owns its subnets, sub-zone,
+  certs and role.
+- **Rev 20 precondition (D53):** add the `env` output to `EnvironmentOutputs` + the
+  environment program; one `pulumiUp -Pstack=dev` must report `1 output updated`
+  and no resource change. Then M4 step 1 (`requireEnvironment` in `build-plugin`).
+- Atoll and island stacks must be run with `-Penv=<env>`; there is no default
+  (D52). `archipelago.environment.stack` no longer exists (D53).
 - Afterwards: the widened ignore (`examples/**/Pulumi.*.yaml` + negation for the
   template), if not already covered.
 
@@ -369,6 +382,7 @@ re-create).
 | `dev-log/iac/aws-atoll-deployment-plan.md` | 2026-12-14 13:33 | M3 verify: `pulumi whoami --verbose` shows the S3 backend. |
 | `dev-log/iac/README.md` | 2026-12-14 13:33 | Chronology entry for the Step 5 config fix. |
 | `build-plugin/src/main/groovy/com/archipelago/plugins/pulumi/PulumiEventFormatter.groovy` | 2026-12-14 15:23 | `summarySeen` flag + `sawSummary()`. |
+| `dev-log/iac/README.md` | 2026-12-14 15:38 | Step 6 chronology: destroy/re-up timings + M3 complete. |
 | `build-plugin/src/main/groovy/com/archipelago/plugins/pulumi/PulumiRunner.groovy` | 2026-12-14 15:23 | `up()` recovers from pulumi-java's post-up non-string output parse error (summary seen + Gson cause) by re-reading outputs via `pulumi stack output --json`; `isOutputParseFailure`, `displayOutputs`, `asDisplayOutputs`; `printOutputs` takes display strings. |
 | `build-plugin/src/test/groovy/com/archipelago/plugins/pulumi/PulumiEventFormatterTest.groovy` | 2026-12-14 15:23 | Summary-event case for `sawSummary()`. |
 | `build-plugin/src/test/groovy/com/archipelago/plugins/pulumi/PulumiRunnerTest.groovy` | 2026-12-14 15:23 | New: 4 cases (masking/JSON rendering, blank JSON, Gson cause chain, unrelated failure). |
@@ -377,3 +391,7 @@ re-create).
 | `dev-log/iac/README.md` | 2026-12-14 15:23 | Chronology entry for the Step 6 first up. |
 | `dev-log/iac/m3-environment-stack.md` | 2026-12-14 15:38 | Step 6 timed destroy (99s) + re-up (130s) results, re-up verify, next steps → M3 done. |
 | `dev-log/iac/README.md` | 2026-12-14 15:38 | Step 6 chronology: destroy/re-up timings + M3 complete. |
+| `dev-log/iac/aws-atoll-deployment-plan.md` | 2026-12-14 | Rev 20 — D52–D54 (mandatory env, derived + asserted references), plus incidental M3-status / §6.2 / §6.5 / M7 fixes. |
+| `dev-log/iac/README.md` | 2026-12-14 | Chronology bullet for rev 20. |
+| `dev-log/iac/m3-environment-stack.md` | 2026-12-14 | Rev-20 summary note, next-steps bullets (the `env` export precondition), change-log rows. |
+

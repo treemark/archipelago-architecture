@@ -245,4 +245,13 @@ AWS first; GCP/Azure are extension points only.
   green; M3 §8 verify block passes. Timed `pulumiDestroy` (19 deleted, 99s engine /
   1m56s wall) followed by a re-up (19 created, 130s engine / 2m26s wall) proves
   re-provisioning — **M3 complete**. Session log: `m3-environment-stack.md`.
+- **Rev 20 of the plan — the env name is a required input** (2026-12-14). Atoll and
+  island stacks get `pulumi { requireEnvironment = true }` (D52: no `dev` default,
+  throw from the task action); `archipelago.environment` is required and
+  cross-checked against `-Penv`, `archipelago.environment.stack` is deleted and
+  the reference derives as `archipelago-environment/<env>` (D53); the island →
+  atoll reference moves to `archipelago.atoll.stack` with `environment`/`atollId`
+  assertions (D54). Incidental: §6.2/§6.5 SSM paths gained the `<env>` segment,
+  M7's "stacks own IAM" wording aligned with D48, header M3 status.
+  Session log: `m3-environment-stack.md`.
 
