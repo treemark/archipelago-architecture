@@ -15,8 +15,8 @@ shared vocabulary for the IaC plan, the module READMEs and the plugins.
 | Level | One per | Owns | Tool |
 |---|---|---|---|
 | **Account** | AWS account | IAM role *templates*, ECR repositories, the apex hosted zone, the Pulumi state backend + its state KMS key, the operator SSO profile | `scripts/aws-bootstrap.sh` + manual console work |
-| **Environment** | (account, env) | DNS sub-zones + delegation + certificates, VPC + NAT + per-stack subnet slices, ECS cluster, the runtime KMS key pair, the SSM root, one task role per (env, owner) | a bootstrap step outside Pulumi, then **one** Pulumi stack `archipelago-environment/<env>` |
-| **Stack** | one deployment | edge, SPA bucket, services, data, service-specific config — everything that changes on a normal deploy | Pulumi: one atoll stack plus N island stacks sharing one identity |
+| **Environment** | (account, env) | VPC + NAT + IGW, the ECS cluster, the runtime KMS key pair, the SSM root, one runtime task role, the apex-zone lookup | a bootstrap step outside Pulumi, then **one** Pulumi stack `archipelago-environment/<env>` |
+| **Stack** | one deployment | its own subnets, DNS sub-zone + certificates, edge, SPA bucket, services, data, service-specific config — everything that changes on a normal deploy | Pulumi: one atoll stack plus N island stacks sharing one identity |
 
 `dev`, `qa` and `uat` share the lower account; `prod` lives in its own
 account. The account level is therefore the only place where the
@@ -81,13 +81,14 @@ Three levels, each owned by the level above the name it introduces:
 
 ```
 <domain>                          account     apex zone, delegated once (registrar → NS)
-└── <atoll>.<env>.<domain>        environment delegated sub-zone, one per atoll per env
+└── <atoll>.<env>.<domain>        stack       delegated sub-zone, one per atoll per env (created by the atoll, NS record in the apex)
     └── *.<atoll>.<env>.<domain>  stack       wildcard cert + concrete A/AAAA records
 ```
 
 - Certificates are per atoll per environment (`*.<atoll>.<env>.<domain>`),
   so a new atoll costs one validation round-trip and a broken atoll cannot
-  invalidate a sibling's certificate.
+  invalidate a sibling's certificate. The atoll stack creates the sub-zone and
+  both certs, reading `hostedZoneId` from the environment.
 - `atoll.dnsSubdomain` overrides the atoll segment; **empty** omits it, so
   `prod` can serve `<stack>.<env>.<domain>` without an atoll label.
 - `prod` creates records with `CREATE`, never `UPSERT`: a label collision
@@ -100,18 +101,17 @@ IAM is a three-step ladder, one step per level:
 | Level | Object | Lifetime |
 |---|---|---|
 | Account | role *template* (trust policy only, no permissions) | manual / bootstrap, create-only |
-| Environment | role *instance* per (env, owner), permissions scoped to `/archipelago/<env>/…` and the runtime keys | as long as the environment |
-| Stack | nothing — it *reads* `taskRoleArns.<owner>` from the environment exports | n/a |
+| Environment | one role *instance* `archipelago-<env>-task`, permissions scoped to `/archipelago/<env>/*` and the runtime keys | as long as the environment |
+| Stack | nothing — it *reads* `taskRoleArn` from the environment exports | n/a |
 
-Sub-stacks therefore create no IAM resource at all, which is what lets an
+Stacks therefore create no IAM resource at all, which is what lets an
 island deploy without touching account-level permissions.
 
-**Accepted risk:** because role instances are keyed by (env, owner) and not
-by stack, two stacks in one environment belonging to the same owner share a
-role. Intra-environment isolation between those stacks is a convention, not
-an IAM boundary. The escalation path — per-stack roles with an
-environment-level permission boundary — is deliberately out of scope until a
-real multi-tenant case appears.
+**Accepted risk:** every service in an environment shares one role, so any task
+can read any other task's config/secrets at runtime. Intra-environment
+isolation between stacks is a convention, not an IAM boundary. The escalation
+path — per-stack roles with an environment-level permission boundary — is
+deliberately out of scope until a real multi-tenant case appears.
 
 ## Environment profiles and the dev cost floor
 

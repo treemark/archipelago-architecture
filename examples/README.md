@@ -47,6 +47,13 @@ the "here's what it looks like in context" half.
 graph) and applies `archipelago.pulumi-stack` instead of `archipelago.island`.
 See its `README.md`.
 
+`examples/environment-stack/` is the second deployment-tier example: the thin
+environment stack program (M3). It reads the environment spec from
+`Pulumi.<env>.yaml`, resolves the `EnvironmentFactory` by `bean.cloud()`, and
+exports the environment outputs. Named `environment-stack` (flat, like
+`pulumi-smoke`) rather than `environment/pulumi` because those directory names
+collide with `core:pulumi:environment` / `core:pulumi` (see `settings.gradle`).
+
 `examples/pacific-atoll/` and `examples/seashell-island/` are the exception in the
 other direction: their `spring-service` modules apply
 `archipelago.publish-container-ecr` to publish a container image to ECR (M2 of the

@@ -48,6 +48,8 @@ include("core:react:authentication")
 include("core:react:authentication:google")
 
 include("core:pulumi")
+include("core:pulumi:environment")
+include("core:pulumi:environment:aws")
 
 // Examples: standalone reference islands (one per example, no production shared
 // infrastructure). Each example is self-contained and demonstrates a slice of the
@@ -65,6 +67,17 @@ include("examples:hello:spring-service")
 // tier. Not an island: no react-ui, no spring-service. It proves in-process
 // bean injection, the event formatter and the task graph (dev-log/iac/).
 include("examples:pulumi-smoke")
+
+// examples:environment-stack — the environment stack program (§4.10). Reads the
+// environment spec from Pulumi.<env>.yaml, resolves the EnvironmentFactory by
+// bean.cloud(), and exports the environment outputs (M3).
+//
+// Named `environment-stack` (flat, like examples:pulumi-smoke) rather than
+// `examples/environment/pulumi` because the directory names `environment` and
+// `pulumi` would collide with core:pulumi:environment and core:pulumi (same
+// group:name → Gradle substitutes one project for the other during
+// maven-publish-based dependency resolution).
+include("examples:environment-stack")
 
 // Concrete atoll — pacific-atoll. The reference atoll that
 // hosts islands (initially: seashell-island). Session 1

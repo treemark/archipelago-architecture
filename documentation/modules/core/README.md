@@ -2,116 +2,72 @@
 
 **Parent:** [modules/](../README.md)
 
-**Type:** Foundational Island
+**Type:** Foundational Island (aggregator of library tiers)
 
 ## Summary
 
-The core module is the **foundational island** providing shared libraries and infrastructure definitions for all other islands. It does not deploy containers but defines the patterns and base configurations.
+`core/` is the framework's shared island: the libraries every other island
+depends on. `core/build.gradle` applies `archipelago.island`, so this directory
+is the aggregator — all the code lives in the tier subprojects.
 
-## Island Structure
+Nothing here is deployable and nothing here creates cloud resources. Per
+[`deployment-levels.md`](../../architecture/deployment-levels.md), `core/README.md`
+declares `Level: none`; the environment-level Pulumi *libraries* land under
+`core/pulumi/environment/` (M3) while the stack that consumes them owns the
+resources.
 
-```
-core/
-├── react-lib/               # Shared React components, OpenAPI specs
-├── spring-lib/              # Shared Spring configurations, base versions
-└── pulumi/                  # Shared VPC, messaging, Pulumi patterns
-```
-
-Core island defines:
-- Base framework versions (Spring, React, Pulumi)
-- Shared library patterns for all tiers
-- Cross-cutting concerns across all modules
-
-## Module Structure (Current Implementation)
+## Structure
 
 ```
 core/
-├── build.gradle                    # Module build configuration
-├── src/
-│   ├── main/
-│   │   ├── kotlin/                 # Kotlin source code
-│   │   │   └── com/archipelago/core/
-│   │   │       └── ArchipelagoCoreApplication.kt
-│   │   ├── java/                  # Java source code
-│   │   │   └── com/archipelago/core/
-│   │   │       └── ArchipelagoJavaController.java
-│   │   └── resources/
-│   │       └── application.yml    # Application configuration
-│   └── test/                      # Test sources
-│       ├── kotlin/
-│       │   └── com/archipelago/core/
-│       │       └── ArchipelagoCoreApplicationTests.kt
-│       └── java/
-│           └── com/archipelago/core/
-│               └── ArchipelagoJavaControllerTest.java
+├── build.gradle     # archipelago.island — aggregator, no sources
+├── react/           # lib, atoll, routing, form, authentication, pagination
+├── spring/          # base contracts, jpa, web, form, authentication, atoll,
+│                    # pagination, logger, monitor, mockdata
+└── pulumi/          # PulumiProject + PulumiGradleBean (the plugin's contract)
 ```
 
-## Key Components
+Each subproject owns its own `README.md`; those files are the source of truth for
+its purpose and its dependency rules.
 
-### ArchipelagoCoreApplication.kt
+## What core owns
 
-Main Spring Boot application entry point. Handles:
-- Application startup
-- Component scanning
-- Auto-configuration
+| Area | Owning subproject | Examples |
+|------|-------------------|----------|
+| React components, routing, forms, auth UI | `core:react:*` | `core:react:atoll` (`IslandMountProps`, `AtollIslandsRouter`) |
+| Spring base contracts | `core:spring` | `Versioned`, `SpringLib` |
+| JPA / web / form / auth persistence | `core:spring:jpa`, `:web`, `:form`, `:authentication` | `ArchipelagoEntity`, form service + optimistic locking |
+| Atoll-shaped BFF plumbing | `core:spring:atoll` | `IslandDescriptor`, `GET /api/atoll/remotes` |
+| Pulumi program contract | `core:pulumi` | `PulumiProject`, `PulumiGradleBean` |
 
-### ArchipelagoJavaController.java
+Framework versions (Spring Boot, React, Pulumi, JUnit) are pinned in
+`gradle.properties` and applied by the `archipelago.*` plugins in `build-plugin/`;
+core modules carry no version literals of their own.
 
-REST API controller providing:
-- HTTP endpoint definitions
-- Request/response handling
-- Integration with core services
+## Dependency rules
 
-### application.yml
+- **Downward only.** `examples/<island>` may depend on `core/`; `core/` never
+  depends on an island, and no tier reaches across languages.
+- **Libraries only.** A `pulumiUp` runs from an island's `pulumi/` module, never
+  from `core/`.
+- **One publish plugin per library**, applied through the tier plugin
+  (`archipelago.react-lib`, `archipelago.spring-lib`, `archipelago.pulumi-lib`).
 
-Application configuration including:
-- Server settings
-- Spring profiles
-- Custom application properties
-
-## Building the Core Module
+## Building
 
 ```bash
-# Build only core module
-./gradlew :core:build
-
-# Run tests only
-./gradlew :core:test
-
-# Run application
-./gradlew :core:bootRun
+./gradlew :core:build                       # aggregator + every subproject
+./gradlew :core:spring:jpa:test             # one subproject's tests
+./gradlew :core:react:atoll:packReactLib    # a React tier's dist tarball
 ```
 
-## Shared Infrastructure
+There is no `:core:bootRun` and no core application: this tier ships no
+executable.
 
-### Messaging
-- Kafka configuration and base topics
-- Event schemas
-- Consumer/producer patterns
+## See also
 
-### Networking
-- VPC definitions
-- Security group patterns
-- Cross-island communication setup
-
-### Framework Versions
-Core defines the canonical versions for:
-- Spring Boot
-- React
-- Pulumi
-- Other shared dependencies
-
-## Dependencies
-
-Key dependencies for the core module:
-- Spring Framework
-- Java Standard Library
-- JUnit 5
-- Pulumi (Java API)
-
-## Usage
-
-Other islands include `core` as a dependency and inherit shared infrastructure:
-```groovy
-implementation project(':core')
-```
+- [`core/README.md`](../../../core/README.md) — the same map, next to the code.
+- [`build-plugin/README.md`](../../../build-plugin/README.md) — tier plugins and publish
+  conventions.
+- [`pulumi-smoke` example](../../../examples/pulumi-smoke/README.md) — the first
+  consumer of the `core:pulumi` contract.

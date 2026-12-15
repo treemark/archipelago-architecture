@@ -28,8 +28,8 @@ no `spring-service`. It exists to exercise the *deployment* tier.
 | File | Purpose |
 |------|---------|
 | `build.gradle` | Applies `archipelago.pulumi-stack`, pins `com.pulumi:aws` (7.x), sets `pulumi { className/stack/cloud }`. |
-| `Pulumi.dev.yaml` | Generated, **not committed** (D37): names the KMS secrets provider for this account. Restored automatically from the stack checkpoint when missing; `Pulumi.TEMPLATE.yaml` is the committed fallback for stack config. |
-| `Pulumi.TEMPLATE.yaml` | Committed fallback: stack config (`aws:region`) only, no identity. Read by `PulumiRunner.applyStackConfig` when the per-stack file is absent. |
+| `Pulumi.dev.yaml` | Generated, **not committed** (D37): names the KMS secrets provider for this account. Restored automatically from the stack checkpoint when missing; `Pulumi.TEMPLATE.yaml` supplies the stack config. |
+| `Pulumi.TEMPLATE.yaml` | Committed baseline: stack config (`aws:region`) only, no identity. `PulumiRunner.applyStackConfig` merges it with the per-stack file — per-stack values win, template-only keys survive (so a D37-restored file, which carries no `config:` block, never hides the spec). Bare keys are qualified with the project name, and nested objects (e.g. `network: {vpcCidr: …}`) are written as JSON strings so `Config.requireObject` can read them. |
 | `src/main/java/com/archipelago/examples/pulumismoke/SmokeStack.java` | The program: logs the bean's facts, creates one S3 bucket named `smoke-<stack>-<suffix>` (`suffix` = first 8 hex of `sha256(accountId:stack)`, so the name survives a commit), exports its name. |
 
 ## Running it

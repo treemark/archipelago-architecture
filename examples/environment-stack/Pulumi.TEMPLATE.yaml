@@ -1,0 +1,18 @@
+# Tracked, account-agnostic environment spec for every stack of this project.
+# Structured config (§4.10, §7.3): the `network` object plus the `domain` /
+# `hostedZoneName` scalars. The per-machine Pulumi.<stack>.yaml (secrets provider
+# only, D37) is merged over this by PulumiRunner.applyStackConfig.
+#
+# The environment is atoll-agnostic (D46/D49): no atoll, island or stack is
+# named here. Per-atoll subnets, sub-zones, certificates and roles live in the
+# atoll stack's own config.
+#
+# `hostedZone.create` is pinned false by D38: the apex zone was pre-created
+# (MP8), so AwsEnvironment only looks it up by name.
+config:
+  network:
+    vpcCidr: 10.42.0.0/16
+    azCount: 2
+    natCount: 1
+  domain: archipelago-architecture.com
+  hostedZoneName: archipelago-architecture.com

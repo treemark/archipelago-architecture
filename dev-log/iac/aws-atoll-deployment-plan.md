@@ -115,7 +115,7 @@ every AZ".
 | D19 | Runtime config SPI | `core/spring/configuration` (aggregator: SPI + Spring attach) + `core/spring/configuration/<provider>` impls; AWS first (SSM Parameter Store + Secrets Manager) (§6) |
 | D20 | Config namespace | `/archipelago/<atoll-id>/<stack>/<island-id>/<spring.property.key>` — written by Pulumi, read by the SPI, `/` → `.` mapped onto real Spring keys so no app code changes (§6.2) |
 | D21 | Secrets mechanism split | Container env secrets stay in the ECS task definition `secrets` block; SSM carries Spring-shaped config; the SPI's `SecretSource` is only for values Spring must resolve in place (§6.7) |
-| D22 | Environment stack (**renamed by D46**) | Third tier: one **environment** stack per (account, env) owns VPC + NAT, ECS cluster, the KMS key pair, the DNS sub-zones + certificates, the SSM root and the per-(env, owner) task roles. Each stack's CIDR slice is declared there; the atoll **re-exports** environment values so islands still read only the atoll (§5.1, §5.7) |
+| D22 | Environment stack (**renamed by D46**) | Third tier: one **environment** stack per (account, env) owns VPC + IGW + NAT, the ECS cluster, the KMS key pair, the SSM root and one runtime task role. It is **atoll-agnostic** — no atoll, island or stack is named there; each atoll carves its own subnets inside the shared VPC and the atoll **re-exports** environment values so islands still read only the atoll (§5.1, §5.7) |
 | D23 | Environment as a core library (**renamed by D47**) | `core/pulumi/environment` (specs + `Environment`/`EnvironmentFactory` via `ServiceLoader`) + `core/pulumi/environment/<provider>`; `examples/environment/pulumi` is a thin program, not the implementation (§4.10) |
 | D24 | Multiple atolls per account | Atoll *identity* = `archipelago.atoll.id` (drives the SSM namespace and every AWS name); atoll *instance* = the stack name, which is free-form (D50). N atolls or N versions share one environment stack and differ only in `Pulumi.<stack>.yaml` (§5.7.4) |
 | D25 | Zone lifecycle | The environment owns the zone **declaration**: look it up by name, create only when `hostedZone.create=true` (`protect: true`, exports `hostedZoneNameServers`), and issue certificates only once `hostedZone.delegated=true`. Registrar NS delegation stays manual (runbook MP9) |
@@ -139,10 +139,10 @@ every AZ".
 | D43 | Staged image context, one fixed name | Each tier registers `stageContainerContext` (a `Sync` into `build/docker/`) and points `dockerImage.buildContext` at it; the Dockerfile COPYs one fixed name (`app.jar` / `dist/`). Kills the `build/libs` jar-glob and the `archiveFileName` rename, and keeps `node_modules` out of a react context |
 | D44 | One image per Gradle module | A single `repo`/`tag`/`dockerImage` per project. A second image (e.g. a worker beside an API) is a second module — the granularity `pulumi-stack`/ECS already assume. A `containerPublish { images { … } }` map is deferred until a real multi-image consumer exists |
 | D45 | Port ownership: the image declares none | The Java Dockerfile has no `EXPOSE`; the app binds `application.yml`'s `server.port` (overridable by `SERVER_PORT`), so the container, `bootRun`, the IDE `.run` config, the Vite proxy and `dev-proxy` all agree by default. nginx listens on 80 (its own fixed convention). Production injects `containerPort`/`SERVER_PORT` from the stack (M4); local side-by-side is host-port mapping |
-| D46 | Deployment levels: account → environment → stack | **"Platform" is renamed "environment"** (D22/D23 amended). *Account*: role templates, ECR repos, apex zone, state backend — create-only, outside Pulumi. *Environment* `(account, env)`: DNS sub-zones + certs, VPC + NAT + per-stack slices, cluster, runtime KMS pair, SSM root `/archipelago/<env>`, one task role per (env, owner). *Stack*: one atoll assembly (atoll + N islands) sharing identity. Canonical vocabulary: `documentation/architecture/deployment-levels.md` |
+| D46 | Deployment levels: account → environment → stack | **"Platform" is renamed "environment"** (D22/D23 amended). *Account*: role templates, ECR repos, apex zone, state backend — create-only, outside Pulumi. *Environment* `(account, env)`: VPC + IGW + NAT, cluster, runtime KMS pair, SSM root `/archipelago/<env>`, one task role — atoll-agnostic. *Stack*: one atoll assembly (atoll + N islands) sharing identity, owning its own subnets, sub-zone, certs and roles. Canonical vocabulary: `documentation/architecture/deployment-levels.md` |
 | D47 | `Platform*` → `Environment*` in code | `core/pulumi/environment{,/aws}`, `EnvironmentSpec`/`Environment`/`EnvironmentFactory`, `examples/environment/pulumi`, project `archipelago-environment` with **one stack per env** (`archipelago-environment/<env>`). The factory is `String id(); Environment create(PulumiGradleBean bean)` — the program JVM never sees a Gradle `Project`, and the bean already carries `stack` and `environment` separately |
-| D48 | Task roles are environment-scoped; stacks own no IAM | The account holds a role *template* (trust policy only, no permissions); the environment stack instantiates it per (env, owner) as `archipelago-<env>-<owner>-task`, scoped to `/archipelago/<env>/…` + `kms:Decrypt` on the runtime keys, and exports `taskRoleArns.<owner>`. Atoll and island stacks create **no** IAM resource. Intra-env sharing is accepted risk R22 |
-| D49 | Three-level DNS, per-atoll certificates | `<domain>` (account) → `<atoll>.<env>.<domain>` delegated sub-zone (environment) → `*.<atoll>.<env>.<domain>` cert + records (stack). Hostname `<stack>.<atoll-or-omit>.<env>.<domain>`; `atoll.dnsSubdomain` overrides the atoll segment and **empty omits it** (prod drops the label). Answers OQ8 for per-atoll certs; prod records use `CREATE`, so a label collision fails the deploy |
+| D48 | Task roles are environment-scoped; stacks own no IAM | The account holds a role *template* (trust policy only, no permissions); the environment stack instantiates it once as `archipelago-<env>-task`, scoped to `/archipelago/<env>/*` + `kms:Decrypt` on the runtime keys, and exports a single `taskRoleArn`. Atoll and island stacks create **no** IAM resource. Intra-env sharing of one role is accepted risk R22 |
+| D49 | Three-level DNS, per-atoll certificates | `<domain>` (account) → `<atoll>.<env>.<domain>` delegated sub-zone (created by the atoll, NS record in the apex) → `*.<atoll>.<env>.<domain>` cert + records (stack). Hostname `<stack>.<atoll-or-omit>.<env>.<domain>`; `atoll.dnsSubdomain` overrides the atoll segment and **empty omits it** (prod drops the label). Answers OQ8 for per-atoll certs; prod records use `CREATE`, so a label collision fails the deploy |
 | D50 | Stack names are free-form; `DnsLabel` sanitizer | A branch, an RC or an operator's name becomes the stack name, so a program-side sanitizer maps it to `[a-z0-9-]{1,63}` (leading alphanumeric) and asserts the result in `pulumiPreview`. `-Pstack` stays byte-exact — nothing silently rewrites the operator's input. Only precedent in the repo: `PublishUtils.sanitizeBranch` |
 | D51 | `vpcCidr`/`natCount` are spec fields; dev cost floor | Slices are validated against `network.vpcCidr`; `network.natCount` is 1 in dev/qa (~$16/mo) and 2 in prod (~$33/mo). Every dev stack carries a ~$30–40/mo floor (ALB + CloudFront + island RDS), so a documented `spa-only` profile is the cheap path rather than an undocumented accident |
 
@@ -672,18 +672,18 @@ parent, provider as a sibling):
 
 ```
 core/pulumi/environment/                   (archipelago.pulumi-lib)
-  EnvironmentSpec.java    # record: region, vpcCidr, azCount, natCount, slices, domain, env, owners
-  NetworkOutputs.java     # vpcId, public/private subnet ids per slice, azs
-  IdentityOutputs.java    # taskRoleArns: owner → role arn
-  SecretStoreSpec.java    # kms aliases, ssm root, per-owner policy template
-  EnvironmentOutputs.java # network + identity + clusterName + keyArns + zoneIds + certArns
+  EnvironmentSpec.java    # record: region, vpcCidr, azCount, natCount, domain, env
+  NetworkOutputs.java     # vpcId, vpcCidr, azs, publicRouteTableId, natGatewayIds, reservedCidrs
+  SecretStoreSpec.java    # kms aliases, ssm root, env-wide policy template
+  EnvironmentOutputs.java # network + taskRoleArn + clusterName + keyArns + zoneId + ssmRoot
+  InfraSubnets.java       # carves the reserved infra subnets from the last /24
   Environment.java        # SPI: EnvironmentOutputs provision(Context ctx, EnvironmentSpec s)
   EnvironmentFactory.java # SPI: String id(); Environment create(PulumiGradleBean bean)  (ServiceLoader)
 core/pulumi/environment/aws/               (archipelago.pulumi-lib)
   AwsEnvironment.java        # implements Environment as a ComponentResource
   AwsEnvironmentFactory.java # id() = 'aws'
   META-INF/services/com.archipelago.core.pulumi.environment.EnvironmentFactory
-examples/environment/pulumi/               (archipelago.pulumi-stack)
+examples/environment-stack/                (archipelago.pulumi-stack)
   EnvironmentStack.java   # ~10 lines: read spec, resolve factory by bean.cloud(), export
 ```
 
@@ -704,11 +704,8 @@ The spec keys are the environment's whole public surface:
 | `region` | `aws:region` (via `stackConfig`) | `us-east-2` |
 | `vpcCidr` | `network.vpcCidr` | `10.42.0.0/16` |
 | `azCount` / `natCount` | `network.azCount`, `network.natCount` | `2` / `1` (prod `2`) |
-| `slices` (atoll id → cidr) | `network.atolls.<atoll-id>.cidr` | `pacific-atoll: 10.42.0.0/20` |
-| `owners` (role ids) | `identities.owners` — a list | `pacific-atoll`, `seashell-island` |
 | `ssmRoot` | none — derived `/archipelago/<env>` | `/archipelago/dev` |
 | `domain` / `hostedZoneName` | `domain`, `hostedZoneName` (+ pinned `hostedZone.create=false`, D38) | §5.7.3 |
-| `dnsSubdomains` (atoll → label) | `network.atolls.<atoll-id>.dnsSubdomain` (default = the atoll id; empty ⇒ omit the segment) | `pacific-atoll` |
 
 Consumers declare two dependencies and nothing else:
 
@@ -761,8 +758,8 @@ The reference direction is a **chain, never a cycle**: island → atoll → envi
 Three rules keep it that way and keep the lifecycles independent (D17):
 
 1. **Re-export, never skip a tier.** The atoll exports the environment values its
-   islands need (`vpcId`, subnet lists, `clusterName`, certificate ARN, key ARNs,
-   `taskRoleArns`), so an island has exactly one `StackReference` and no island
+   islands need (`vpcId`, subnet ids, `clusterName`, certificate ARN, key ARNs,
+   `taskRoleArn`), so an island has exactly one `StackReference` and no island
    program ever names an environment stack or its outputs. Swapping the
    environment for a different provider's therefore touches atoll stacks only.
 2. **One owner per concern.** Environment: network, cluster, keys, certificates,
@@ -778,17 +775,17 @@ Three rules keep it that way and keep the lifecycles independent (D17):
 
 Environment exports (`archipelago-environment/<env>`):
 
-`vpcId`, `privateSubnetIds`, `publicSubnetIds`, `clusterName`, `kmsConfigKeyArn`,
-`kmsSecretsKeyArn`, `hostedZoneId`, `hostedZoneName`, `hostedZoneNameServers`,
-`atollZoneIds` (atoll id → sub-zone id), `wildcardCertArn`, `regionalCertArn`,
-`taskRoleArns` (owner → role ARN), `ssmRoot`.
+`vpcId`, `vpcCidr`, `availabilityZones`, `publicRouteTableId`, `natGatewayIds`,
+`reservedCidrs`, `clusterName`, `kmsConfigKeyArn`, `kmsSecretsKeyArn`,
+`hostedZoneId`, `hostedZoneName`, `taskRoleArn`, `ssmRoot`.
 
 Atoll exports (`pacific-atoll/dev`) — the islands' entire view of the world. The
-first six are **pass-throughs** of the values above; the rest are atoll-owned:
+first few are **pass-throughs** of the values above; the rest are atoll-owned:
 
-`vpcId`, `privateSubnetIds`, `clusterName`, `certificateArn`, `kmsConfigKeyArn`,
-`kmsSecretsKeyArn` (pass-through) · `httpsListenerArn`, `albSecurityGroupId`,
-`spaBucket`, `distributionDomain`, `hostedZoneId` (atoll-owned).
+`vpcId`, `privateSubnetIds`, `clusterName`, `kmsConfigKeyArn`, `kmsSecretsKeyArn`
+(pass-through) · `certificateArn`, `httpsListenerArn`, `albSecurityGroupId`,
+`spaBucket`, `distributionDomain`, `hostedZoneId` (atoll-owned — the atoll
+creates its own subnets, sub-zone and certs).
 
 Not exported by anything: an island's target group, listener rule, service,
 database and secret — the island creates those itself. Each tier exports only
@@ -798,11 +795,13 @@ what the tier below cannot safely create.
 // examples/pacific-atoll/pulumi/src/main/java/.../PacificAtollStack.java
 var env      = new StackReference("archipelago-environment/" + environment); // §7.3
 var vpcId    = env.requireOutput("vpcId").applyValue(String.class::cast);
-var subnets  = env.requireOutput("privateSubnetIds").applyValue(List.class::cast);
+var azs      = env.requireOutput("availabilityZones").applyValue(List.class::cast);
+var publicRt = env.requireOutput("publicRouteTableId").applyValue(String.class::cast);
+var natIds   = env.requireOutput("natGatewayIds").applyValue(List.class::cast);
 var cluster  = env.requireOutput("clusterName").applyValue(String.class::cast);
-var certArn  = env.requireOutput("wildcardCertArn").applyValue(String.class::cast);
-var taskRole = env.requireOutput("taskRoleArns").applyValue(Map.class::cast); // owner → arn
-// … then export the pass-throughs the islands need:
+var taskRole = env.requireOutput("taskRoleArn").applyValue(String.class::cast);
+var zoneId   = env.requireOutput("hostedZoneId").applyValue(String.class::cast);
+// … then create the atoll's own subnets, sub-zone, certs and export pass-throughs:
 
 // examples/seashell-island/pulumi/src/main/java/.../SeashellIslandStack.java
 var atoll = new StackReference("pacific-atoll/dev");   // exactly one reference
@@ -822,31 +821,32 @@ need no code change.
 | Resource | Setting (dev) | Notes |
 |----------|---------------|-------|
 | VPC | `network.vpcCidr` (`10.42.0.0/16`), `network.azCount` AZs (`us-east-2a/2b`) | one per **(account, env)**, never per atoll (D46) |
-| Subnets | carved per stack slice from `network.atolls.<id>.cidr` | a `/20` slice → 2 private + 2 public `/22`s, tagged `archipelago:env=<env>` + `archipelago:atoll=<id>`; `network.azCount` decides the count |
+| Subnets | one reserved infra public subnet per AZ, carved from the last `/24` of `network.vpcCidr` | hosts the NAT gateways; exported as `reservedCidrs` so atolls avoid them. Atolls carve their own app subnets inside the VPC |
 | NAT | `network.natCount` gateways — 1 in dev/qa, 2 in prod | a spec field (D51) because it is the biggest dev lever (~$16 vs ~$33/mo); a shared NAT is why stacks stop paying for egress twice |
 | ECS cluster | `archipelago-<env>` | Container Insights off (dev); atoll and island stacks both schedule into it |
 | KMS | `alias/archipelago/<env>-config` (SSM SecureString) + `-secrets` (Secrets Manager) | key policy delegates via `kms:ViaService` for `ssm`/`secretsmanager` in this account, so a role created **later** can decrypt without editing the key (R16) |
-| IAM | one task role per (env, owner) from the account template — `archipelago-<env>-<owner>-task` | D48: permissions scoped to `/archipelago/<env>/…` + the runtime keys; exported as `taskRoleArns` |
-| Route53 | apex zone looked up by name (D38) + one delegated sub-zone per atoll `<atoll>.<env>.<domain>` | the sub-zone is created once, here; stacks only add records (D49) |
-| ACM | per atoll: `*.<atoll>.<env>.<domain>` in **`us-east-1`** (CloudFront) and **`us-east-2`** (ALB) | D49 answers OQ8 in favour of per-atoll certs; the CloudFront cert cannot live outside `us-east-1` (D26, R18) |
+| IAM | one runtime task role from the account template — `archipelago-<env>-task` | D48: permissions scoped to `/archipelago/<env>/*` + the runtime keys; exported as `taskRoleArn` |
+| Route53 | apex zone looked up by name (D38) | exported as `hostedZoneId`; the atoll creates its own sub-zone `<atoll>.<env>.<domain>` and NS record in the apex (D49) |
+| ACM | none | the atoll creates `*.<atoll>.<env>.<domain>` in **`us-east-1`** (CloudFront) and **`us-east-2`** (ALB) (D26, D49) |
 | SSM root | `/archipelago/<env>` (a marker parameter) | the namespace root from §6.2; the environment owns the root, each stack writes only its own subtree |
 | CloudWatch | `/archipelago/<env>` log group | Flow Logs off in dev (`network.flowLogs=false`) |
 
-No atoll-level resource lives here: no ALB, no CloudFront, no bucket, no service.
+No atoll-level resource lives here: no subnet slice, no sub-zone, no cert, no
+ALB, no CloudFront, no bucket, no service.
 
 #### 5.2.2 Atoll stack (`pacific-atoll`)
 
 | Resource | Setting (dev) | Notes |
 |----------|---------------|-------|
 | ALB | internet-facing, HTTPS only | SG ingress 443 **only from the CloudFront origin-facing managed prefix list**; plus a mandatory custom header check (`X-Archipelago-Origin`) in the listener rules' conditions |
-| ACM | none — uses the environment's per-atoll `wildcardCertArn` | one cert per atoll per env (D49, answers OQ8) |
-| Route53 | `<stack>.<atoll-or-omit>.<env>.<domain>` A/AAAA alias → CloudFront | record only, inside the environment's sub-zone (D49); prod uses `CREATE`, so a collision fails the deploy |
+| ACM | `*.<atoll>.<env>.<domain>` in `us-east-1` (CloudFront) + `us-east-2` (ALB), DNS-validated in the atoll's sub-zone | the atoll creates both certs (D26, D49, answers OQ8) |
+| Route53 | `<stack>.<atoll-or-omit>.<env>.<domain>` A/AAAA alias → CloudFront + the delegated sub-zone `<atoll>.<env>.<domain>` and its NS record in the apex | the atoll creates its own sub-zone + records, reading `hostedZoneId` from the environment (D49); prod uses `CREATE`, so a collision fails the deploy |
 | CloudFront | one distribution; default behavior + per-island behaviors generated from the `islands` map (D18) — six for seashell (§5.3) | `redirect-to-https`, IPv6, HTTP/2+3, access logging to a dedicated log bucket |
 | S3 | one bucket `spa-<account>-<atoll-id>-<stack>` | private, BPA on, SSE-S3, no public access; CloudFront OAC only. Atoll objects at the root, island objects under `<pathPrefix>/` (D17) |
 | CloudFront Function | `spa-router` | viewer-request, §5.4 |
-| ECS service (atoll BFF) | 0.25 vCPU / 0.5 GB, 1 task, port 8090, on the **environment** cluster with `taskRoleArns.<atoll-id>` | health check `GET /api/auth/me` → expect 401 (proves the app is up without a token). No IAM resource is created here (D48) |
+| ECS service (atoll BFF) | 0.25 vCPU / 0.5 GB, 1 task, port 8090, on the **environment** cluster with the shared `taskRoleArn` | health check `GET /api/auth/me` → expect 401 (proves the app is up without a token). No IAM resource is created here (D48) |
 | RDS (island stack) | `db.t4g.micro`, 20 GB gp3, single-AZ, `postgres 16` | deletion protection **off** in dev, `dev` skip-final-snapshot; prod flips both |
-| SSM parameters | `/archipelago/<env>/<atoll-id>/<stack>/…` | the runtime config namespace from §6.2; atoll writes its own keys, each island writes its own subtree, and each (env, owner) role can only read its own prefix |
+| SSM parameters | `/archipelago/<env>/<atoll-id>/<stack>/…` | the runtime config namespace from §6.2; atoll writes its own keys, each island writes its own subtree, and the shared environment role can read the whole `/archipelago/<env>` prefix |
 | Secrets Manager | `seashell-island/<stack>/db` (managed, island stack) | DB URL assembled in the island stack from the RDS endpoint; consumed via the task definition `secrets` block (D21), not the SPI |
 
 ### 5.3 CloudFront behaviors — a 1:1 map of `nginx.conf`
@@ -962,8 +962,8 @@ stack name, and its own state:
 
 | Project | Owns | Reads | Destroyable alone |
 |---|---|---|---|
-| `archipelago-environment/<env>` | VPC, the subnet slice of every atoll, NAT, ECS cluster, KMS config + secrets CMKs, DNS sub-zone + certs per atoll, SSM root, task roles per (env, owner), environment log group | — | only after every atoll (so every island) is destroyed |
-| `pacific-atoll` | ALB + its SGs, listeners, CloudFront + function, Route53 record, SPA bucket, atoll TG + service, log groups, atoll SSM subtree | environment: `vpcId`, subnets, `clusterName`, `wildcardCertArn`, key ARNs, `hostedZoneId`/`atollZoneIds`, `taskRoleArns` | only after every island is destroyed |
+| `archipelago-environment/<env>` | VPC + IGW + NAT, ECS cluster, KMS config + secrets CMKs, SSM root, one task role, environment log group | — | only after every atoll (so every island) is destroyed |
+| `pacific-atoll` | its own subnets + route tables, its delegated sub-zone + certs, ALB + SGs, listeners, CloudFront + function, Route53 record, SPA bucket, atoll TG + service, log groups, atoll SSM subtree | environment: `vpcId`, `availabilityZones`, `publicRouteTableId`, `natGatewayIds`, `reservedCidrs`, `clusterName`, `taskRoleArn`, key ARNs, `hostedZoneId` | only after every island is destroyed |
 | each island | TG, listener rule, ECS task def + service, SG ingress rule, RDS + SG, secret, log group, SPA objects under `<pathPrefix>/`, its SSM subtree | **only** the atoll (`StackReference`), which re-exports the environment values | always |
 
 That direction is the design: each tier **reads upward and writes downward** — an
@@ -972,13 +972,13 @@ rule, an S3 prefix, an SG rule); an atoll reads environment outputs and writes t
 edge. Nothing reads a lower tier's output, so there is no cycle and first-time
 creation has one order (environment, atoll, islands). The atoll re-export is what
 keeps the island tier ignorant of the environment tier (§5.1). No row creates IAM:
-the task role is read from `taskRoleArns` (D48).
+the task role is read from `taskRoleArn` (D48).
 
 | Scenario | Command | Notes |
 |---|---|---|
 | first deploy | aggregator (§5.6.2), or environment → atoll → island | each tier must exist first, by construction |
 | update the environment | `:examples:environment:pulumi:pulumiUp -Pstack=<env>` | atolls and islands untouched unless the change is destructive (R15) |
-| add an atoll | environment `pulumiUp` (new CIDR slice + `identities.owners` entry, additive) then that atoll's `pulumiUp` | the slice is the only environment change (§5.7.2) |
+| add an atoll | that atoll's `pulumiUp` only — no environment change | the atoll carves its own subnets, sub-zone, certs (§5.7.2) |
 | update an island | `:examples:seashell-island:pulumi:pulumiUp -Pstack=dev` | atoll and environment untouched |
 | update the atoll | `:examples:pacific-atoll:pulumi:pulumiUp -Pstack=dev` | islands untouched; new behaviors are additive |
 | destroy an island | `:examples:seashell-island:pulumi:pulumiDestroy` | TG, rule, RDS, objects removed; siblings, atoll and environment unaffected |
@@ -1029,33 +1029,30 @@ tasks.register('pulumiDestroyAll') {
 
 `atolls` and `islands` are the two lists a human maintains. `islands` is the same
 list the atoll stack reads from `Pulumi.<stack>.yaml` (to generate behaviors) and
-the same list the atoll BFF needs in `atoll.islands`; `atolls` must agree with the
-environment's `network.atolls` keys. M9 asserts all four agree, and fails the build
-on a mismatch.
+the same list the atoll BFF needs in `atoll.islands`. M9 asserts the islands lists
+agree, and fails the build on a mismatch.
 
-#### 5.6.3 The two residual couplings — and why they are acceptable
+#### 5.6.3 The residual coupling — and why it is acceptable
 
-There are exactly two, one per tier boundary, and both are *additive* deploys
-rather than hidden dependencies:
+There is exactly one, and it is an *additive* deploy rather than a hidden
+dependency:
 
 1. **A new island needs an atoll `pulumiUp`**, because a CloudFront distribution
    is one resource and CloudFront path patterns have no mid-path wildcard
    (`/*/api/*` is invalid), so a per-island API behavior cannot be expressed
    generically.
-2. **A new atoll needs an environment `pulumiUp`**, because its CIDR slice (and
-   therefore its subnets) is declared in the environment stack (§5.7.2). Without
-   that, an atoll would have to invent a VPC range that might collide with a
-   sibling's — the failure mode is worse than the deploy.
 
-Both keep their cost honest for the same three reasons:
+A new atoll needs **no** environment deploy: it carves its own subnets inside
+the shared VPC and creates its own sub-zone, certs and role (§5.7.2). The one
+coupling keeps its cost honest for the same three reasons:
 
 - additive only — new behaviors / new subnets, no replace, no downtime — and
-  generated from one config map (`islands`, `network.atolls`) instead of being
-  hand-edited in three places (`nginx.conf`, `application.yml`,
-  `docker-compose.yaml`) as it is today;
+  generated from one config map (`islands`) instead of being hand-edited in
+  three places (`nginx.conf`, `application.yml`, `docker-compose.yaml`) as it
+  is today;
 - **updating** an existing island, or an existing atoll, the overwhelmingly
   common operations, needs no deploy of the tier above it;
-- each is one command in the aggregator, and R15 records the environment one.
+- it is one command in the aggregator, and R15 records the environment one.
 
 Recorded, not planned, in case that ever bites: (a) serve island SPAs from the
 default behavior, since object keys already mirror URL paths
@@ -1088,11 +1085,11 @@ origins/redirect URIs change with the domain (M6's checklist).
 #### 5.7.1 Why it is its own tier
 
 An account has services that outlive any atoll and that an atoll must not own:
-the VPC, the NAT, the ECS cluster, the keys, and the certificate for the domain.
-Splitting them out buys four things that matter more than the extra stack:
+the VPC, the NAT, the ECS cluster and the keys. Splitting them out buys four
+things that matter more than the extra stack:
 
 - **one account holds many atolls and many versions of one atoll** (D24) without
-  duplicating a VPC, a NAT, a cluster or a certificate per atoll;
+  duplicating a VPC, a NAT or a cluster per atoll;
 - **blast-radius separation**: `pulumiDestroy` on an atoll can no longer take the
   network down, and an environment change is deliberately the rarest, most-reviewed
   operation in the repo (R15);
@@ -1105,47 +1102,44 @@ Splitting them out buys four things that matter more than the extra stack:
 The environment tier still contains **no stack-level resource** (§5.2.1) — the
 moment something is per-atoll it belongs in the atoll stack.
 
-#### 5.7.2 Per-atoll network slices
+#### 5.7.2 Reserved infra subnets (the environment) vs app subnets (the atoll)
 
-The environment owns the VPC and carves one slice per atoll, because that is the
-only place where a cross-atoll collision can be detected before deploy:
+The environment owns the VPC and carves only its own **reserved infra block** —
+one public subnet per AZ, cut from the last `/24` of `network.vpcCidr` — to host
+the shared NAT gateways. Everything else in the VPC is the atoll's:
 
 | Config key | dev value | Derived |
 |---|---|---|
-| `network.atolls.pacific-atoll.cidr` | `10.42.0.0/20` | 2 private + 2 public `/22` (one pair per AZ), NAT-routed |
-| `network.atolls.laguna-atoll.cidr` | `10.42.16.0/20` | same shape |
+| `network.vpcCidr` | `10.42.0.0/16` | last `/24` = `10.42.255.0/24`, carved into one `/25` per AZ |
 | `network.azCount` | `2` | `us-east-2a`, `us-east-2b` |
 
-Slices are keyed by **atoll id**, not by stack: two *versions* of pacific-atoll
-(`dev`, `v2`) share one slice and are isolated from each other by security groups,
-while a genuinely separate atoll (`laguna-atoll`) gets its own. That keeps the
-environment's atoll list as short as the number of atolls, not the number of
-deploys.
+The atoll stack reads `vpcId`, `availabilityZones`, `publicRouteTableId`,
+`natGatewayIds` and `reservedCidrs` from the environment, then carves its own
+public + private subnets (one pair per AZ) and its own route tables. A new atoll
+is therefore **additive with no environment change** — the decouple removes the
+second residual coupling (§5.6.3).
 
 Rules the implementation enforces (fail the preview, not the deploy):
 
-- slices must not overlap and must sit inside `network.vpcCidr` (`10.42.0.0/16`
-  gives 16 slices — enough for this plan and asserted in M3);
-- `network.natCount` gateways are created (1 in dev/qa, 2 in prod, D51) and every
-  private subnet routes through one of them;
-- every subnet is tagged `archipelago:env=<env>` and `archipelago:atoll=<atoll-id>`;
-  the atoll reads *its* subnet ids from the environment outputs, never "the first
-  two subnets";
+- the environment's infra block must fit inside `network.vpcCidr` (asserted in
+  M3) — `InfraSubnets.carve` fails on a VPC smaller than `/24`;
+- `network.natCount` gateways are created (1 in dev/qa, 2 in prod, D51) in the
+  infra subnets; the atoll routes its private subnets to `natGatewayIds`
+  (AZ-aligned);
+- every subnet is tagged `archipelago:env=<env>`; the atoll tags its own with
+  `archipelago:atoll=<atoll-id>` and reads *its* subnet ids back from its own
+  outputs, never "the first two subnets";
 - the atoll exports those ids unchanged to islands (§5.1.1), so an island's
   view is identical to what it would have seen if the atoll owned the VPC.
 
-#### 5.7.3 Zone, certificate, keys, config root
+#### 5.7.3 Zone, keys, config root
 
 | Export | What it is | Who uses it |
 |---|---|---|
-| `hostedZoneId` / `hostedZoneName` | the **apex** zone resolved by name — `hostedZone.create` is pinned **`false`** by D38 (MP8 created it); `protect: true` applies only on the create path (D25) | environment: creates one delegated sub-zone per atoll |
-| `hostedZoneNameServers` | the apex zone's four NS records | operator: registrar delegation, once per account (runbook MP9) |
-| `atollZoneIds` | `<atoll-id>` → `Z…` of the delegated sub-zone `<atoll>.<env>.<domain>` (created here, D49) | atoll stack: record target |
-| `wildcardCertArn` | `*.<atoll>.<env>.<domain>` in **`us-east-1`** (D26), DNS-validated in that sub-zone | atoll stack: CloudFront viewer certificate |
-| `regionalCertArn` | the same names in **`us-east-2`** (D26) | atoll stack: ALB HTTPS listener |
-| `taskRoleArns` | owner → `archipelago-<env>-<owner>-task` ARN (D48) | atoll/island stacks: `taskRoleArn` on the task definition; no IAM created there |
-| `kmsConfigKeyArn` | CMK for SSM SecureString | atoll/island task roles (`kms:Decrypt`), §6.5 policy |
+| `hostedZoneId` / `hostedZoneName` | the **apex** zone resolved by name — `hostedZone.create` is pinned **`false`** by D38 (MP8 created it) | atoll stack: writes its sub-zone's NS record and cert validation records into the apex |
+| `kmsConfigKeyArn` | CMK for SSM SecureString | the environment's task role (`kms:Decrypt`), §6.5 policy |
 | `kmsSecretsKeyArn` | CMK for Secrets Manager | island stack's DB secret (§5.5) |
+| `taskRoleArn` | `archipelago-<env>-task` ARN (D48) | atoll/island stacks: `taskRoleArn` on the task definition; no IAM created there |
 | `ssmRoot` | `/archipelago` | every tier's `ARCHIPELAGO_CONFIGURATION_SSM_PREFIX` (§6.2) |
 
 The Pulumi **state-secrets key** is **not** in this table: it is a manual
@@ -1158,15 +1152,16 @@ One certificate **per atoll per environment** is the deliberate choice (D49,
 answering OQ8): `*.<atoll>.<env>.<domain>` covers every stack of that atoll —
 including `seashell` hosts — so a new *stack* still costs no validation
 round-trip, while a broken or retired atoll cannot invalidate a sibling's
-certificate. Two regions means two certs (D26); the `us-east-1` one is created
-through a pinned provider alias, and both are issued only after the sub-zone is
-delegated from the apex, because DNS validation cannot succeed earlier (R20).
+certificate. The **atoll** creates both certs (two regions, D26), reading the
+apex zone id from the environment; the `us-east-1` one goes through a pinned
+provider alias, and both are issued only after the atoll delegates its sub-zone
+from the apex, because DNS validation cannot succeed earlier (R20).
 
 Both key policies delegate rather than enumerate: the `ViaService` conditions let
 `ssm.us-east-2.amazonaws.com` and `secretsmanager.us-east-2.amazonaws.com` use
-the key for this account, so a task role created **later** for a new (env, owner)
-can decrypt its own subtree without an environment key-policy edit — that is
-what makes additive stack deploys actually additive (R16).
+the key for this account, so the environment's one task role can decrypt without
+a key-policy edit — that is what makes additive stack deploys actually additive
+(R16).
 
 #### 5.7.4 Several atolls, several versions, one environment
 
@@ -1187,9 +1182,9 @@ than a second deployment project. Shared: VPC, NAT, cluster, keys, sub-zone,
 cert, task roles. Not shared: ALB, distribution, bucket, task definitions, SGs,
 and — for islands — databases and secrets. The `atoll.dnsSubdomain` override
 (D49) lets an environment drop the atoll segment entirely: with it empty in
-`prod`, the first row becomes `dev.<env>.<domain>`. §5.7.2's slice entry plus one
-`identities.owners` entry are the only environment changes a new atoll requires,
-and M9 rehearses exactly that.
+`prod`, the first row becomes `dev.<env>.<domain>`. A new atoll requires **no**
+environment change — it adds its own stack config and carves its own slice
+(§5.7.2) — and M9 rehearses exactly that.
 
 ## 6. Cross-provider configuration and secrets (D19–D21)
 
@@ -1409,12 +1404,12 @@ provider and not in the stack program:
 | SPI operation | AWS realization (`AwsProvider`) |
 |---|---|
 | `config().put(name, value)` | `aws:ssm/Parameter` (String, standard tier, encrypted with the environment's `kmsConfigKeyArn`) |
-| `config().policyForOwner()` | the IAM policy document in §6.5, scoped to `/archipelago/<env>/…/<owner>/` — attached to the role the environment exports, never created here (D48) |
+| `config().policyForEnv()` | the IAM policy document in §6.5, scoped to `/archipelago/<env>/*` — attached to the environment's one role, never created here (D48) |
 | `secrets().define(name, json)` | `aws:secretsmanager/Secret` + `SecretVersion`, `recoveryWindowInDays` from config |
 | `secrets().arnOf(name)` | reference for the task definition's `secrets` block |
 
 Each stack calls `config().put` for its own `<owner>` subtree only, and attaches
-`config().policyForOwner()` to the role it was handed via `taskRoleArns` — it
+`config().policyForEnv()` to the role it was handed via `taskRoleArn` — it
 creates no role of its own (D48). That single convention is what keeps the "each
 island reads only its own prefix" property true without the atoll's help — and
 therefore keeps islands independently deployable (§5.6).
@@ -1515,10 +1510,8 @@ Two sources of truth for one string is a footgun, so the island stack reads
 | `gradle.properties` | `archipelago.aws.account-id` | **omit** — set only to *assert* the account (e.g. a shared CI runner) | D16/D30; a mismatch fails the build |
 | `~/.gradle/gradle.properties` | `archipelago.pulumi.state-backend` | optional override; default is derived per environment (D33, default `dev`) with `${accountId}`/`${env}` substitution. No passphrase — KMS (D32). `pulumiLogin` runs `pulumi login` | D27/D30/D32/D33 |
 | `-P` / `gradle.properties` | `archipelago.pulumi.autoProvision` | `false` — opt-in to create the bucket + KMS alias inline on `pulumiUp` (D36) | D36 |
-| `Pulumi.<env>.yaml` (environment) | `network.vpcCidr`, `network.azCount`, `network.natCount`, `network.atolls.*.cidr` | `10.42.0.0/16`, `2`, `1`, one slice per atoll | §5.7.2, D51 |
+| `Pulumi.<env>.yaml` (environment) | `network.vpcCidr`, `network.azCount`, `network.natCount` | `10.42.0.0/16`, `2`, `1` | §5.7.2, D51 |
 | `Pulumi.<env>.yaml` (environment) | `domain`, `hostedZoneName` (+ pinned `hostedZone.create=false`) | `archipelago-architecture.com` | §5.7.3, D38 |
-| `Pulumi.<env>.yaml` (environment) | `identities.owners` | `[pacific-atoll, seashell-island]` | one task role each (D48) |
-| `Pulumi.<env>.yaml` (environment) | `network.atolls.<atoll-id>.dnsSubdomain` | `pacific-atoll` (empty ⇒ omit the segment) | D49 |
 | `Pulumi.dev.yaml` (atoll/island) | `archipelago.environment.stack` | `archipelago-environment/dev` | the only stack→environment input |
 | `Pulumi.dev.yaml` (atoll) | `archipelago.atoll.id`, `archipelago.atoll.dnsSubdomain`, `domain`, `googleClientId` | `pacific-atoll`, default, apex domain, client id | identity + DNS label (D13, D24, D49) |
 | `Pulumi.dev.yaml` (atoll) | `atollBff.desiredCount`, `cpu`, `memory` | `1`, `256`, `512` | stack config |
@@ -1569,7 +1562,7 @@ Run the checklist in `dev-log/iac/aws-manual-prerequisites.md`; **M0 is done**
    up issues both certs. The duplicate zone left by the earlier manual run was
    deleted 2026-12-08, so the by-name lookup is unambiguous.
 
-**Verify:** `pulumi version` (≥ 3.100), `pulumi whoami` shows the S3 backend,
+**Verify:** `pulumi version` (≥ 3.100), `pulumi whoami --verbose` shows the S3 backend,
 `aws sts get-caller-identity --profile ArchipelagoAdmin` returns
 `assumed-role/AWSReservedSSO_AdministratorAccess_*` in `273397486240`, and
 `aws s3api get-bucket-versioning --bucket archipelago-pulumi-state-273397486240`
@@ -1668,35 +1661,30 @@ examples/pacific-atoll/atoll-spring-service --query 'imageDetails[].imageTags'`;
 ### M3 — Environment stack (§4.10, §5.7)
 
 Deliver `core/pulumi/environment`, `core/pulumi/environment/aws`, and the thin
-`examples/environment/pulumi` program, with the *smallest* useful environment: VPC
-(`network.vpcCidr` + one atoll slice + `network.natCount`), cluster, both KMS
-keys, the apex zone looked up by name (D38) plus the per-atoll delegated sub-zone
-and both certs (D26/D49), the SSM root `/archipelago/<env>`, and one task role per
-`identities.owners` entry (D48). No atoll resources; this milestone is the one
-that proves `ComponentResource` reuse (§3) before M4 depends on it. **One** up:
-D38 pins `hostedZone.create=false` + `delegated=true` (zone
-`Z0892798WLNH7DIJRVPH`, delegated per MP9, duplicate deleted 2026-12-08), so that
-single run issues both certs — the three-step bootstrap is obsolete (R20).
+`examples/environment-stack` program, with the *smallest* useful environment: VPC
+(`network.vpcCidr`), IGW + public route table, one reserved infra subnet per AZ,
+`network.natCount` NAT gateways, cluster, both KMS keys, the apex zone looked up
+by name (D38), the SSM root `/archipelago/<env>`, and one runtime task role
+(D48). No atoll resources — the environment is atoll-agnostic; this milestone is
+the one that proves `ComponentResource` reuse (§3) before M4 depends on it.
+**One** up: D38 pins `hostedZone.create=false` (zone `Z0892798WLNH7DIJRVPH`,
+delegated per MP9, duplicate deleted 2026-12-08).
 
 **Verify:**
 ```
-./gradlew :examples:environment:pulumi:pulumiUp -Pstack=dev  # net, cluster, keys, sub-zone, certs, roles
-dig +short NS <atoll>.<env>.<domain>   # the delegated sub-zone's four
+./gradlew :examples:environment-stack:pulumiUp -Pstack=dev  # net, cluster, keys, role
 aws ec2 describe-vpcs --region us-east-2 --filters Name=tag:archipelago:env,Values=dev
-aws ec2 describe-subnets --region us-east-2 --filters Name=tag:archipelago:atoll,Values=pacific-atoll
+aws ec2 describe-subnets --region us-east-2 --filters Name=tag:archipelago:env,Values=dev  # one infra subnet per AZ
 aws ec2 describe-nat-gateways --region us-east-2 --filter Name=tag:archipelago:env,Values=dev  # count == natCount
 aws ecs list-clusters --region us-east-2 | grep archipelago-dev
 aws kms describe-key --region us-east-2 --key-id alias/archipelago/dev-config
-aws acm list-certificates --region us-east-1 --query "CertificateSummaryList[?DomainName=='*.<atoll>.<env>.<domain>']"
-aws acm list-certificates --region us-east-2 --query "CertificateSummaryList[?DomainName=='*.<atoll>.<env>.<domain>']"
-aws iam get-role --role-name archipelago-dev-pacific-atoll-task
-aws iam get-role --role-name archipelago-dev-seashell-island-task
+aws iam get-role --role-name archipelago-dev-task
 aws ssm get-parameter --region us-east-2 --name /archipelago/dev
 ```
 Also: `pulumiDestroy` on it succeeds from clean and its **duration is recorded**
-in `m3-environment-stack.md`, then one re-up proves the certs re-issue inside the
-ACM rate limit; `pulumiPreview` with an overlapping `network.atolls.*.cidr`
-**fails before** the deploy (§5.7.2); unit tests cover the CIDR validator and the
+in `m3-environment-stack.md`, then one re-up proves the environment re-provisions;
+`pulumiPreview` with a `network.vpcCidr` smaller than `/24` **fails before** the
+deploy (§5.7.2); unit tests cover the infra-subnet carve and the
 `DnsLabel` sanitizer (D50); a service-less `kms:ViaService` decrypt is impossible
 from outside the account (key-policy sanity check).
 
@@ -1786,8 +1774,8 @@ reports no drift, and one `destroy`/`up` cycle from empty.
 ### M9 — Whole-account orchestration and portability (§5.6)
 
 Deliver the root `pulumiUpAll` / `pulumiDestroyAll` aggregator tasks, the single
-`islands` list in `Pulumi.<stack>.yaml`, the `atolls` list checked against the
-environment's `network.atolls`, and behavior generation from it (D18) so the atoll
+`islands` list in `Pulumi.<stack>.yaml`, the `atolls` list for the aggregator, and
+behavior generation from it (D18) so the atoll
 stack stops hardcoding seashell.
 
 **Verify:**
@@ -1801,9 +1789,7 @@ stack stops hardcoding seashell.
                                                       # still there — environment untouched
 5. ./gradlew pulumiUpAll -Pstack=dev                  # atoll + island back, environment no-op
 6. # a second atoll on the same environment (§5.7.4): add Pulumi.laguna.yaml
-   #   (archipelago.atoll.id=laguna-atoll, its own hostname) + its CIDR slice +
-   #   identities.owners entry, then
-   ./gradlew :examples:environment:pulumi:pulumiUp -Pstack=dev
+   #   (archipelago.atoll.id=laguna-atoll, its own hostname + CIDR slice), then
    ./gradlew :examples:pacific-atoll:pulumi:pulumiUp -Pstack=laguna   # its own bucket/SSM prefix
 7. ./gradlew pulumiDestroyAll                         # aws ecs list-clusters / rds
                                                       # describe-db-instances / s3 ls all empty
@@ -1865,8 +1851,8 @@ cluster, the keys and the certificate alone.
 | R13 | Wrong destroy order leaves orphaned island resources or a half-torn edge | `pulumiDestroyAll` reverse-orders with `mustRunAfter`; the manual path is documented (§5.6.1) |
 | R14 | SSM/Secrets sprawl (4 KB per parameter, one parameter per property, cost per API call) | Only Spring-shaped config moves (§6.7); env vars and the task-def `secrets` block stay the default for everything else |
 | R15 | The environment is a shared blast radius — a bad environment change affects every atoll in the account | Environment changes are preview-reviewed, rare by design (§5.7.1); `pulumiDestroyAll` destroys atolls before the environment; it holds no `<stack>`-scoped config, so a typo cannot silently hit one atoll only |
-| R16 | A new atoll's task role cannot decrypt its own parameters because the key policy enumerates principals | Keys delegate through `kms:ViaService` conditions (§5.7.3) instead of principal lists; M3 asserts a role created *after* the key can still decrypt |
-| R17 | CIDR overlap or exhaustion when a second atoll is added | Slices are declared centrally in `network.atolls` and validated at `pulumiPreview` (§5.7.2); M3's negative test proves it fails pre-deploy; a `/16` yields 16 slices |
+| R16 | The task role cannot decrypt the environment's parameters because the key policy enumerates principals | Keys delegate through `kms:ViaService` conditions (§5.7.3) instead of principal lists, so the environment's one role can decrypt without a key-policy edit |
+| R17 | CIDR overlap or exhaustion when a second atoll is added | Each atoll carves its own slice and validates it against `vpcCidr` + `reservedCidrs` (§5.7.2); cross-atoll overlap is the atoll's responsibility (a documented CIDR registry is the interim answer, IPAM the eventual one) |
 | R18 | Certificate sprawl: a deployment in a region other than `us-east-2` needs a third cert, and a listener wired to the wrong one fails only at deploy time | The region is fixed by D26 and validated in config; the ALB listener takes `regionalCertArn`, CloudFront takes `wildcardCertArn` — M3/M4 verification asserts both |
 | R19 | The S3 backend has **no locking**, so two concurrent `pulumiUp` runs can corrupt state | Single-writer rule (runbook MP5): CI never deploys while an operator does; bucket versioning is the recovery path; state secrets are KMS-encrypted per env (D32/D33), so there is no shared passphrase to lose |
 | R21 | **Derived identity is ambient** (D30): a stale or misconfigured shell can deploy into the wrong account, and a derived value is invisible in the build file | `-Parchipelago.aws.account-id` is an assertion that fails on mismatch; every AWS task logs the resolved caller ARN and account; `:root`/`login_session` callers are refused; `AWS_PROFILE` is the only per-account switch, so a second account is one env var |

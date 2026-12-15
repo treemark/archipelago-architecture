@@ -39,17 +39,10 @@ class PulumiLibPlugin implements Plugin<Project> {
         // Library publishing to GitHub Packages' Maven registry.
         project.plugins.apply(MavenGithubPackagesPublishPlugin.PLUGIN_ID)
 
-        // Standard directory structure
-        project.sourceSets {
-            main {
-                java {
-                    srcDir 'src/main/java'
-                }
-                resources {
-                    srcDir 'src/main/resources'
-                }
-            }
-        }
+        // `java-library` already sets the conventional `src/main/java` /
+        // `src/main/resources` source directories; re-adding them here made
+        // `processResources` copy `META-INF/services/*` twice for modules that
+        // ship one (observed on core/pulumi/environment/aws).
 
         def sdk = sdkVersion(project)
         project.dependencies {

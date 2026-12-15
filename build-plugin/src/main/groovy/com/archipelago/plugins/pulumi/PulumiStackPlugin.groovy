@@ -254,7 +254,10 @@ class PulumiStackPlugin implements Plugin<Project> {
 
     /**
      * The inline program: load the class from this module's runtime classpath,
-     * build the bean inside that classloader, inject it, run (D31).
+     * build the bean inside that classloader, inject it, run (D31). The program's
+     * loader is also the thread context loader while it runs, so `ServiceLoader`
+     * and `ResourceBundle` see the module's jars instead of Gradle's (observed
+     * 2026-12-14: "no EnvironmentFactory for cloud 'aws'").
      */
     private static Consumer<Context> programConsumer(Project project, CloudProvider provider,
                                                      String stackName, String environment,
@@ -265,9 +268,15 @@ class PulumiStackPlugin implements Plugin<Project> {
         ClassLoader loader = programClassLoader(project)
         Map<String, Object> facts = beanFacts(project, provider, stackName, environment)
         return { Context context ->
-            Object bean = PulumiBeanFactory.createBean(loader, facts)
-            Object program = PulumiBeanFactory.createProgram(loader, className, bean)
-            program.accept(context)
+            ClassLoader previous = Thread.currentThread().contextClassLoader
+            Thread.currentThread().contextClassLoader = loader
+            try {
+                Object bean = PulumiBeanFactory.createBean(loader, facts)
+                Object program = PulumiBeanFactory.createProgram(loader, className, bean)
+                program.accept(context)
+            } finally {
+                Thread.currentThread().contextClassLoader = previous
+            }
         } as Consumer<Context>
     }
 

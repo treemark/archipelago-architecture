@@ -59,6 +59,16 @@ The build-plugin defines Gradle plugins for each module type:
 - **Publication**: `archipelago.publish-github-packages-maven` for Java, `archipelago.publish-github-packages-npm` for Node
 - **Containerization**: `archipelago.docker-image` registers a single `dockerBuildImage` Gradle task wired into `assemble` (registers a local `assemble` if the consumer has none), so `./gradlew assemble` from the root builds every consumer's docker image in one pass. Consumers own the `Dockerfile` + their own run path. Honours `-Parchipelago.docker.skip=true`. See `dev-log/docker-build-plugin/docker-image-plugin-plan.md` for the design and trade-offs.
 
+## Pulumi Stack Config (`archipelago.pulumi-stack`)
+
+`StackConfig` resolves `Pulumi.TEMPLATE.yaml` then `Pulumi.<stack>.yaml` (per-stack wins):
+
+- Bare template keys are qualified with `projectName` (`network` → `<project>:network`) before the merge, so a per-stack qualified key overrides it instead of colliding.
+- A map is Pulumi's `{secure}` (or `value`-only) envelope only in those shapes; any other map is written as a JSON string so `Config.requireObject` can read nested config.
+- `PulumiEventFormatter` counts `error` diagnostics and `PulumiRunner` fails the task on any of them — the Automation API returns normally despite `1 errored`.
+- pulumi-java 1.17.0 parses stack outputs as `Map<String,String>`, so a list/object output throws *after* a successful `up`; when the summary event was seen and the cause is a Gson parse error, `PulumiRunner` reads the outputs with `pulumi stack output --json` (masked + `--show-secrets`) and prints non-strings as JSON.
+- The inline program runs with the module's classloader as the thread context loader, so `ServiceLoader` finds `META-INF/services` providers in the module's jars.
+
 ## Library Publishing Plugins
 
 Two publish plugins, both scoped to GitHub Packages. Each tier library module

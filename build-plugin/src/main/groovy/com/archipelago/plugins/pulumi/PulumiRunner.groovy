@@ -2,9 +2,11 @@ package com.archipelago.plugins.pulumi
 
 import com.archipelago.plugins.pulumi.cloud.BackendStatus
 import com.archipelago.plugins.pulumi.cloud.CloudProvider
+import com.archipelago.plugins.pulumi.cloud.StackConfig
 import com.archipelago.plugins.pulumi.cloud.StackSettings
 import com.archipelago.plugins.pulumi.cloud.StateBackendProvider
 import com.archipelago.plugins.shell.ShellUtils
+import com.fasterxml.jackson.databind.ObjectMapper
 import com.pulumi.Context
 import com.pulumi.automation.AutomationException
 import com.pulumi.automation.ConfigValue
@@ -23,7 +25,6 @@ import com.pulumi.automation.Workspace
 import com.pulumi.automation.WorkspaceStack
 import org.gradle.api.GradleException
 import org.gradle.api.Project
-import org.yaml.snakeyaml.Yaml
 
 import java.util.concurrent.Callable
 import java.util.concurrent.ExecutionException
@@ -61,6 +62,9 @@ class PulumiRunner {
      * so this stays in the tens of minutes.
      */
     private static final long PROCESS_WAIT_STALL_MINUTES = 90
+
+    private static final ObjectMapper JSON = new ObjectMapper()
+    private static final String SECRET_MARKER = '[secret]'
 
     private final Project project
     private final CloudProvider provider
@@ -140,7 +144,7 @@ class PulumiRunner {
      * file itself with this account's key.
      */
     private void restoreStackSettings() {
-        File perStack = new File(workDir, "Pulumi.${stackName}.yaml".toString())
+        File perStack = new File(workDir, StackConfig.perStackFile(stackName))
         if (!StackSettings.needsProvider(perStack)) {
             return
         }
@@ -192,21 +196,17 @@ class PulumiRunner {
         return stack
     }
 
-    /** `Pulumi.<stack>.yaml` (or `Pulumi.TEMPLATE.yaml`) + provider stack config. */
+    /**
+     * `Pulumi.TEMPLATE.yaml` merged with `Pulumi.<stack>.yaml` (per-stack wins),
+     * then the provider's derived stack config, which is authoritative (D30: no
+     * account- or region literals in committed files).
+     */
     void applyStackConfig(WorkspaceStack stack) {
         Map<String, ConfigValue> config = new LinkedHashMap<>()
-        File perStack = new File(workDir, "Pulumi.${stackName}.yaml")
-        File template = new File(workDir, 'Pulumi.TEMPLATE.yaml')
-        File source = perStack.exists() ? perStack : (template.exists() ? template : null)
-        if (source != null) {
-            def document = new Yaml().load(source.text)
-            def declared = document instanceof Map ? document.get('config') : null
-            if (declared instanceof Map) {
-                declared.each { key, value ->
-                    config.put(key.toString(), toConfigValue(value))
-                }
-            }
-        }
+        File template = new File(workDir, StackConfig.TEMPLATE_FILE)
+        File perStack = new File(workDir, StackConfig.perStackFile(stackName))
+        StackConfig.qualified(StackConfig.merge(template, perStack), projectName)
+                .each { String key, Object value -> config.put(key, StackConfig.toConfigValue(value)) }
         provider.stackConfig(project).each { key, value ->
             config.put(key.toString(), new ConfigValue(value == null ? '' : value.toString(), false))
         }
@@ -222,15 +222,30 @@ class PulumiRunner {
             stack.preview(updateOptions(PreviewOptions.builder(), formatter).build())
         }
         printChangeSummary(result.changeSummary())
+        failOnDiagnostics(formatter, 'preview')
     }
 
     void up() {
         PulumiEventFormatter formatter = new PulumiEventFormatter()
         WorkspaceStack stack = init()
-        def result = runWithStallMonitor('up') {
-            stack.up(updateOptions(UpOptions.builder(), formatter).build())
+        Map<String, String> outputs
+        try {
+            def result = runWithStallMonitor('up') {
+                stack.up(updateOptions(UpOptions.builder(), formatter).build())
+            }
+            outputs = asDisplayOutputs(result.outputs())
+        } catch (Exception e) {
+            // Engine errors outrank the output-parsing recovery below.
+            failOnDiagnostics(formatter, 'up')
+            if (!(formatter.sawSummary() && isOutputParseFailure(e))) {
+                throw e
+            }
+            project.logger.warn('[pulumi] up finished, but pulumi-java could not parse the ' +
+                    'stack outputs (they are not all strings); reading them with the CLI instead')
+            outputs = readStackOutputs()
         }
-        printOutputs(result.outputs())
+        printOutputs(outputs)
+        failOnDiagnostics(formatter, 'up')
     }
 
     void destroy() {
@@ -240,6 +255,7 @@ class PulumiRunner {
             stack.destroy(updateOptions(DestroyOptions.builder(), formatter).build())
             return null
         }
+        failOnDiagnostics(formatter, 'destroy')
         project.logger.lifecycle("[pulumi] ${projectName}/${stackName} destroyed (state until pulumiStackRm)")
     }
 
@@ -250,6 +266,7 @@ class PulumiRunner {
             stack.refresh(updateOptions(RefreshOptions.builder(), formatter).build())
             return null
         }
+        failOnDiagnostics(formatter, 'refresh')
     }
 
     void cancel() {
@@ -538,26 +555,122 @@ class PulumiRunner {
         }
     }
 
-    private static ConfigValue toConfigValue(Object value) {
-        if (value instanceof Map) {
-            Map map = (Map) value
-            Object raw = map.containsKey('secure') ? map.get('secure') : map.get('value')
-            return new ConfigValue(raw == null ? '' : raw.toString(), map.containsKey('secure'))
+    /**
+     * pulumi-java returns normally even when the engine reports error diagnostics
+     * (observed 2026-12-14: `1 errored`, exit 0), so the task would pass a broken
+     * stack. Fail off the event stream instead.
+     */
+    private void failOnDiagnostics(PulumiEventFormatter formatter, String operation) {
+        int errors = formatter.errorCount()
+        if (errors > 0) {
+            throw new GradleException("pulumi ${operation} reported ${errors} error(s) — see the diagnostics above")
         }
-        return new ConfigValue(value == null ? '' : value.toString(), false)
     }
 
-    private void printOutputs(Map<String, OutputValue> outputs) {
+    private void printOutputs(Map<String, String> outputs) {
         if (outputs == null || outputs.isEmpty()) {
             return
         }
         project.logger.lifecycle('')
         project.logger.lifecycle('Outputs:')
         outputs.keySet().sort().each { String key ->
-            OutputValue value = outputs.get(key)
-            String shown = value.isSecret() ? '[secret]' : String.valueOf(value.value())
-            project.logger.lifecycle("    ${key}: ${shown}")
+            project.logger.lifecycle("    ${key}: ${outputs.get(key)}")
         }
+    }
+
+    private static Map<String, String> asDisplayOutputs(Map<String, OutputValue> outputs) {
+        Map<String, String> display = new LinkedHashMap<String, String>()
+        if (outputs != null) {
+            outputs.each { String key, OutputValue value ->
+                display.put(key, value.isSecret() ? SECRET_MARKER : render(value.value()))
+            }
+        }
+        return display
+    }
+
+    /**
+     * pulumi-java 1.17.0 parses `pulumi stack output --json` into a
+     * `Map<String, String>` (LocalWorkspace.getStackOutputs), so a stack with list
+     * or object outputs throws a Gson parse error *after* a successful update.
+     * gson is runtime-scoped, so match by class name.
+     */
+    static boolean isOutputParseFailure(Throwable failure) {
+        Throwable current = failure
+        while (current != null) {
+            String name = current.class.name
+            if (name == 'com.google.gson.JsonParseException' || name == 'com.google.gson.JsonSyntaxException') {
+                return true
+            }
+            current = current.cause
+        }
+        return false
+    }
+
+    /**
+     * The masked and `--show-secrets` JSON of `pulumi stack output` → the lines
+     * printed under `Outputs:`. Secrets stay masked; non-string values render as
+     * compact JSON, because pulumi-java cannot carry them.
+     */
+    static Map<String, String> displayOutputs(String maskedJson, String plaintextJson) {
+        Map<String, String> display = new LinkedHashMap<String, String>()
+        Map plaintext = parseJsonObject(plaintextJson)
+        if (plaintext.isEmpty()) {
+            return display
+        }
+        Map masked = parseJsonObject(maskedJson)
+        plaintext.each { Object key, Object value ->
+            String name = key.toString()
+            boolean secret = masked.get(name) == SECRET_MARKER
+            display.put(name, secret ? SECRET_MARKER : render(value))
+        }
+        return display
+    }
+
+    private Map<String, String> readStackOutputs() {
+        return displayOutputs(runStackOutputJson(false), runStackOutputJson(true))
+    }
+
+    private String runStackOutputJson(boolean showSecrets) {
+        List<String> command = [pulumiExecutable, 'stack', 'output', '--json', '--stack', stackName]
+        if (showSecrets) {
+            command << '--show-secrets'
+        }
+        ProcessBuilder builder = new ProcessBuilder(command)
+        builder.directory(workDir)
+        builder.environment().putAll(cliEnvironment())
+        // stderr to a file: reading two pipes sequentially can deadlock.
+        File errorFile = File.createTempFile('pulumi-stack-output', '.err')
+        try {
+            builder.redirectError(errorFile)
+            Process process = builder.start()
+            String stdout = process.inputStream.getText('UTF-8')
+            int exit = process.waitFor()
+            String stderr = errorFile.getText('UTF-8')
+            if (exit != 0) {
+                throw new GradleException("`pulumi ${command.drop(1).join(' ')}` failed " +
+                        "(exit ${exit}): ${stderr.trim()}")
+            }
+            return stdout
+        } finally {
+            errorFile.delete()
+        }
+    }
+
+    private static Map parseJsonObject(String json) {
+        if (json == null || json.trim().isEmpty()) {
+            return new LinkedHashMap()
+        }
+        return JSON.readValue(json, Map.class)
+    }
+
+    private static String render(Object value) {
+        if (value == null) {
+            return ''
+        }
+        if (value instanceof CharSequence) {
+            return value.toString()
+        }
+        return JSON.writeValueAsString(value)
     }
 
     private void printChangeSummary(Map<com.pulumi.automation.OperationType, Integer> changes) {

@@ -5,9 +5,11 @@
 # Delegation boundary (deliberate): the per-env state bucket + KMS alias are
 # provisioned by `<project>:pulumiBootstrapState` (D36) — one implementation, not
 # two. This script owns the apex Route53 zone (D38: Pulumi declares
-# `hostedZone.create=false` and only looks it up by name) and the ECR repositories
-# (D39: account-level, one per app, listed in `lib/ecr-repos.txt`), verifies the
-# registrar delegation (MP9), audits the pre-D33 bucket, and never deletes anything.
+# `hostedZone.create=false` and only looks it up by name), the ECR repositories
+# (D39: account-level, one per app, listed in `lib/ecr-repos.txt`) and the IAM
+# task-role template (D48: trust policy only, no permissions, listed in
+# `lib/task-roles.txt`), verifies the registrar delegation (MP9), audits the
+# pre-D33 bucket, and never deletes anything.
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -22,6 +24,8 @@ SKIP_STATE=0
 SKIP_ZONE=0
 SKIP_REPOS=0
 REPOS_FILE="${SCRIPT_DIR}/lib/ecr-repos.txt"
+SKIP_TASK_ROLES=0
+TASK_ROLES_FILE="${SCRIPT_DIR}/lib/task-roles.txt"
 ACCOUNT_ASSERT=''
 ACCOUNT_ID=''
 ZONE_ID=''
@@ -38,8 +42,9 @@ Steps
   4. hosted zone: reuse by name, or create with the bootstrap tags (D38)
      + delegation: compare the zone's NS with what the internet serves (MP9)
   5. ECR repositories: create the apps' repos from lib/ecr-repos.txt (D39)
-  6. legacy bucket: report the pre-D33 state bucket (never touched)
-  7. verification: NS, apex SOA, ACM counts in both regions (MP10)
+  6. IAM task-role template: trust policy only, no permissions (D48)
+  7. legacy bucket: report the pre-D33 state bucket (never touched)
+  8. verification: NS, apex SOA, ACM counts in both regions (MP10)
 
 Options
   --env <label>               environment label, D33      (default: dev)
@@ -49,10 +54,12 @@ Options
   --bootstrap-project <path>  Gradle project carrying    (default: :examples:pulumi-smoke)
                               `pulumiBootstrapState`
   --repos-file <path>         ECR repo manifest           (default: scripts/lib/ecr-repos.txt)
+  --task-roles-file <path>    IAM role-template manifest  (default: scripts/lib/task-roles.txt)
   --account-id <id>           assertion only: fail when the identity differs (D30)
   --skip-state                do not touch the state backend
   --skip-zone                 do not touch the hosted zone
   --skip-repos                do not touch ECR repositories
+  --skip-task-roles           do not touch the IAM role template
   -n, --dry-run               print every mutation, execute none
   -y, --yes                   skip the per-mutation confirmation
   -h, --help                  this text
@@ -67,10 +74,12 @@ while [ $# -gt 0 ]; do
         --region)             AWS_REGION_EFF="${2:?--region needs a value}"; shift 2 ;;
         --bootstrap-project)  BOOTSTRAP_PROJECT="${2:?--bootstrap-project needs a value}"; shift 2 ;;
         --repos-file)         REPOS_FILE="${2:?--repos-file needs a value}"; shift 2 ;;
+        --task-roles-file)    TASK_ROLES_FILE="${2:?--task-roles-file needs a value}"; shift 2 ;;
         --account-id)         ACCOUNT_ASSERT="${2:?--account-id needs a value}"; shift 2 ;;
         --skip-state)         SKIP_STATE=1; shift ;;
         --skip-zone)          SKIP_ZONE=1; shift ;;
         --skip-repos)         SKIP_REPOS=1; shift ;;
+        --skip-task-roles)    SKIP_TASK_ROLES=1; shift ;;
         --dry-run|-n)         DRY_RUN=1; shift ;;
         --yes|-y)             ASSUME_YES=1; shift ;;
         --help|-h)            usage; exit 0 ;;
@@ -268,7 +277,37 @@ else
     fi
 fi
 
-# ------------------------------------------------------------ 6. legacy bucket
+# --------------------------------------------------- 6. IAM task-role template
+step "IAM task-role template (D48: trust policy only, no permissions)"
+TASK_TEMPLATE_TRUST='{"Version":"2012-10-17","Statement":[{"Effect":"Allow","Principal":{"Service":"ecs-tasks.amazonaws.com"},"Action":"sts:AssumeRole"}]}'
+if [ "$SKIP_TASK_ROLES" -eq 1 ]; then
+    skip "skipped by --skip-task-roles"
+elif [ ! -f "$TASK_ROLES_FILE" ]; then
+    warn "no task-role manifest at ${TASK_ROLES_FILE} — nothing to create (see scripts/lib/task-roles.txt)"
+else
+    task_total=0
+    task_new=0
+    while read -r role <&3; do
+        case "$role" in ''|'#'*) continue ;; esac
+        task_total=$((task_total + 1))
+        role_found="$(awsq iam get-role --role-name "$role" \
+            --query 'Role.RoleName' --output text 2>/dev/null || true)"
+        if [ -n "$role_found" ] && [ "$role_found" != "None" ]; then
+            ok "exists   ${role}"
+        else
+            task_new=$((task_new + 1))
+            item "missing  ${role}"
+            confirm "Create IAM role template ${role} in ${ACCOUNT_ID} (trust policy only, no permissions)?"
+            run awsq iam create-role --role-name "$role" \
+                --assume-role-policy-document "$TASK_TEMPLATE_TRUST" \
+                --description "account-level task-role template (D48); trust policy only, no permissions" \
+                --query 'Role.Arn' --output text
+        fi
+    done 3< "$TASK_ROLES_FILE"
+    item "${task_total} task-role template(s) in the manifest, ${task_new} created this run"
+fi
+
+# ------------------------------------------------------------ 7. legacy bucket
 step "Legacy state bucket audit (report only — D36 never deletes state)"
 LEGACY_BUCKET="archipelago-pulumi-state-${ACCOUNT_ID}"
 if awsq s3api head-bucket --bucket "$LEGACY_BUCKET" >/dev/null 2>&1; then
@@ -280,7 +319,7 @@ else
     ok "no pre-D33 bucket (${LEGACY_BUCKET})"
 fi
 
-# ----------------------------------------------------------- 7. verification
+# ----------------------------------------------------------- 8. verification
 step "Verification (MP10)"
 if have_cmd dig; then
     item "NS 8.8.8.8  : $(dig +short NS "$DOMAIN" @8.8.8.8 2>/dev/null | clean_hosts | tr '\n' ' ')"
@@ -301,7 +340,7 @@ for acm_region in us-east-1 "$AWS_REGION_EFF"; do
     fi
 done
 
-# ---------------------------------------------------------------- 8. wrap-up
+# ---------------------------------------------------------------- 9. wrap-up
 step "Done"
 if [ "$DRY_RUN" -eq 1 ]; then
     say "  Dry run: nothing was created. Re-run without --dry-run to apply."

@@ -1,0 +1,13 @@
+plugins {
+    id 'archipelago.pulumi-lib'
+}
+
+description = 'core-pulumi-environment — provider-neutral environment contract (EnvironmentSpec, SPIs, CIDR/DNS validators)'
+
+dependencies {
+    // PulumiGradleBean / PulumiProject live in the parent library; the SPI
+    // signatures reference them, so `api` — consumers see them transitively.
+    api project(':core:pulumi')
+
+    testImplementation group: 'junit', name: 'junit', version: '4.12'
+}

@@ -1,0 +1,3 @@
+description: 'archipelago.pulumi-stack: :examples:environment-stack'
+name: archipelago-environment
+runtime: java

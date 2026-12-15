@@ -17,6 +17,8 @@ class PulumiEventFormatter implements Consumer<EngineEvent> {
 
     private final PrintStream out
     private boolean headerPrinted
+    private boolean summarySeen
+    private int errors
 
     PulumiEventFormatter() {
         this(System.out)
@@ -47,6 +49,16 @@ class PulumiEventFormatter implements Consumer<EngineEvent> {
         }
     }
 
+    /** Error-severity diagnostics seen so far (the SDK returns normally on them). */
+    int errorCount() {
+        return errors
+    }
+
+    /** True once the engine reached the end of the operation and printed its summary. */
+    boolean sawSummary() {
+        return summarySeen
+    }
+
     /** CLI text that is not part of the event stream (rare in JSON mode). */
     void standardOutput(String line) {
         if (line == null || line.isEmpty()) {
@@ -73,6 +85,7 @@ class PulumiEventFormatter implements Consumer<EngineEvent> {
         String severity = diagnostic.severity() ?: 'info'
         String message = diagnostic.message() ?: ''
         if ('error'.equalsIgnoreCase(severity)) {
+            errors++
             out.println("error: ${message.trim()}")
         } else if ('warning'.equalsIgnoreCase(severity)) {
             out.println("warning: ${message.trim()}")
@@ -80,6 +93,7 @@ class PulumiEventFormatter implements Consumer<EngineEvent> {
     }
 
     private void printSummary(SummaryEvent summary) {
+        summarySeen = true
         Map<OperationType, Integer> changes = summary.resourceChanges() ?: [:]
         List<String> parts = []
         changes.each { op, count ->

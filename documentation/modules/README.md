@@ -10,8 +10,8 @@ This directory contains documentation for the project's modules.
 
 | Directory | Description |
 |-----------|-------------|
-| [core/](core/) | Core application module |
-| [build-plugin/](build-plugin/) | Build plugin module |
+| [core/](core/) | Shared library tiers (`react`, `spring`, `pulumi`) — the foundational island |
+| [build-plugin/](../../build-plugin/README.md) | Build plugin module |
 | [examples/pacific-atoll/](../../examples/pacific-atoll/) | Concrete atoll (master SPA + BFF). Hosts seashell-island via the iframe-mount seam against the BFF's `GET /api/atoll/remotes` manifest (see [`dev-log/atoll/atoll-data-driven-shell-extraction-plan.md`](../../dev-log/atoll/atoll-data-driven-shell-extraction-plan.md) for the historical move from the `atoll/` root). |
 
 ## Module Overview

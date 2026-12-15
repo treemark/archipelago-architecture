@@ -1,0 +1,31 @@
+// examples/environment-stack — the thin environment program (§4.10). Resolves
+// the EnvironmentFactory by bean.cloud() and exports what AwsEnvironment builds.
+plugins {
+    id 'archipelago.pulumi-stack'
+}
+
+java {
+    // Mirrors build-plugin: compile at the daemon's JDK level (D15).
+    sourceCompatibility = JavaVersion.VERSION_21
+    targetCompatibility = JavaVersion.VERSION_21
+}
+
+dependencies {
+    // PulumiProject / PulumiGradleBean contract (compile), and the AWS
+    // implementation (runtime only: the ServiceLoader entry must be on the
+    // runtime classpath, but the program never compiles against AWS types).
+    // The environment SPIs arrive transitively via the aws module's `api`
+    // dependency on :core:pulumi:environment (§4.10).
+    implementation project(':core:pulumi')
+    implementation project(':core:pulumi:environment:aws')
+}
+
+pulumi {
+    className   = 'com.archipelago.examples.environment.EnvironmentStack'
+    projectName = 'archipelago-environment'
+    // -Pstack / -Penv override; one stack per environment (D47).
+    stack       = 'dev'
+    cloud       = 'aws'
+}
+
+description = 'examples-environment-stack — the environment stack program'

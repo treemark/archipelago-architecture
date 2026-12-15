@@ -1,0 +1,12 @@
+plugins {
+    id 'archipelago.pulumi-lib'
+}
+
+description = 'core-pulumi-environment-aws — the AWS Environment implementation (ComponentResource)'
+
+dependencies {
+    api project(':core:pulumi:environment')
+    // Provider SDK as `implementation` (§4.10): atoll/island programs never
+    // compile against AWS types — they read the environment StackReference.
+    implementation 'com.pulumi:aws:7.55.0'
+}

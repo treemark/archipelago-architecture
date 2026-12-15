@@ -1,0 +1,15 @@
+# IAM task-role templates — account-level, trust policy only (D48).
+#
+# One line per role-template name; `#` comments and blank lines ignored.
+#
+# A template is a role with an assume-role policy and NO permissions. The
+# environment stack instantiates each template per (env, owner) as
+# `archipelago-<env>-<owner>-task` (lowercased, <=64 chars, IAM-safe) and attaches
+# the permissions there (scoped to `/archipelago/<env>/…` + the runtime KMS keys).
+# The canonical trust document these instances adopt lives in the bootstrap step
+# (`ecs-tasks.amazonaws.com`); change it there, once, and every environment picks
+# it up on its next instantiation.
+#
+# Create-only: this script never deletes or rewrites a role.
+
+archipelago-task-template

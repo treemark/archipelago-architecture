@@ -24,9 +24,10 @@ created with the alternative path below, so the platform is pinned to
 by-name lookup D38 depends on is unambiguous again, so M3 is unblocked on the DNS
 side. All other status is unchanged.
 
-**Automated since 2026-12-08 (plan rev 16, M1.5):** `scripts/aws-bootstrap.sh`
-owns MP5/MP6's create path, MP8's reuse-or-create, the MP9 delegation check and
-the MP10 battery; `scripts/dev-setup.sh` covers the machine-local half of
+**Automated since 2026-12-08 (plan rev 16, M1.5), extended 2026-12-10 (M3 Step 1):**
+`scripts/aws-bootstrap.sh` owns MP5/MP6's create path, MP8's reuse-or-create, the
+MP9 delegation check, the MP10 battery and the account-level IAM task-role
+template (D48); `scripts/dev-setup.sh` covers the machine-local half of
 MP3/MP4/MP6. MP1, MP2, MP7, the registrar edit in MP9, MP11 and MP12 stay manual
 (console only). See `scripts/README.md` and
 `dev-log/iac/aws-bootstrap-scripts.md`.
@@ -50,6 +51,12 @@ migrated or confirmed empty.
 - Enable Identity Center; create the operator user; create and assign the
   `AdministratorAccess` permission set for the account.
 - Verify: the account tile shows `AdministratorAccess` in the portal.
+- **Automated:** the account-level IAM *task-role template*
+  (`archipelago-task-template`, trust policy only, no permissions — D48) is
+  created by `./scripts/aws-bootstrap.sh` (step 6, fed by
+  `scripts/lib/task-roles.txt`); there is no manual console step for it. The
+  environment stack instantiates it per (env, owner) as
+  `archipelago-<env>-<owner>-task` and attaches permissions there.
 
 ### MP3 — SSO profile and alias (once per machine) — done
 ```bash
@@ -119,7 +126,7 @@ aws s3api get-bucket-location        --bucket $B --profile ArchipelagoAdmin  # u
 
 # 2. Log the CLI in to the derived backend:
 ./gradlew :examples:pulumi-smoke:pulumiLogin -Penv=dev
-pulumi whoami        # prints the s3:// URL
+pulumi whoami --verbose   # shows the s3:// URL (plain whoami prints the user)
 ```
 - Result 2026-12-03 (`-Penv=dev`): bucket `archipelago-pulumi-state-273397486240-dev`
   (versioning `Enabled`, public-access-block all four `true`, SSE AES256), key
@@ -246,3 +253,4 @@ aws acm list-certificates --region us-east-2 \
 | `dev-log/iac/aws-manual-prerequisites.md` | 2026-12-03 21:57 | **MP9 verified done**: registrar now serves MP8's four (checked at 8.8.8.8, 1.1.1.1 and the `.com` TLD), apex SOA from `ns-786`, no DS; corrected the "another account" inference — the old set came from untagged duplicate zone `Z0574402E4MVK4P9SLYC` in this account; **delete it before M3** (ambiguous by-name lookup); MP10 NS half done; MP8 gets the duplicate note; next steps reordered. |
 | `dev-log/iac/aws-manual-prerequisites.md` | 2026-12-08 16:56 | **Duplicate zone deleted** (MP8 duplicate note, MP9 open action → closed with change id, status header line, next steps reordered to M2-first). |
 | `dev-log/iac/aws-manual-prerequisites.md` | 2026-12-08 17:49 | M1.5 automation wiring: summary paragraph naming the split, and a `**Automated:**` line on MP3, MP4, MP5, MP6, MP8, MP9 (check only) and MP10 pointing at `scripts/aws-bootstrap.sh` / `scripts/dev-setup.sh`. |
+| `dev-log/iac/aws-manual-prerequisites.md` | 2026-12-11 10:21 | M3 Step 1: summary "Automated since" now names the account-level IAM task-role template (D48); MP2 gains an `**Automated:**` line for `archipelago-task-template` (bootstrap step 6, `scripts/lib/task-roles.txt`). |

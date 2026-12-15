@@ -180,4 +180,69 @@ AWS first; GCP/Azure are extension points only.
   dev cost floor (D51). New page `documentation/architecture/deployment-levels.md`;
   M3 renamed and now ends with a timed destroy-verify. Session log:
   `m3-environment-stack.md`.
+- **M3 Step 0 — pre-M3 repairs** (2026-12-10 13:12 EST). Two latent defects fixed
+  before any environment code lands: `PulumiRunner.applyStackConfig` preferred
+  `Pulumi.<stack>.yaml` over `Pulumi.TEMPLATE.yaml`, so a D37-restored
+  provider-only file silently discarded the committed spec on every fresh clone —
+  now merged template-first via the new `cloud/StackConfig` (+ `StackConfigTest`);
+  and `core/` + `core/pulumi/` gained READMEs so the `Level:` rule has a home
+  (`none` for the tier, `environment` for the Pulumi library), with
+  `documentation/modules/core/README.md` reconciled to the real library tree.
+  Session log: `m3-environment-stack.md`.
+- **M3 Step 1 — account-level task-role template** (2026-12-11 10:21 EST). The D48
+  precursor landed: `scripts/aws-bootstrap.sh` step 6 creates
+  `archipelago-task-template` (trust policy only, no permissions,
+  `ecs-tasks.amazonaws.com`) from a new `scripts/lib/task-roles.txt` manifest,
+  create-only and idempotent, with `--task-roles-file` / `--skip-task-roles` and
+  the trailing steps renumbered; `scripts/README.md` + MP2 document it. Ownership
+  settled: bootstrap owns the template, the environment stack owns the
+  per-(env, owner) instances. Session log: `m3-environment-stack.md`.
+- **M3 Step 2 — `core/pulumi/environment/` contract** (2026-12-11 10:30 EST). The
+  provider-neutral environment library landed as `core:pulumi:environment`
+  (`archipelago.pulumi-lib` + `api project(':core:pulumi')`); `core/pulumi` became
+  the `allprojects` aggregator. `EnvironmentSpec` / `Environment` /
+  `EnvironmentFactory` SPIs, the export records, and `Cidr` / `CidrSlices` /
+  `DnsLabel` validators with 14 passing JUnit cases. README declares
+  `Level: environment (aws)`. Session log: `m3-environment-stack.md`.
+- **M3 Step 3 — AWS implementation + program** (2026-12-11 11:19 EST).
+  `core:pulumi:environment:aws` (`AwsEnvironment` `ComponentResource` + the
+  ServiceLoader `AwsEnvironmentFactory`, `id()="aws"`) and the thin
+  `examples:environment-stack` program landed and compile end to end. Three
+  build-graph fixes surfaced: the module was renamed `examples/environment-stack`
+  (flat) because `environment`/`pulumi` directory names collide with
+  `core:pulumi:environment`/`core:pulumi` (group:name substitution → `compileJava
+  → jar` cycle); `PulumiLibPlugin` dropped a redundant `sourceSets` block that
+  double-copied `META-INF/services/*`; and the export records now hold resolved
+  `Output<Map<…>>`. Session log: `m3-environment-stack.md`.
+- **M3 Step 4 — decouple the environment from atolls** (2026-12-14 11:00 EST).
+  The environment tier became atoll-agnostic: `EnvironmentSpec` dropped
+  `slices`/`owners`/`dnsSubdomains`; `IdentityOutputs` deleted; a single
+  `taskRoleArn` (one role `archipelago-<env>-task` per environment, D48);
+  `NetworkOutputs` now exports `vpcId`/`vpcCidr`/`availabilityZones`/
+  `publicRouteTableId`/`natGatewayIds`/`reservedCidrs`; `AwsEnvironment`
+  provisions only the shared core (VPC + IGW + infra subnets + NAT + cluster +
+  KMS + SSM + one role + apex lookup) with per-atoll subnets/zones/certs/roles
+  moved to the atoll (M4+); `CidrSlices` → `InfraSubnets`. Docs reconciled
+  (`deployment-levels.md`, plan D22/D46/D48/D49 + §4.10/§5.1.1/§5.2.1/§5.6.3/
+  §5.7.2/§5.7.3/§7.3 + M3 verify, three READMEs). Session log:
+  `m3-environment-stack.md`.
+- **M3 Step 5 — preview green; stack-config pipeline fixed** (2026-12-14 13:33 EST).
+  `:examples:environment-stack:pulumiPreview -Pstack=dev` reports `19 to create`.
+  Three `build-plugin` fixes: nested config maps now reach Pulumi as JSON instead
+  of `""` (`StackConfig.toConfigValue`), bare template keys are qualified with the
+  project name before the merge (`StackConfig.qualified`), and `error` diagnostics
+  now fail the task (`PulumiEventFormatter.errorCount` +
+  `PulumiRunner.failOnDiagnostics`). Also `PulumiStackPlugin` sets the module
+  classloader as the program's TCCL so `ServiceLoader` finds
+  `AwsEnvironmentFactory`. Session log: `m3-environment-stack.md`.
+- **M3 Step 6 — first `pulumiUp` green** (2026-12-14 15:23 EST). 19 resources
+  created in 2m11s (VPC, 2 infra subnets, NAT, cluster, both KMS keys, task role,
+  SSM root, apex zone lookup). The update succeeded but the task failed after it:
+  pulumi-java 1.17.0 `getStackOutputs` parses outputs as `Map<String,String>` and
+  throws on our list outputs. `PulumiRunner.up()` now recovers when the summary
+  event was seen and the cause is a Gson parse error, re-reading them via
+  `pulumi stack output --json` (masked + `--show-secrets`). Re-run: `19 unchanged`,
+  green; M3 §8 verify block passes. Timed `pulumiDestroy` (19 deleted, 99s engine /
+  1m56s wall) followed by a re-up (19 created, 130s engine / 2m26s wall) proves
+  re-provisioning — **M3 complete**. Session log: `m3-environment-stack.md`.
 
