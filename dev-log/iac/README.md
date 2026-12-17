@@ -254,4 +254,25 @@ AWS first; GCP/Azure are extension points only.
   assertions (D54). Incidental: §6.2/§6.5 SSM paths gained the `<env>` segment,
   M7's "stacks own IAM" wording aligned with D48, header M3 status.
   Session log: `m3-environment-stack.md`.
+- **Mid-design review — DNS naming + layered config** (2026-12-17 12:04 EST). Plan-only
+  session, no code changes. Reviewed how account → environment → atoll → stack
+  compose hostnames and how defaults can be overridden per environment. Decided:
+  default `<stack>.<atoll>.<env>.<domain>` with `app.<domain>` as the prod
+  override (Q1); literal atoll segments, dropping "empty omits" (Q3); islands get
+  no DNS name (Q4). Open points recorded as DP1–DP6: a layered YAML config
+  framework (DP1), internal service DNS (DP2), `CREATE`-only record lifecycle
+  (DP3), multiple domains per account (DP4), sub-zone/cert ownership across an
+  atoll's stacks (DP5), FQDN-level validation (DP6). Findings: no committed
+  per-env config exists (`Pulumi.<stack>.yaml` is gitignored), the config merge
+  is shallow, and `app.<domain>` drifts from D49 in 20+ plan lines.
+  Session log: `mid-design-review-session.md`.
+  - **Follow-up (13:00 EST)** — operator set the **DP1 direction**: the
+    environment lives in the consuming project alongside its islands and
+    atolls; committed layered YAML (Spring property-source analogue at deploy
+    time) is injected into the stack program with `Pulumi.<stack>.yaml` left
+    machine-owned; closed `archipelago.*` keys plus open
+    `overrides.<owner>.*` namespaces so environments need no compile dependency
+    on islands; two-phase validation; stack layer dropped. Proposed mechanics
+    (single-key injection, merge rules, provenance, identity/tunable) are
+    recorded separately as not yet called.
 
